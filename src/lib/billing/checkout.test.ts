@@ -91,6 +91,10 @@ interface DbState {
   invoices: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
   subInsertError: { code: string; message: string } | null;
+  /** Inyecta fallo en el UPDATE de subscriptions (activación, M3a). */
+  subUpdateError: { code: string; message: string } | null;
+  /** Inyecta fallo en el UPDATE invoice→paid (M3b). */
+  invoicePaidUpdateError: { code: string; message: string } | null;
   insertedSubs: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
 }
@@ -127,6 +131,8 @@ function makeDb(state: Partial<DbState> = {}) {
     invoices: [],
     sessions: [],
     subInsertError: null,
+    subUpdateError: null,
+    invoicePaidUpdateError: null,
     insertedSubs: [],
     updates: [],
     ...state,
@@ -243,13 +249,27 @@ function makeDb(state: Partial<DbState> = {}) {
           // a las filas que matchean TODOS los .eq() encadenados, en el
           // momento del await (no antes). 0 filas matcheadas = 0 filas
           // actualizadas — la base del claim atómico del reintento.
-          const runUpdate = () => {
+          // FIX M3 (test): errores de UPDATE inyectables.
+          const runUpdate = (): {
+            matched: Record<string, unknown>[];
+            error: { code: string; message: string } | null;
+          } => {
+            if (table === "subscriptions" && s.subUpdateError) {
+              return { matched: [], error: s.subUpdateError };
+            }
+            if (
+              table === "billing_invoices" &&
+              patch.status === "paid" &&
+              s.invoicePaidUpdateError
+            ) {
+              return { matched: [], error: s.invoicePaidUpdateError };
+            }
             const matched = matches(rowsOf());
             s.updates.push({ table, id: filters[0]?.[1], patch });
             for (const row of matched) {
               Object.assign(row, patch);
             }
-            return matched;
+            return { matched, error: null };
           };
           const chain: Record<string, unknown> = {
             eq: (c: string, v: unknown) => {
@@ -261,22 +281,20 @@ function makeDb(state: Partial<DbState> = {}) {
               then: (
                 resolve: (r: {
                   data: Record<string, unknown>[];
-                  error: null;
+                  error: unknown;
                 }) => unknown,
               ) =>
-                Promise.resolve().then(() =>
-                  resolve({
-                    data: runUpdate().map((r) => ({ ...r })),
-                    error: null,
-                  }),
-                ),
+                Promise.resolve().then(() => {
+                  const { matched, error } = runUpdate();
+                  resolve({ data: matched.map((r) => ({ ...r })), error });
+                }),
             }),
             then: (
-              resolve: (r: { data: null; error: null }) => unknown,
+              resolve: (r: { data: null; error: unknown }) => unknown,
             ) =>
               Promise.resolve().then(() => {
-                runUpdate();
-                resolve({ data: null, error: null });
+                const { error } = runUpdate();
+                resolve({ data: null, error });
               }),
           };
           return chain;
@@ -981,6 +999,52 @@ describe("runCheckout — gateway.charge que LANZA (M1)", () => {
     expect(res.status).toBe("approved");
     expect(gw.calls.filter((c) => c.name === "charge")).toHaveLength(2);
     expect(state.invoices).toHaveLength(1); // misma invoice reusada
+  });
+});
+
+describe("runCheckout — UPDATEs que ignoraban error (M3)", () => {
+  it("cobro aprobado + UPDATE de sub viva fallido → invoice VOID + 500", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      subUpdateError: { code: "XX000", message: "boom" },
+    });
+
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    // El cobro salió (aprobado) pero la activación falló: no se deja la
+    // invoice paid con la sub sin activar — se anula y se surfacea 500.
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(500);
+    expect(state.invoices[0].status).toBe("void");
+    expect(gw.calls.filter((c) => c.name === "charge")).toHaveLength(1);
+  });
+
+  it("cobro aprobado + UPDATE invoice→paid fallido → igual approved y loguea severo", async () => {
+    const errSpy = vi.spyOn(console, "error");
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoicePaidUpdateError: { code: "XX000", message: "boom" },
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    // El webhook cura por number; el cobro NO se revierte, así que sigue
+    // approved — pero DEBE quedar un log de alta severidad.
+    expect(res.status).toBe("approved");
+    const loggedSevere = errSpy.mock.calls.some((c) =>
+      c.some((arg) => String(arg).includes("CRÍTICO")),
+    );
+    expect(loggedSevere).toBe(true);
+    // La sub sí se activa (ese UPDATE no falla en este escenario).
+    expect(state.subscriptions[0].status).toBe("active");
   });
 });
 

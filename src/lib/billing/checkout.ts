@@ -469,7 +469,7 @@ export async function runCheckout(
 
     // 7) Resultados posibles.
     if (charge.status === "approved") {
-      await db
+      const { error: paidError } = await db
         .from("billing_invoices")
         .update({
           status: "paid",
@@ -478,6 +478,16 @@ export async function runCheckout(
           failure_code: null,
         })
         .eq("id", invoiceId);
+      if (paidError) {
+        // FIX M3b: cobro aprobado pero no pudimos marcar paid. NO se
+        // aborta — el dinero ya entró y la suscripción se activa abajo;
+        // el webhook de Wompi cura la invoice por referencia (number).
+        // Log de ALTA severidad obligatorio para el runbook de soporte.
+        console.error(
+          "[checkout][CRÍTICO] cobro aprobado pero el update invoice→paid falló; el webhook debe curar por number",
+          { invoiceId, number, error: paidError },
+        );
+      }
 
       const subscriptionId = await activateSubscription({
         db,
@@ -560,7 +570,29 @@ async function activateSubscription(args: {
   };
 
   if (liveSubId) {
-    await db.from("subscriptions").update(patch).eq("id", liveSubId);
+    const { error: updateError } = await db
+      .from("subscriptions")
+      .update(patch)
+      .eq("id", liveSubId);
+    if (updateError) {
+      // FIX M3a: cobro aprobado + UPDATE fallido = invoice paid con la
+      // suscripción sin activar (el cliente pagó y no tiene servicio).
+      // Se anula la invoice y se surfacea 500. Red de contención: si el
+      // evento transaction.updated llega, el webhook de Wompi todavía
+      // puede curar la activación trabajando sobre la invoice.
+      console.error(
+        "[checkout] live subscription update falló — invoice a void:",
+        updateError,
+      );
+      await db
+        .from("billing_invoices")
+        .update({
+          status: "void",
+          failure_code: "VOIDED: subscription update failed",
+        })
+        .eq("id", invoiceId);
+      throw new CheckoutError(500, t("gatewayError"));
+    }
     return liveSubId;
   }
 
