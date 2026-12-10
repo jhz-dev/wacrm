@@ -7,6 +7,7 @@ import {
   type PlanRow,
   type PlanRowsSource,
 } from '@/lib/marketing/pricing';
+import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 import { createClient } from '@/lib/supabase/server';
 
 // ============================================================
@@ -23,9 +24,27 @@ import { createClient } from '@/lib/supabase/server';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Marketing');
+  const title = t('meta.pricingTitle');
+  const description = t('meta.pricingDescription');
+  const url = canonicalUrl('/pricing');
   return {
-    title: { absolute: t('meta.pricingTitle') },
-    description: t('meta.pricingDescription'),
+    title: { absolute: title },
+    description,
+    alternates: { canonical: url ?? undefined },
+    // Sin openGraph.images: ver el comentario en (marketing)/page.tsx.
+    openGraph: {
+      type: 'website',
+      siteName: SITE_NAME,
+      locale: OG_LOCALE,
+      title,
+      description,
+      url: url ?? undefined,
+    },
+    twitter: {
+      card: 'summary',
+      title,
+      description,
+    },
   };
 }
 

@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
 import { MarketingShell } from '@/components/marketing/marketing-shell';
@@ -25,6 +25,13 @@ export const metadata: Metadata = {
       follow: true,
     },
   },
+};
+
+// El themeColor raíz (#020617, slate del dashboard) no casa con la
+// crema de la marca; el segmento público pinta la barra del navegador
+// con el fondo real de la landing.
+export const viewport: Viewport = {
+  themeColor: '#FFFBEB',
 };
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
