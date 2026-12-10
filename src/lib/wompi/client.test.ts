@@ -145,6 +145,28 @@ describe("createTransaction", () => {
     expect(txn).toMatchObject({ id: "txn-1", status: "APPROVED" });
   });
 
+  it("la reference de un reintento conserva el sufijo -R<n> intacto en el body (GAP-2)", async () => {
+    // Contrato de unicidad del dunning (D9): cada intento viaja con una
+    // reference distinta (<number>-R<n>) y Wompi rechaza referencias
+    // duplicadas con 422. Si el cliente recortara/normalizara el
+    // sufijo, dos intentos colisionarían en la pasarela.
+    h.body = { data: { id: "txn-r2", status: "DECLINED" } };
+    const client = new WompiClient(CONFIG);
+    await client.createTransaction({
+      ...base,
+      reference: "SUB-2026-000001-R2",
+    });
+    expect(lastBody().reference).toBe("SUB-2026-000001-R2");
+    // La firma de integridad se calcula sobre la reference COMPLETA.
+    expect(lastBody().signature).toBe(
+      integritySignature({
+        reference: "SUB-2026-000001-R2",
+        amountInCents: base.amountInCents,
+        integrityKey: CONFIG.integrityKey,
+      }),
+    );
+  });
+
   it("rechaza montos no enteros ANTES de tocar la red", async () => {
     const client = new WompiClient(CONFIG);
     await expect(
