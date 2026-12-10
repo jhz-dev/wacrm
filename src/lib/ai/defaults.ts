@@ -38,6 +38,35 @@ export function formatVoiceTranscript(text: string): string {
 }
 
 /**
+ * Note appended to an image turn whose bytes did NOT reach the model —
+ * oversized, download failure, vision-less model without fallback, or a
+ * historical image re-read from the DB (its bytes were never persisted).
+ * The image counterpart of the STT degradation: the turn still exists,
+ * the model just knows it couldn't see the attachment.
+ */
+export const IMAGE_UNSEEN_NOTE = '(el modelo no pudo ver la imagen)'
+
+/**
+ * Format an inbound-image turn for the model's context — the sibling of
+ * `formatVoiceTranscript`. The bracketed marker keeps turns scannable
+ * ("[Imagen adjunta: image/jpeg] el comprobante"), and `imageAttached`
+ * decides whether the unseen note rides along.
+ */
+export function formatImageTurn(opts: {
+  /** Raw MIME (parameters are stripped); null/undefined → bare label. */
+  mimeType?: string | null
+  caption?: string | null
+  /** True when the image bytes are attached to this same turn. */
+  imageAttached: boolean
+}): string {
+  const mime = opts.mimeType?.split(';')[0]?.trim().toLowerCase() || ''
+  const label = mime ? `[Imagen adjunta: ${mime}]` : '[Imagen adjunta]'
+  const head = opts.imageAttached ? label : `${label} ${IMAGE_UNSEEN_NOTE}`
+  const caption = opts.caption?.trim()
+  return caption ? `${head} ${caption}` : head
+}
+
+/**
  * Customer-facing reply when a voice note could NOT be transcribed
  * (STT timeout, provider error, oversized audio, STT not configured).
  * Hard-coded Spanish on purpose: this goes to the END CUSTOMER of a

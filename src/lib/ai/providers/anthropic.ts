@@ -1,5 +1,5 @@
-import { AiError, type ChatMessage, type ProviderResult } from '../types'
-import { MAX_OUTPUT_TOKENS } from '../defaults'
+import { AiError, type ChatMessage, type MessageContent, type ProviderResult } from '../types'
+import { IMAGE_UNSEEN_NOTE, MAX_OUTPUT_TOKENS } from '../defaults'
 import {
   mergeConsecutive,
   normalizeUsage,
@@ -13,6 +13,67 @@ const t = getT('LibErrors')
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const ANTHROPIC_VERSION = '2023-06-01'
+
+/**
+ * The four image MIME types Anthropic's base64 image source accepts —
+ * verified 2026-12-10 against the official SDK types
+ * (anthropic-sdk-typescript, `Base64ImageSource.media_type:
+ * 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'`). Anything
+ * else degrades to a text note rather than a guaranteed 400.
+ */
+const ANTHROPIC_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+])
+
+const DATA_URL_RE = /^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+);base64,([a-z0-9+/]+={0,2})$/i
+
+/**
+ * Re-serialize provider-neutral content parts into Anthropic's Messages
+ * wire format: strings pass through (Anthropic accepts a plain string
+ * content); parts become `text` / `image` blocks. Image parts carry
+ * either a base64 data URL (the auto-reply's inline WhatsApp photos) →
+ * `source: {type:'base64', media_type, data}`, or an http(s) URL →
+ * `source: {type:'url', url}`. Mimes Anthropic can't accept degrade to
+ * the unseen-note text block — never a crash.
+ */
+export function toAnthropicContent(
+  content: MessageContent,
+): string | Array<Record<string, unknown>> {
+  if (typeof content === 'string') return content
+
+  const blocks: Array<Record<string, unknown>> = []
+  for (const part of content) {
+    if (part.type === 'text') {
+      if (part.text.trim()) blocks.push({ type: 'text', text: part.text })
+      continue
+    }
+    const url = part.image_url?.url ?? ''
+    const dataUrl = DATA_URL_RE.exec(url)
+    if (dataUrl && ANTHROPIC_IMAGE_MIMES.has(dataUrl[1].toLowerCase())) {
+      blocks.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: dataUrl[1].toLowerCase(),
+          data: dataUrl[2],
+        },
+      })
+    } else if (/^https?:\/\//i.test(url)) {
+      blocks.push({ type: 'image', source: { type: 'url', url } })
+    } else {
+      // Unacceptable mime / malformed data URL — Anthropic would 400 on
+      // the whole request; the model gets told it can't see the image.
+      blocks.push({ type: 'text', text: IMAGE_UNSEEN_NOTE })
+    }
+  }
+  // Anthropic rejects empty content blocks; a fully-dropped parts array
+  // still has to say something.
+  if (blocks.length === 0) blocks.push({ type: 'text', text: IMAGE_UNSEEN_NOTE })
+  return blocks
+}
 
 interface AnthropicResponse {
   content?: { type?: string; text?: string }[]
@@ -58,7 +119,10 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
         model,
         system: systemPrompt,
         max_tokens: MAX_OUTPUT_TOKENS,
-        messages: normalizeForAnthropic(messages),
+        messages: normalizeForAnthropic(messages).map((m) => ({
+          role: m.role,
+          content: toAnthropicContent(m.content),
+        })),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })

@@ -5,6 +5,7 @@ import {
   normalizeUsage,
   providerHttpError,
   toNetworkError,
+  toOpenAiWireContent,
   type ProviderArgs,
 } from './shared'
 import { getT } from '@/lib/i18n/translate'
@@ -42,7 +43,10 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
         model,
         messages: [
           { role: 'system', content: systemPrompt },
-          ...mergeConsecutive(messages),
+          ...mergeConsecutive(messages).map((m) => ({
+            role: m.role,
+            content: toOpenAiWireContent(m.content),
+          })),
         ],
         max_completion_tokens: MAX_OUTPUT_TOKENS,
       }),

@@ -44,8 +44,10 @@ export async function POST(request: Request) {
           typeof m === 'object' &&
           ((m as ChatMessage).role === 'user' ||
             (m as ChatMessage).role === 'assistant') &&
+          // The playground only sends plain-string turns; multimodal
+          // parts (ChatMessage union) are for the auto-reply pipeline.
           typeof (m as ChatMessage).content === 'string' &&
-          (m as ChatMessage).content.trim().length > 0,
+          ((m as ChatMessage).content as string).trim().length > 0,
       )
       .slice(-MAX_TURNS)
 

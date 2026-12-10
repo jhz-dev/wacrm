@@ -1,4 +1,4 @@
-import { AiError, type AiUsage, type ChatMessage } from '../types'
+import { AiError, type AiUsage, type ChatMessage, type ContentPart, type MessageContent } from '../types'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('LibErrors')
@@ -96,19 +96,67 @@ export async function providerHttpError(
 }
 
 /**
- * Collapse consecutive same-role turns into one (joined with blank
- * lines). Anthropic requires strictly alternating roles; merging is
- * also harmless for OpenAI and keeps the transcript compact.
+ * Collapse consecutive same-role turns into one. Anthropic requires
+ * strictly alternating roles; merging is also harmless for OpenAI and
+ * keeps the transcript compact.
+ *
+ * Content-aware: two strings join with blank lines (the historical
+ * behaviour); when either side carries parts the merge becomes a parts
+ * concatenation (strings lift to a single text part), so image
+ * attachments survive a merge instead of being stringified.
  */
 export function mergeConsecutive(messages: ChatMessage[]): ChatMessage[] {
   const out: ChatMessage[] = []
   for (const m of messages) {
     const last = out[out.length - 1]
     if (last && last.role === m.role) {
-      last.content = `${last.content}\n\n${m.content}`
+      last.content = mergeContent(last.content, m.content)
     } else {
-      out.push({ role: m.role, content: m.content })
+      out.push({
+        role: m.role,
+        content: typeof m.content === 'string' ? m.content : [...m.content],
+      })
     }
   }
   return out
+}
+
+function mergeContent(
+  a: MessageContent,
+  b: MessageContent,
+): MessageContent {
+  if (typeof a === 'string' && typeof b === 'string') return `${a}\n\n${b}`
+  return [...toParts(a), ...toParts(b)]
+}
+
+function toParts(content: MessageContent): ContentPart[] {
+  return typeof content === 'string'
+    ? [{ type: 'text', text: content }]
+    : content
+}
+
+/**
+ * Serialize message content to the OpenAI Chat Completions wire format
+ * (shared by the native and openai-compatible adapters — verified
+ * 2026-12-10 against the OpenAI API reference: `content` accepts a
+ * string or an array of `{type:'text'}` / `{type:'image_url'}` parts,
+ * and `image_url.url` takes "a URL of the image or the base64 encoded
+ * image data"). Strings pass through untouched; parts are copied into
+ * the explicit wire shape (`detail` only when set).
+ */
+export function toOpenAiWireContent(
+  content: MessageContent,
+): string | Array<Record<string, unknown>> {
+  if (typeof content === 'string') return content
+  return content.map((p) =>
+    p.type === 'text'
+      ? { type: 'text', text: p.text }
+      : {
+          type: 'image_url',
+          image_url: {
+            url: p.image_url.url,
+            ...(p.image_url.detail ? { detail: p.image_url.detail } : {}),
+          },
+        },
+  )
 }

@@ -9,7 +9,7 @@ import { buildConversationContext } from './context'
  *  instead of hiding behind an any-args stub. */
 function fakeDb(
   rows: unknown[],
-  record: { inArgs?: [string, unknown[]] } = {},
+  record: { inArgs?: [string, unknown[]]; neqArgs?: [string, unknown] } = {},
 ): SupabaseClient {
   const chain = {
     from: () => chain,
@@ -17,6 +17,10 @@ function fakeDb(
     eq: () => chain,
     in: (column: string, values: unknown[]) => {
       record.inArgs = [column, values]
+      return chain
+    },
+    neq: (column: string, value: unknown) => {
+      record.neqArgs = [column, value]
       return chain
     },
     order: () => chain,
@@ -93,11 +97,49 @@ describe('buildConversationContext', () => {
     expect(out).toEqual([{ role: 'user', content: 'hi' }])
   })
 
-  it('scopes the query to text rows AND transcribed audio rows', async () => {
+  it('scopes the query to text rows, transcribed audio rows AND image rows', async () => {
     const record: { inArgs?: [string, unknown[]] } = {}
     await buildConversationContext(fakeDb([], record), 'conv-1')
     // Removing 'audio' from the query starves follow-up turns of their
-    // transcripts; removing 'text' starves everything. Pin both.
-    expect(record.inArgs).toEqual(['content_type', ['text', 'audio']])
+    // transcripts; removing 'image' starves them of the "customer sent a
+    // photo" marker; removing 'text' starves everything. Pin all three.
+    expect(record.inArgs).toEqual(['content_type', ['text', 'audio', 'image']])
+  })
+
+  it('includes persisted images as marked text turns (caption or bare)', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        {
+          sender_type: 'customer',
+          content_type: 'image',
+          content_text: 'mire el comprobante',
+        },
+        { sender_type: 'customer', content_type: 'text', content_text: 'hola' },
+        { sender_type: 'customer', content_type: 'image', content_text: null },
+      ]),
+      'conv-1',
+    )
+    expect(out).toEqual([
+      { role: 'user', content: '[Imagen adjunta] (el modelo no pudo ver la imagen)' },
+      { role: 'user', content: 'hola' },
+      {
+        role: 'user',
+        content: '[Imagen adjunta] (el modelo no pudo ver la imagen) mire el comprobante',
+      },
+    ])
+  })
+
+  it('excludes the inbound row when asked (the dispatch re-attaches it)', async () => {
+    const record: { neqArgs?: [string, unknown] } = {}
+    await buildConversationContext(fakeDb([], record), 'conv-1', undefined, {
+      excludeMessageId: 'wamid.img-1',
+    })
+    expect(record.neqArgs).toEqual(['message_id', 'wamid.img-1'])
+  })
+
+  it('does not filter by message_id without an exclusion', async () => {
+    const record: { neqArgs?: [string, unknown] } = {}
+    await buildConversationContext(fakeDb([], record), 'conv-1')
+    expect(record.neqArgs).toBeUndefined()
   })
 })

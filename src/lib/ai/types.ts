@@ -33,10 +33,61 @@ export interface AiConfig {
   embeddingsApiKey: string | null
 }
 
-/** A single conversation turn in the shape both providers accept. */
+/**
+ * A single conversation turn in the shape both providers accept.
+ *
+ * `content` is either a plain string (every existing caller) or an
+ * array of typed parts when the turn carries media — today only text
+ * and inline images (WhatsApp photo inbounds; see `vision.ts`). The
+ * part shape mirrors OpenAI's Chat Completions wire format
+ * (`{type:'text'}` / `{type:'image_url'}`, verified 2026-12-10 against
+ * the OpenAI API reference); the Anthropic adapter re-serializes it to
+ * its own image-block format. Strings stay valid everywhere, so all
+ * pre-vision call sites are untouched.
+ */
+export interface TextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface ImageUrlContentPart {
+  type: 'image_url'
+  image_url: {
+    /** https(s) URL or a `data:<mime>;base64,…` inline image. */
+    url: string
+    /** Optional OpenAI detail hint; omitted means provider default. */
+    detail?: 'auto' | 'low' | 'high' | 'original'
+  }
+}
+
+export type ContentPart = TextContentPart | ImageUrlContentPart
+
+export type MessageContent = string | ContentPart[]
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
-  content: string
+  content: MessageContent
+}
+
+/**
+ * Flatten a message's content to its text-only projection: strings pass
+ * through, parts contribute their text (image parts are dropped). Used
+ * wherever text is the only thing that makes sense — knowledge-base
+ * retrieval queries, handoff summaries, logging.
+ */
+export function contentText(content: MessageContent): string {
+  if (typeof content === 'string') return content
+  return content
+    .filter((p): p is TextContentPart => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n')
+}
+
+/** True when the content carries at least one image part. */
+export function hasImageParts(content: MessageContent): boolean {
+  return (
+    Array.isArray(content) && content.some((p) => p.type === 'image_url')
+  )
 }
 
 /**

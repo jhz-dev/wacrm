@@ -1,4 +1,4 @@
-import type { ChatMessage } from './types'
+import { contentText, type ChatMessage } from './types'
 import { getT, type Translate } from '@/lib/i18n/translate'
 
 /** Longest the quoted customer message runs before we ellipsize it —
@@ -26,13 +26,13 @@ export function buildHandoffSummary(args: {
 
   const lastCustomer = [...messages]
     .reverse()
-    .find((m) => m.role === 'user' && m.content.trim())
+    .find((m) => m.role === 'user' && contentText(m.content).trim())
 
   const base = t('summary', { count: replyCount })
 
   if (!lastCustomer) return base
 
-  const quote = truncate(lastCustomer.content.trim(), MAX_QUOTE_LEN)
+  const quote = truncate(contentText(lastCustomer.content).trim(), MAX_QUOTE_LEN)
   return base + t('lastMessage', { message: quote })
 }
 
