@@ -10,6 +10,20 @@ function readColumn(row: Row, column: string): unknown {
   return json?.[jsonKey] ?? null;
 }
 
+/** Comparador genérico para order(): números por valor, el resto por
+ *  comparación de strings (fechas ISO incluidas — ordenan igual que
+ *  TIMESTAMPTZ). null/undefined siempre al final, como Postgres DESC
+ *  con NULLS LAST por default en nuestro uso. */
+function compareValues(a: unknown, b: unknown): number {
+  if (a === b) return 0;
+  if (a === null || a === undefined) return 1;
+  if (b === null || b === undefined) return -1;
+  if (typeof a === "number" && typeof b === "number") return a < b ? -1 : a > b ? 1 : 0;
+  const as = String(a);
+  const bs = String(b);
+  return as < bs ? -1 : as > bs ? 1 : 0;
+}
+
 export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<string> = new Set()) {
   let idCounter = 0;
 
@@ -20,6 +34,8 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
     let patch: Row = {};
     let inserted: Row[] = [];
     let limit: number | null = null;
+    let rangeSpec: { from: number; to: number } | null = null;
+    let orderSpecs: { column: string; ascending: boolean }[] = [];
     let headCount = false;
 
     const execute = () => {
@@ -31,6 +47,18 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
         return { data: inserted.map((r) => structuredClone(r)), error: null, count: null };
       }
       const matched = rows.filter((r) => filters.every((f) => f(r)));
+      if (orderSpecs.length > 0) {
+        matched.sort((a, b) => {
+          for (const spec of orderSpecs) {
+            const cmp = compareValues(
+              readColumn(a, spec.column),
+              readColumn(b, spec.column),
+            );
+            if (cmp !== 0) return spec.ascending ? cmp : -cmp;
+          }
+          return 0;
+        });
+      }
       if (op === "update") {
         for (const r of matched) Object.assign(r, structuredClone(patch));
         return { data: matched.map((r) => structuredClone(r)), error: null, count: null };
@@ -39,7 +67,12 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
         tables[table] = rows.filter((r) => !matched.includes(r));
         return { data: null, error: null, count: null };
       }
-      const limited = limit === null ? matched : matched.slice(0, limit);
+      const limited =
+        rangeSpec !== null
+          ? matched.slice(rangeSpec.from, rangeSpec.to + 1)
+          : limit === null
+            ? matched
+            : matched.slice(0, limit);
       return {
         data: headCount ? null : limited.map((r) => structuredClone(r)),
         error: null,
@@ -68,9 +101,16 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
         if (operator === "eq") filters.push((r) => readColumn(r, column) === value);
         return builder;
       },
-      order: () => builder,
+      order: (column: string, opts?: { ascending?: boolean }) => {
+        orderSpecs.push({ column, ascending: opts?.ascending ?? true });
+        return builder;
+      },
       limit: (n: number) => {
         limit = n;
+        return builder;
+      },
+      range: (from: number, to: number) => {
+        rangeSpec = { from, to };
         return builder;
       },
       update: (values: Row) => {
@@ -89,7 +129,11 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
           idCounter += 1;
           return { id: `gen-${idCounter}`, vars: {}, reprompt_count: 0, transition_seq: 0, ...v };
         });
-        tables[table].push(...inserted);
+        // Una tabla en failingTables simula un INSERT rechazado: la fila
+        // NO debe quedar persistida (el execute() ya devuelve error).
+        if (!failingTables.has(table)) {
+          tables[table].push(...inserted);
+        }
         return builder;
       },
       maybeSingle: async () => {

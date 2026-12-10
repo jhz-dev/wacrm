@@ -119,6 +119,65 @@ export function isWompiConfigured(env: EnvLike = process.env): boolean {
 }
 
 // ------------------------------------------------------------
+// Factoría BYOA (M4/E3B) — el cliente se arma con las claves
+// DESCIFRADAS de la cuenta (`getWompiSecrets`, byoa-config.ts), no
+// con variables de entorno globales: cada cuenta conecta SU propia
+// cuenta Wompi. `integrityKey` es opcional porque los links de pago
+// NO llevan firma de integridad (solo `/transactions` la usa); quien
+// cobre con tokenización la inyecta igual que antes.
+// ------------------------------------------------------------
+
+export interface WompiClientKeys {
+  publicKey: string;
+  privateKey: string;
+  /** Opcional: solo /transactions firma con ella. Links de pago no. */
+  integrityKey?: string;
+}
+
+export interface CreateWompiClientOptions {
+  /** Override explícito de la base (tests, proxy). Gana sobre el env. */
+  baseUrl?: string;
+  /** Env para resolver WOMPI_BASE_URL / WOMPI_ENV. Default process.env. */
+  env?: EnvLike;
+}
+
+export function createWompiClient(
+  keys: WompiClientKeys,
+  opts: CreateWompiClientOptions = {},
+): WompiClient {
+  const env = opts.env ?? process.env;
+  const baseUrl =
+    opts.baseUrl?.trim() ||
+    env.WOMPI_BASE_URL?.trim() ||
+    (env.WOMPI_ENV === "production"
+      ? WOMPI_PRODUCTION_BASE_URL
+      : WOMPI_SANDBOX_BASE_URL);
+  return new WompiClient({
+    baseUrl: baseUrl.replace(/\/+$/, ""),
+    privateKey: keys.privateKey,
+    publicKey: keys.publicKey,
+    integrityKey: keys.integrityKey ?? "",
+  });
+}
+
+/** Base default de la URL compartible de un link de pago (docs Wompi,
+ *  "Paso 2 — Comparte el link"): la respuesta de POST /payment_links NO
+ *  incluye la URL; se construye con el `id` del link. Override por
+ *  env `WOMPI_LINK_SHARE_BASE_URL` (p. ej. dominios de checkout
+ *  whitelabel o cambios de la pasarela) sin tocar código. */
+export const WOMPI_LINK_SHARE_BASE_URL = "https://checkout.wompi.co/l";
+
+export function paymentLinkUrl(
+  linkId: string,
+  opts: { env?: EnvLike } = {},
+): string {
+  const env = opts.env ?? process.env;
+  const base = (env.WOMPI_LINK_SHARE_BASE_URL?.trim() || WOMPI_LINK_SHARE_BASE_URL)
+    .replace(/\/+$/, "");
+  return `${base}/${encodeURIComponent(linkId)}`;
+}
+
+// ------------------------------------------------------------
 // Inputs de dominio (camelCase) → el cliente traduce a snake_case.
 // ------------------------------------------------------------
 

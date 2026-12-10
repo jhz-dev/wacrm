@@ -3258,5 +3258,45 @@
       "login": "로그인",
       "signup": "계정 만들기"
     }
+  },
+  "Collections": {
+    "thanks": {
+      "title": "결제가 접수되었습니다!",
+      "description": "결제가 접수되었습니다. 확인되는 대로 WhatsApp으로 알려드리겠습니다.",
+      "heading": "감사합니다! 결제가 접수되었습니다",
+      "body": "결제를 처리하고 있습니다. 결제 게이트웨이에서 확인되는 대로 WhatsApp으로 알려드리겠습니다.",
+      "back": "홈으로 돌아가기"
+    },
+    "api": {
+      "invalidBody": "요청 본문이 올바른 JSON이 아닙니다",
+      "invalidAmount": "금액은 콜롬비아 페소 센트(COP) 단위의 양의 정수여야 합니다",
+      "amountTooLarge": "금액이 허용된 최대액(COP 21,474,836.47)을 초과합니다. 결제를 여러 결제 링크로 나눠 주세요",
+      "invalidName": "결제 링크 이름을 입력하세요",
+      "notConfigured": "결제 링크를 만들려면 설정 → 결제에서 Wompi 계정을 연결하세요",
+      "contactNotFound": "연락처가 없거나 계정에 속하지 않습니다",
+      "dealNotFound": "거래가 없거나 이 연락처에 속하지 않습니다",
+      "conversationNotFound": "대화가 없거나 계정에 속하지 않습니다",
+      "gatewayError": "Wompi가 결제 링크 생성을 거부했습니다. 잠시 후 다시 시도하세요",
+      "saveFailed": "결제 링크를 저장하지 못했습니다. 다시 시도하세요",
+      "loadFailed": "결제 링크를 불러오지 못했습니다",
+      "linkDescription": "{name} 결제",
+      "chatMessage": "결제 링크를 보내드립니다: {url}"
+    },
+    "panel": {
+      "title": "결제 요청",
+      "open": "결제 요청",
+      "amountLabel": "금액 (COP)",
+      "nameLabel": "링크 이름",
+      "namePlaceholder": "예: 12월 결제",
+      "submit": "링크 생성 및 전송",
+      "creating": "링크 생성 중…",
+      "created": "결제 링크가 생성되었습니다",
+      "sentToChat": "대화 채팅으로 링크를 보냈습니다",
+      "notSent": "링크를 만들었지만 채팅으로 보내지 못했습니다. 복사해서 직접 공유하세요",
+      "copy": "링크 복사",
+      "createFailed": "결제 링크를 만들지 못했습니다",
+      "cancel": "취소",
+      "invalidAmount": "0보다 큰 유효한 금액을 입력하세요"
+    }
   }
 }

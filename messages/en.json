@@ -3258,5 +3258,45 @@
       "login": "Log in",
       "signup": "Sign up"
     }
+  },
+  "Collections": {
+    "thanks": {
+      "title": "Payment recorded!",
+      "description": "Your payment was recorded. We will notify you on WhatsApp once it is confirmed.",
+      "heading": "Thank you! Your payment was recorded",
+      "body": "We are processing your payment. We will notify you on WhatsApp as soon as the gateway confirms it.",
+      "back": "Back to home"
+    },
+    "api": {
+      "invalidBody": "The request body is not valid JSON",
+      "invalidAmount": "The amount must be a positive integer in Colombian peso cents (COP)",
+      "amountTooLarge": "The amount exceeds the maximum allowed (COP 21,474,836.47). Split the charge into multiple payment links",
+      "invalidName": "Enter a name for the payment link",
+      "notConfigured": "Connect your Wompi account in Settings → Payments to create payment links",
+      "contactNotFound": "The contact does not exist or does not belong to your account",
+      "dealNotFound": "The deal does not exist or does not belong to this contact",
+      "conversationNotFound": "The conversation does not exist or does not belong to your account",
+      "gatewayError": "Wompi rejected the payment link creation. Try again in a few minutes",
+      "saveFailed": "We could not save the payment link. Please try again",
+      "loadFailed": "We could not load the payment links",
+      "linkDescription": "Payment for {name}",
+      "chatMessage": "Here is your payment link: {url}"
+    },
+    "panel": {
+      "title": "Collect",
+      "open": "Collect",
+      "amountLabel": "Amount (COP)",
+      "nameLabel": "Link name",
+      "namePlaceholder": "e.g. December installment",
+      "submit": "Create link and send",
+      "creating": "Creating link…",
+      "created": "Payment link created",
+      "sentToChat": "We sent the link to the conversation chat",
+      "notSent": "We created the link but could not send it to the chat. Copy and share it manually",
+      "copy": "Copy link",
+      "createFailed": "We could not create the payment link",
+      "cancel": "Cancel",
+      "invalidAmount": "Enter a valid amount greater than zero"
+    }
   }
 }
