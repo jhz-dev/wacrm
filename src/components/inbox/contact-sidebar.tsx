@@ -35,12 +35,16 @@ import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
+import { CollectionsPanel } from "@/components/inbox/collections-panel";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  /** Conversación activa del inbox — la usa el panel "Cobrar" para
+   *  enviar el link de pago al chat tras crearlo. */
+  conversationId?: string | null;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, conversationId = null }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const dateLocale = getDateLocale(useLocale());
   const tThread = useTranslations("Inbox.messageThread");
@@ -351,6 +355,13 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
               )}
             </div>
           </div>
+
+          {/* Divider */}
+          <div className="my-4 border-t border-border" />
+
+          {/* Cobrar (Collections) — gated por módulo 'collections' y
+              rol admin; monto prellenado desde los deals ya cargados. */}
+          <CollectionsPanel contact={contact} deals={deals} conversationId={conversationId} />
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />

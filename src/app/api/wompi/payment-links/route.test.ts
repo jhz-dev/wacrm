@@ -324,7 +324,7 @@ describe("POST /api/wompi/payment-links — happy path", () => {
   });
 
   it("sin conversationId, resuelve la conversación del contacto y envía", async () => {
-    const { conversationId: _ignored, ...body } = VALID_BODY;
+    const body = { ...VALID_BODY, conversationId: undefined };
     const res = await post(body);
     expect(res.status).toBe(201);
     expect(res.body.sent).toBe(true);
@@ -332,14 +332,14 @@ describe("POST /api/wompi/payment-links — happy path", () => {
   });
 
   it("sin dealId opcional, igual crea e inserta con deal_id null", async () => {
-    const { dealId: _ignored, ...body } = VALID_BODY;
+    const body = { ...VALID_BODY, dealId: undefined };
     const res = await post(body);
     expect(res.status).toBe(201);
     expect(tables.payment_links[0]).toMatchObject({ deal_id: null });
   });
 
   it("contacto sin conversación → devuelve la URL con sent:false (no crea chats)", async () => {
-    const { conversationId: _ignored, ...body } = VALID_BODY;
+    const body = { ...VALID_BODY, conversationId: undefined };
     const db = setupDb();
     tables.conversations = [];
     setCtx("admin", db);
