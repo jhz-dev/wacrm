@@ -3129,6 +3129,11 @@
       "login": "Entrar",
       "cta": "Teste grátis"
     },
+    "a11y": {
+      "skipToContent": "Pular para o conteúdo principal",
+      "mainNav": "Navegação principal",
+      "footerNav": "Navegação do rodapé"
+    },
     "hero": {
       "badge": "CRM + cobrança para negócios na Colômbia",
       "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",

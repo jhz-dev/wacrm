@@ -3129,6 +3129,11 @@
       "login": "Iniciar sesión",
       "cta": "Prueba gratis"
     },
+    "a11y": {
+      "skipToContent": "Saltar al contenido principal",
+      "mainNav": "Navegación principal",
+      "footerNav": "Navegación del pie de página"
+    },
     "hero": {
       "badge": "CRM + cobranza para negocios en Colombia",
       "title": "Del primer mensaje al dinero en tu bolsillo, sin salir de WhatsApp",

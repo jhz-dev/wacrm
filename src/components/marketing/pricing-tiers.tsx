@@ -31,7 +31,7 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
             }`}
           >
             {featured ? (
-              <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#D97706] px-3 py-1 text-xs font-bold text-[#FFFBEB]">
+              <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#92400E] px-3 py-1 text-xs font-bold text-[#FFFBEB]">
                 {t('pricing.featured')}
               </span>
             ) : null}
@@ -95,7 +95,7 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
               href="/signup"
               className={`mt-8 rounded-lg px-4 py-3 text-center text-sm font-semibold transition-colors ${
                 featured
-                  ? 'bg-[#D97706] text-[#FFFBEB] hover:bg-[#D97706]/90'
+                  ? 'bg-[#92400E] text-[#FFFBEB] hover:bg-[#92400E]/90'
                   : 'bg-[#065F46] text-[#FFFBEB] hover:bg-[#065F46]/90'
               }`}
             >

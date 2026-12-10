@@ -19,6 +19,13 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFBEB]">
+      {/* Skip-link: primer foco del documento, visible solo al enfocar. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#065F46] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#FFFBEB]"
+      >
+        {t('a11y.skipToContent')}
+      </a>
       <header className="sticky top-0 z-40 border-b border-[#065F46]/10 bg-[#FFFBEB]/95 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
@@ -27,7 +34,10 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
           >
             partrio
           </Link>
-          <nav className="flex items-center gap-2 sm:gap-4">
+          <nav
+            aria-label={t('a11y.mainNav')}
+            className="flex items-center gap-2 sm:gap-4"
+          >
             <Link
               href="/pricing"
               className="rounded-md px-2 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3"
@@ -50,7 +60,9 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main id="main-content" tabIndex={-1} className="flex-1">
+        {children}
+      </main>
 
       <footer className="bg-[#065F46] text-[#FFFBEB]">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
@@ -60,7 +72,10 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
               {t('footer.tagline')}
             </p>
           </div>
-          <nav className="flex flex-col gap-2 text-sm">
+          <nav
+            aria-label={t('a11y.footerNav')}
+            className="flex flex-col gap-2 text-sm"
+          >
             <Link
               href="/pricing"
               className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
@@ -82,7 +97,7 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
         <div className="border-t border-[#FFFBEB]/15">
-          <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-[#FFFBEB]/70 sm:px-6">
+          <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-[#FFFBEB]/80 sm:px-6">
             {t('footer.rights', { year })}
           </p>
         </div>

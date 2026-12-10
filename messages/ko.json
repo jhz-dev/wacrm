@@ -3129,6 +3129,11 @@
       "login": "로그인",
       "cta": "무료 체험"
     },
+    "a11y": {
+      "skipToContent": "본문으로 건너뛰기",
+      "mainNav": "주 탐색",
+      "footerNav": "푸터 탐색"
+    },
     "hero": {
       "badge": "콜롬비아 비즈니스를 위한 CRM + 채권 추심",
       "title": "첫 메시지부터 주머니 속 돈까지, WhatsApp을 떠나지 않고",

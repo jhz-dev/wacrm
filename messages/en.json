@@ -3129,6 +3129,11 @@
       "login": "Log in",
       "cta": "Start free trial"
     },
+    "a11y": {
+      "skipToContent": "Skip to main content",
+      "mainNav": "Main navigation",
+      "footerNav": "Footer navigation"
+    },
     "hero": {
       "badge": "CRM + collections for businesses in Colombia",
       "title": "From the first message to money in your pocket, without leaving WhatsApp",

@@ -34,12 +34,12 @@ export async function LandingHero() {
           </Link>
           <Link
             href="/pricing"
-            className="rounded-lg border-2 border-[#D97706] px-6 py-3 text-center text-base font-semibold text-[#D97706] transition-colors hover:bg-[#D97706]/10"
+            className="rounded-lg border-2 border-[#D97706] px-6 py-3 text-center text-base font-semibold text-[#92400E] transition-colors hover:bg-[#D97706]/10"
           >
             {t('hero.ctaSecondary')}
           </Link>
         </div>
-        <p className="mt-4 text-xs text-[#92400E]/80 sm:text-sm">
+        <p className="mt-4 text-xs text-[#92400E] sm:text-sm">
           {t('hero.noCard')}
         </p>
       </div>
