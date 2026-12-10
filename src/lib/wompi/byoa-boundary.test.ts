@@ -14,11 +14,14 @@
  * engines). UI/routes consume the safe view through an API route that
  * re-exposes only WompiConfigView, never WompiSecrets.
  *
- * ALLOWLIST: empty today. The ONLY entries ever acceptable here are
- * Next.js route handlers (src/app/**\/route.ts — server by definition),
- * and only after review confirms the handler never serializes
- * getWompiSecrets() output. Test files (*.test.ts[x]) are excluded
- * from the scan: they mock the module and never ship in a bundle.
+ * ALLOWLIST: Next.js route handlers (src/app/**\/route.ts — server by
+ * definition), and only after review confirms the handler never
+ * serializes getWompiSecrets() output. Hoy la integran las dos rutas
+ * de T3B.2 (/api/wompi/config y /api/wompi/config/test), revisadas:
+ * una solo re-expone la WompiConfigView y la otra usa los secretos
+ * in-memory para el ping sin devolverlos. Test files (*.test.ts[x])
+ * are excluded from the scan: they mock the module and never ship in
+ * a bundle.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

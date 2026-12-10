@@ -3179,7 +3179,6 @@
       "webhookSecretInvalid": "El webhook secret debe ser un texto o null.",
       "privateKeyInvalid": "La llave privada debe empezar con prv_test_ o prv_prod_ y tener como máximo 512 caracteres.",
       "publicKeyInvalid": "La llave pública debe empezar con pub_test_ o pub_prod_ y tener como máximo 512 caracteres.",
-      "saveFailed": "No pudimos guardar la configuración de pagos.",
       "testNotConnected": "Esta cuenta todavía no tiene claves de Wompi guardadas.",
       "testInvalidCredentials": "Wompi rechazó las claves guardadas. Verifica que pertenezcan a tu cuenta.",
       "testFailed": "No pudimos verificar la conexión con Wompi. Intenta de nuevo en unos minutos."
