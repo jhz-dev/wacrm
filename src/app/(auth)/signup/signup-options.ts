@@ -1,0 +1,48 @@
+// ============================================================
+// buildSignupOptions — options del signUp de /signup (fix F6).
+// Extraído de la página (estaba inline en handleSignup) para ser
+// testeable sin DOM ni Supabase.
+// ============================================================
+
+import type { PlanId } from "@/lib/billing/types";
+
+export interface SignupOptionsInput {
+  fullName: string;
+  /** Token de invitación desde /join/<token> (?invite=); null si no hay. */
+  inviteToken: string | null;
+  /** Tier elegido (D3). Solo viaja en signups SIN invitación. */
+  plan: PlanId;
+  /** window.location.origin — el redirect siempre vuelve a nuestro dominio. */
+  origin: string;
+}
+
+export function buildSignupOptions(input: SignupOptionsInput): {
+  data: Record<string, unknown>;
+  emailRedirectTo: string;
+} {
+  // Siempre nombramos nuestro propio origen como destino del link de
+  // confirmación (issue #595): sin él, Supabase cae al Site URL — en un
+  // proyecto recién creado, http://localhost:3000 — y el link aterrizaba
+  // en `/` con un ?code= sin intercambiar. /auth/callback canjea el
+  // link por sesión y redirige a `next` (issue #592). El origen debe
+  // estar permitido en Authentication → URL Configuration → Redirect
+  // URLs; ver docs/auth-emails.md.
+  const next = input.inviteToken
+    ? `/join/${encodeURIComponent(input.inviteToken)}`
+    : "/dashboard";
+
+  return {
+    data: {
+      full_name: input.fullName,
+      // El tier solo viaja en signups SIN invitación. Un signup
+      // invitado crea una cuenta personal transitoria que
+      // `redeem_invitation` borra al canjear; si esa cuenta tuviera un
+      // trial abierto, el data-guard de redeem (que desde 061 incluye
+      // `subscriptions`) bloquearía el canje para siempre. El invitado
+      // hereda el plan del invitador. La metadata inválida cae seguro:
+      // valida el trigger `on_auth_user_created_trial` (062) en la DB.
+      ...(input.inviteToken ? {} : { plan: input.plan }),
+    },
+    emailRedirectTo: `${input.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+  };
+}
