@@ -14,11 +14,16 @@
  * engines). UI/routes consume the safe view through an API route that
  * re-exposes only WompiConfigView, never WompiSecrets.
  *
- * ALLOWLIST: empty today. The ONLY entries ever acceptable here are
- * Next.js route handlers (src/app/**\/route.ts — server by definition),
- * and only after review confirms the handler never serializes
- * getWompiSecrets() output. Test files (*.test.ts[x]) are excluded
- * from the scan: they mock the module and never ship in a bundle.
+ * ALLOWLIST: only Next.js route handlers (src/app/**\/route.ts —
+ * server by definition), and only after review confirms the handler
+ * never serializes getWompiSecrets() output. Test files (*.test.ts[x])
+ * are excluded from the scan: they mock the module and never ship in a
+ * bundle.
+ *
+ * Reviewed entries:
+ *   - app/api/wompi/payment-links/route.ts (M4/E3B): passes the
+ *     decrypted keys only to createWompiClient; the response carries
+ *     {id, url, gatewayLinkId, sent} — never the secrets object.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -26,7 +31,7 @@ import { describe, expect, it } from "vitest";
 
 const srcDir = join(process.cwd(), "src");
 const SCAN_ROOTS = ["app", "components"];
-const ALLOWLIST: string[] = [];
+const ALLOWLIST: string[] = ["app/api/wompi/payment-links/route.ts"];
 
 /** Any module reference to byoa-config: static import / export-from
  *  (`from "…"`), side-effect import (`import "…"`), dynamic
