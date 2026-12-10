@@ -3196,6 +3196,13 @@
     }
   },
   "Collections": {
+    "thanks": {
+      "title": "Payment recorded!",
+      "description": "Your payment was recorded. We will notify you on WhatsApp once it is confirmed.",
+      "heading": "Thank you! Your payment was recorded",
+      "body": "We are processing your payment. We will notify you on WhatsApp as soon as the gateway confirms it.",
+      "back": "Back to home"
+    },
     "api": {
       "invalidBody": "The request body is not valid JSON",
       "invalidAmount": "The amount must be a positive integer in Colombian peso cents (COP)",

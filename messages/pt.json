@@ -3196,6 +3196,13 @@
     }
   },
   "Collections": {
+    "thanks": {
+      "title": "Pagamento registrado!",
+      "description": "Seu pagamento foi registrado. Avisaremos pelo WhatsApp assim que for confirmado.",
+      "heading": "Obrigado! Seu pagamento foi registrado",
+      "body": "Estamos processando seu pagamento. Avisaremos pelo WhatsApp assim que a operadora confirmar.",
+      "back": "Voltar ao início"
+    },
     "api": {
       "invalidBody": "O corpo da requisição não é um JSON válido",
       "invalidAmount": "O valor deve ser um inteiro positivo em centavos de peso (COP)",

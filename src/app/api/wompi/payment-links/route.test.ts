@@ -15,7 +15,7 @@
  *     y reusa el core de envío del composer para mandar la URL al chat.
  *   - GET lista SOLO links de la cuenta del caller, paginado.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
 
@@ -169,6 +169,10 @@ beforeEach(() => {
   h.sendInputs = [];
   h.throwSend = null;
   setCtx();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("POST /api/wompi/payment-links — gates", () => {
@@ -364,6 +368,20 @@ describe("POST /api/wompi/payment-links — happy path", () => {
     const res = await post(VALID_BODY);
     expect(res.status).toBe(502);
     expect(tables.payment_links).toHaveLength(0);
+  });
+
+  it("redirect_url deriva de NEXT_PUBLIC_SITE_URL vía canonicalUrl('/gracias')", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.test/");
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    expect(h.createLinkInputs[0].redirectUrl).toBe("https://app.test/gracias");
+  });
+
+  it("sin env de sitio público → redirectUrl ausente (no se inventa dominio)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    expect(h.createLinkInputs[0].redirectUrl).toBeUndefined();
   });
 });
 

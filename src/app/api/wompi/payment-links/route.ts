@@ -35,6 +35,7 @@ import { ForbiddenError, toErrorResponse } from "@/lib/auth/account";
 import { hasMinRole } from "@/lib/auth/roles";
 import { requireModule } from "@/lib/billing/require-module";
 import { getT } from "@/lib/i18n/translate";
+import { canonicalUrl } from "@/lib/marketing/seo";
 import { getWompiSecrets } from "@/lib/wompi/byoa-config";
 import {
   createWompiClient,
@@ -202,6 +203,10 @@ export async function POST(request: Request) {
         singleUse: true,
         amountInCents: amountCents,
         sku: buildLinkSku(localId),
+        // Página pública de gracias (M4/E3B): URL absoluta derivada de
+        // NEXT_PUBLIC_SITE_URL vía canonicalUrl. Sin env → undefined y
+        // el cliente omite redirect_url (nunca inventamos dominio).
+        redirectUrl: canonicalUrl("/gracias") ?? undefined,
       });
       gatewayLinkId = link.id;
     } catch (err) {

@@ -3196,6 +3196,13 @@
     }
   },
   "Collections": {
+    "thanks": {
+      "title": "결제가 접수되었습니다!",
+      "description": "결제가 접수되었습니다. 확인되는 대로 WhatsApp으로 알려드리겠습니다.",
+      "heading": "감사합니다! 결제가 접수되었습니다",
+      "body": "결제를 처리하고 있습니다. 결제 게이트웨이에서 확인되는 대로 WhatsApp으로 알려드리겠습니다.",
+      "back": "홈으로 돌아가기"
+    },
     "api": {
       "invalidBody": "요청 본문이 올바른 JSON이 아닙니다",
       "invalidAmount": "금액은 콜롬비아 페소 센트(COP) 단위의 양의 정수여야 합니다",

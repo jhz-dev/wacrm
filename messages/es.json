@@ -3196,6 +3196,13 @@
     }
   },
   "Collections": {
+    "thanks": {
+      "title": "¡Pago registrado!",
+      "description": "Tu pago quedó registrado. Te avisaremos por WhatsApp cuando sea confirmado.",
+      "heading": "¡Gracias! Tu pago quedó registrado",
+      "body": "Estamos procesando tu pago. Te avisaremos por WhatsApp en cuanto la pasarela lo confirme.",
+      "back": "Volver al inicio"
+    },
     "api": {
       "invalidBody": "El cuerpo de la petición no es JSON válido",
       "invalidAmount": "El monto debe ser un entero positivo en centavos de peso (COP)",
