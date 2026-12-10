@@ -1,6 +1,8 @@
 import { createTranslator } from 'next-intl';
 import activeMessages from '@app-messages';
 
+import { resolveLocale } from '@/i18n/locale';
+
 /**
  * Translator for code that runs outside React — API route handlers,
  * validators shared by client and server, starter templates, and so on.
@@ -8,15 +10,15 @@ import activeMessages from '@app-messages';
  *
  * The locale is fixed at build time (NEXT_PUBLIC_APP_LOCALE, see
  * src/i18n/request.ts), so this resolves one catalogue per process.
- * Unknown or unset locales fall back to English, which is also what the
- * test suite sees.
+ * Unknown or unset locales fall back to Spanish — partrio is
+ * Colombia-first (src/i18n/locale.ts). The test suite pins the
+ * English override via vitest.config.ts.
  */
 
 type Catalogue = Record<string, unknown>;
 
 function loadCatalogue(): { locale: string; messages: Catalogue } {
-  const env = process.env.NEXT_PUBLIC_APP_LOCALE ?? '';
-  const locale = ['en', 'pt', 'es', 'ko'].includes(env) ? env : 'en';
+  const locale = resolveLocale(process.env.NEXT_PUBLIC_APP_LOCALE);
   return { locale, messages: activeMessages as Catalogue };
 }
 
