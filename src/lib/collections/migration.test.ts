@@ -10,7 +10,7 @@
  *  - sent_at TIMESTAMPTZ NULLable: created ≠ delivered.
  *  - Migración idempotente (IF NOT EXISTS + DROP CONSTRAINT IF EXISTS).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -34,5 +34,48 @@ describe("067_payment_links_idempotency", () => {
   it("agrega sent_at TIMESTAMPTZ nullable (created ≠ delivered)", () => {
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ\s*;/);
     expect(sql).not.toMatch(/sent_at TIMESTAMPTZ NOT NULL/);
+  });
+});
+
+/**
+ * Verificación estática de 068_payment_link_notifications (T3B.4):
+ * el CHECK cerrado de notifications.type (027→063) necesita el tipo
+ * 'payment_link_paid' para la alerta in-app al negocio cuando un
+ * link BYOA se paga. Molde: dunning-migration.test.ts.
+ */
+const sql068 = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "068_payment_link_notifications.sql"),
+  "utf8",
+);
+
+describe("068_payment_link_notifications", () => {
+  it("existe y es la siguiente migración después de 067", () => {
+    const migrationsDir = join(process.cwd(), "supabase", "migrations");
+    const names = readdirSync(migrationsDir)
+      .filter((n) => n.endsWith(".sql"))
+      .sort();
+    expect(names).toContain("068_payment_link_notifications.sql");
+    const idx = names.indexOf("068_payment_link_notifications.sql");
+    expect(names[idx - 1]).toMatch(/^067_/);
+  });
+
+  it("extiende el CHECK de notifications.type preservando los tipos previos", () => {
+    const norm = sql068.replace(/\s+/g, " ").toLowerCase();
+    expect(norm).toMatch(/drop constraint if exists notifications_type_check/);
+    expect(norm).toMatch(/add constraint notifications_type_check check/);
+    for (const type of [
+      "conversation_assigned",
+      "billing_trial_ended",
+      "billing_payment_failed",
+      "billing_renewal_paid",
+      "payment_link_paid",
+    ]) {
+      expect(sql068).toContain(`'${type}'`);
+    }
+  });
+
+  it("no crea tablas — el data-guard de redeem_invitation no cambia", () => {
+    const norm = sql068.replace(/\s+/g, " ").toLowerCase();
+    expect(norm).not.toMatch(/create table/);
   });
 });

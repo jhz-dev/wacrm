@@ -29,6 +29,10 @@
  *   - app/api/wompi/payment-links/route.ts (M4/E3B): passes the
  *     decrypted keys only to createWompiClient; the response carries
  *     {id, url, gatewayLinkId, sent} — never the secrets object.
+ *   - app/api/wompi/webhook/route.ts (T3B.4): uses webhookSecret
+ *     in-memory ONLY as the HMAC input of verifyEventSignature for
+ *     the BYOA branch; responses are {received:true}/{error} —
+ *     never the secrets object.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -40,11 +44,14 @@ const SCAN_ROOTS = ["app", "components"];
 // WompiConfigView de 4 campos; config/test/route.ts usa getWompiSecrets
 // únicamente para construir el WompiClient in-memory del ping;
 // payment-links/route.ts pasa las claves descifradas solo a
-// createWompiClient. Ninguno serializa secretos.
+// createWompiClient; webhook/route.ts usa el webhookSecret solo como
+// input de verifyEventSignature (rama BYOA, T3B.4). Ninguno serializa
+// secretos.
 const ALLOWLIST: string[] = [
   "app/api/wompi/config/route.ts",
   "app/api/wompi/config/test/route.ts",
   "app/api/wompi/payment-links/route.ts",
+  "app/api/wompi/webhook/route.ts",
 ];
 
 /** Any module reference to byoa-config: static import / export-from
