@@ -1237,6 +1237,42 @@ describe('inbound webhook: voice-note AI dispatch (STT)', () => {
 
     expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
   })
+
+  it('answers Meta 200 BEFORE the voice pipeline runs, even with STT down', async () => {
+    // Promise gate (the billing-F4 pattern): dispatch stays parked until
+    // the test releases it, simulating an STT pipeline that is slow,
+    // failing, or degraded. If the voice work ever moves OUT of after()
+    // and into the request path, POST hangs on the gate and this test
+    // times out — red.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    h.dispatchInboundToAiReply.mockImplementation(async () => {
+      await gate
+      // Even a contract-violating rejection must be irrelevant: the
+      // response to Meta was already sent.
+      throw new Error('STT provider exploded')
+    })
+
+    const res = await POST(inboundRequest(VOICE_MESSAGE))
+
+    // Assert the status BEFORE draining after() — the whole point.
+    expect(
+      (res as unknown as { init?: { status?: number } }).init?.status,
+    ).toBe(200)
+
+    release()
+    // The degraded processing runs (and any throw dies) inside after(),
+    // exactly as the runtime drains it post-response.
+    for (const cb of h.state.afterCallbacks) {
+      await Promise.resolve(cb()).catch(() => {})
+    }
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledTimes(1)
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0]).toMatchObject({
+      inboundAudio: { mediaId: 'media-voice-1' },
+    })
+  })
 })
 
 describe('inbound webhook: oversized body cap', () => {
