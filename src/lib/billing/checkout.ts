@@ -445,7 +445,9 @@ export async function runCheckout(
       const subscriptionId = await activateSubscription({
         db,
         accountId,
-        planId,
+        // El plan de la SESIÓN cuando hay resume (fix R1b-1): persistir
+        // el planId del body activaría un plan distinto del cobrado.
+        planId: effectivePlanId,
         liveSubId: liveSub?.id ?? null,
         sourceId: source.id,
         customerEmail,

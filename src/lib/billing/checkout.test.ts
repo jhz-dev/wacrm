@@ -574,6 +574,40 @@ describe("runCheckout — 3D Secure con sesión server-side (C1)", () => {
       .args as Record<string, unknown>;
     expect(charge.amountInCents).toBe(9_000_000); // precio de starter
     expect(state.invoices[0].amount_cop).toBe(90000);
+    // La suscripción activada lleva el plan de la SESIÓN (starter) —
+    // NUNCA el del body (pro): cobrar Starter y activar Pro sería
+    // regalar el plan caro (fix R1b-1).
+    const subUpdate = state.updates.find((u) => u.table === "subscriptions");
+    expect(subUpdate?.patch).toMatchObject({
+      status: "active",
+      plan_id: "starter",
+    });
+  });
+
+  it("resume en cuenta legacy → INSERT de subscription con el plan de la sesión, no el del body", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      subscriptions: [], // cuenta legacy: la fila se crea al activar
+      sessions: [checkoutSession({ plan_id: "starter" })],
+      plans: [
+        { id: "starter", name: "Starter", price_cop_monthly: 90000, is_active: true },
+        { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true },
+      ],
+    });
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+
+    const res = await runCheckout({
+      ...resume,
+      planId: "pro", // el cliente intenta activar otro plan
+      checkoutSessionId: "ses-1",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    expect(state.insertedSubs).toHaveLength(1);
+    expect(state.insertedSubs[0].plan_id).toBe("starter");
   });
 
   it("reanudar con fuente todavía PENDING → sigue three_ds_pending con la misma sesión", async () => {
