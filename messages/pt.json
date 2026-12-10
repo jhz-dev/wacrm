@@ -2558,6 +2558,15 @@
       "askEmail": "Obrigado, {name}! Qual é o seu e-mail profissional?",
       "askCompany": "Quase lá — qual é o nome da sua empresa?",
       "handoffNote": "Novo lead — nome={name}, e-mail={email}, empresa={company}."
+    },
+    "collections_reminder": {
+      "name": "Lembretes de cobrança",
+      "description": "Acompanha um pagamento pendente com tom caloroso: lembrete antes do vencimento, link ou instruções de pagamento e follow-ups depois. O agendamento real (dia -2, +1 e +3) é feito por scheduleCollectionReminders dentro da janela legal da Lei 2300 de 2023 da Colômbia (seg-sex 7:00-19:00, sáb 8:00-15:00, horário de Bogotá).",
+      "reminderPre": "Olá 👋 Lembramos que o pagamento de \"{dealTitle}\" vence em breve ({dueDate}). Se tiver dúvidas ou precisar de outra opção, responda esta mensagem e teremos prazer em ajudar.",
+      "linkMessage": "Você pode pagar online com segurança aqui: {paymentUrl}. Já pagou? Obrigado! 🙌 Ignore esta mensagem.",
+      "instructionsMessage": "Para pagar, você pode usar os dados que compartilhamos. Precisa que enviemos de novo ou prefere outro método? Responda esta mensagem e resolvemos juntos.",
+      "followUp1": "Olá de novo 👋 O pagamento de \"{dealTitle}\" venceu e ainda não o vimos confirmado. Podemos ajudar em algo? Responda esta mensagem e encontramos juntos a melhor opção.",
+      "followUp3": "Olá 👋 Já se passaram alguns dias desde o vencimento de \"{dealTitle}\". Queremos ajudar a resolver sem estresse: responda esta mensagem e conversamos."
     }
   },
   "LibErrors": {

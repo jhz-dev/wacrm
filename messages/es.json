@@ -2558,6 +2558,15 @@
       "askEmail": "¡Gracias, {name}! ¿Cuál es tu email de trabajo?",
       "askCompany": "Casi terminamos: ¿cómo se llama tu empresa?",
       "handoffNote": "Nuevo lead: nombre={name}, email={email}, empresa={company}."
+    },
+    "collections_reminder": {
+      "name": "Recordatorios de cobranza",
+      "description": "Acompaña un pago pendiente con tono cálido: recordatorio antes del vencimiento, enlace o instrucciones de pago y seguimientos después. La programación real (día -2, +1 y +3) la hace scheduleCollectionReminders dentro de la ventana legal de la Ley 2300 de 2023 (lun-vie 7:00-19:00, sáb 8:00-15:00, hora de Bogotá).",
+      "reminderPre": "Hola 👋 Te recordamos que el pago de «{dealTitle}» vence pronto ({dueDate}). Si tienes alguna duda o necesitas otra opción, responde este mensaje y con gusto te ayudamos.",
+      "linkMessage": "Puedes pagar de forma segura en línea aquí: {paymentUrl}. Si ya pagaste, ¡gracias! 🙌 Ignora este mensaje.",
+      "instructionsMessage": "Para pagar, puedes usar los datos que te compartimos. ¿Necesitas que te los enviemos de nuevo o prefieres otro método? Responde este mensaje y lo resolvemos juntos.",
+      "followUp1": "Hola de nuevo 👋 El pago de «{dealTitle}» venció y aún no lo vemos reflejado. ¿Te ayudamos con algo? Responde este mensaje y buscamos juntos la mejor opción.",
+      "followUp3": "Hola 👋 Han pasado unos días desde el vencimiento de «{dealTitle}». Queremos ayudarte a resolverlo sin estrés: responde este mensaje y lo conversamos."
     }
   },
   "LibErrors": {

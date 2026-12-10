@@ -15,6 +15,7 @@ import {
   Archive,
   HelpCircle,
   UserPlus,
+  Banknote,
   FileText,
 } from "lucide-react";
 
@@ -80,6 +81,7 @@ const TEMPLATE_ICONS = {
   MessageSquare,
   HelpCircle,
   UserPlus,
+  Banknote,
 } as const;
 
 export default function FlowsPage() {

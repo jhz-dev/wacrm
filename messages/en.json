@@ -2558,6 +2558,15 @@
       "askEmail": "Thanks {name}! What's your work email?",
       "askCompany": "Almost done — what's your company name?",
       "handoffNote": "New lead — name={name}, email={email}, company={company}."
+    },
+    "collections_reminder": {
+      "name": "Payment reminders",
+      "description": "Walks a pending payment with a warm tone: pre-due reminder, payment link or instructions, and post-due follow-ups. Actual timing (day -2, +1 and +3) is scheduled by scheduleCollectionReminders inside the legal window of Colombia's Law 2300 of 2023 (Mon-Fri 7:00-19:00, Sat 8:00-15:00, Bogota time).",
+      "reminderPre": "Hi 👋 A friendly reminder that payment for \"{dealTitle}\" is due soon ({dueDate}). If you have any questions or need another option, just reply to this message and we will gladly help.",
+      "linkMessage": "You can pay securely online here: {paymentUrl}. Already paid? Thank you! 🙌 You can ignore this message.",
+      "instructionsMessage": "You can pay using the details we shared with you. Need them again or prefer another method? Reply to this message and we will sort it out together.",
+      "followUp1": "Hi again 👋 Payment for \"{dealTitle}\" is past due and we have not seen it yet. Is anything getting in the way? Reply to this message and we will find the best option together.",
+      "followUp3": "Hi 👋 A few days have passed since \"{dealTitle}\" was due. We want to help you resolve this stress-free: reply to this message and let us talk it through."
     }
   },
   "LibErrors": {
