@@ -1171,6 +1171,52 @@ describe("runCheckout — invoices open huérfanas (M4)", () => {
     expect(res.status).toBe("approved");
     expect(state.invoices).toHaveLength(1);
     expect(state.invoices[0].status).toBe("paid");
+    // GAP-1: NINGÚN update sobre la invoice reutilizada lleva void —
+    // el reintento no pasa por voidStaleOpenInvoices (no inserta).
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
+  });
+
+  it("reintento same-day DECLINED → la invoice reutilizada permanece open, ningún void (GAP-1)", async () => {
+    const gw = makeGateway({
+      charge: () => ({
+        id: "txn-d2",
+        reference: "x",
+        status: "declined",
+        statusMessage: "Fondos insuficientes",
+        amountInCents: 15_000_000,
+        currency: "COP",
+      }),
+    });
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("declined");
+    expect(state.invoices).toHaveLength(1);
+    // Sigue open y reintentable por el dunning del cron: el ciclo no se
+    // cierra en falso con un void.
+    expect(state.invoices[0].status).toBe("open");
+    expect(state.invoices[0].attempts).toBe(2);
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
   });
 });
 
