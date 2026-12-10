@@ -938,6 +938,52 @@ describe("runCheckout — claim atómico del período (A2)", () => {
   });
 });
 
+describe("runCheckout — gateway.charge que LANZA (M1)", () => {
+  it("charge que throwea → marca la invoice GATEWAY_ERROR y un reintento mismo día NO da 409 eterno", async () => {
+    let attempt = 0;
+    const gw = makeGateway({
+      charge: () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error("network down");
+        return {
+          id: "txn-2",
+          reference: "x",
+          status: "approved",
+          statusMessage: null,
+          amountInCents: 15_000_000,
+          currency: "COP",
+        };
+      },
+    });
+    const { db, state } = makeDb();
+
+    // Primer intento: charge lanza → la invoice (ya insertada open) debe
+    // quedar con failure_code para que la rama retryable la tome.
+    await expect(
+      runCheckout({
+        ...BASE,
+        db: db as never,
+        gateway: gw as unknown as PaymentGateway,
+      }),
+    ).rejects.toThrow();
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0].status).toBe("open");
+    expect(state.invoices[0].failure_code).toBe("GATEWAY_ERROR");
+
+    // Segundo intento el MISMO día: sin el failure_code chocaría 23505 →
+    // existing open con failure_code null → !retryable → 409 eterno hasta
+    // el próximo día UTC (self-DoS). Con el fix, reintenta y aprueba.
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("approved");
+    expect(gw.calls.filter((c) => c.name === "charge")).toHaveLength(2);
+    expect(state.invoices).toHaveLength(1); // misma invoice reusada
+  });
+});
+
 describe("nextInvoiceNumber — convive con números determinísticos (A2)", () => {
   it("toma el máx secuencial del año ignorando invoices de checkout (SUB-ACC-…)", async () => {
     const rows = [

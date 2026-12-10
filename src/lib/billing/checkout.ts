@@ -29,7 +29,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getT } from "@/lib/i18n/translate";
 import { WompiApiError, WompiNotConfiguredError } from "@/lib/wompi/client";
-import type { PaymentGateway } from "./gateway";
+import type { GatewayCharge, PaymentGateway } from "./gateway";
 import { LIVE_SUBSCRIPTION_STATUSES } from "./types";
 
 const t = getT("Billing.checkoutErrors");
@@ -424,16 +424,34 @@ export async function runCheckout(
     };
 
     // 6) Primer cobro (COF recurrente: habilita los 3RI del cron).
-    const charge = await gateway.charge({
-      reference,
-      amountInCents,
-      customerEmail,
-      sourceId: source.id,
-      acceptanceToken,
-      acceptPersonalAuth,
-      recurrent: true,
-      description: `Suscripción ${plan.name} — partrio`,
-    });
+    let charge: GatewayCharge;
+    try {
+      charge = await gateway.charge({
+        reference,
+        amountInCents,
+        customerEmail,
+        sourceId: source.id,
+        acceptanceToken,
+        acceptPersonalAuth,
+        recurrent: true,
+        description: `Suscripción ${plan.name} — partrio`,
+      });
+    } catch (chargeErr) {
+      // FIX M1: si el gateway LANZA (red/5xx/error no mapeado), la invoice
+      // ya quedó insertada `open` SIN failure_code. Sin marcarla, un
+      // reintento el mismo día choca 23505 → existing open con
+      // failure_code null → !retryable → 409 eterno hasta que cambie
+      // dateOnly(now) (self-DoS). Escribir failure_code la deja reintentable.
+      console.error("[checkout] gateway.charge lanzó:", chargeErr);
+      await db
+        .from("billing_invoices")
+        .update({
+          failure_code: "GATEWAY_ERROR",
+          last_attempt_at: now.toISOString(),
+        })
+        .eq("id", invoiceId);
+      throw chargeErr;
+    }
 
     // La sesión se cierra sea cual sea el desenlace del cobro: el
     // desafío 3DS no se puede reanudar dos veces (fix C1).
