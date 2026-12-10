@@ -400,6 +400,41 @@ describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
   });
 });
 
+describe("runDailyBilling — dunning agotado NO renace (A1)", () => {
+  it("sub past_due + invoice failed del período → 0 cobros y 0 invoices nuevas", async () => {
+    // El bug: el paso 4 buscaba SOLO invoices `open`. Una sub past_due
+    // cuya invoice del período ya está `failed` (dunning agotado) no
+    // matcheaba → el cron creaba una invoice NUEVA con attempts=0 y
+    // reiniciaba el ciclo de 4 cobros… para siempre.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "failed",
+          attempts: 4,
+          last_attempt_at: "2027-01-14T12:00:00Z",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+
+    const report = await runDailyBilling(
+      db,
+      gw,
+      new Date("2027-01-15T12:00:00Z"), // día siguiente al agotamiento
+    );
+
+    expect(calls).toHaveLength(0); // cero cobros
+    expect(state.invoices).toHaveLength(1); // cero invoices nuevas
+    expect(state.invoices[0].status).toBe("failed"); // la failed intacta
+    expect(state.subscriptions[0].status).toBe("past_due");
+    expect(report.renewalsApproved).toBe(0);
+    expect(report.exhausted).toBe(0);
+    expect(report.retries).toBe(0);
+  });
+});
+
 describe("runDailyBilling — casos sin cobro", () => {
   it("cancel_at_period_end vencida → canceled, sin cobrar", async () => {
     const { db, state } = makeDb({

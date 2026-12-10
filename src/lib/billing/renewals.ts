@@ -243,18 +243,28 @@ export async function runDailyBilling(
       // 4) Invoice del ciclo: reutilizar la abierta del período que
       //    empieza al vencer el actual, o crearla.
       const periodStartDate = dateOnly(new Date(sub.current_period_end));
-      const { data: openRow } = await db
+      // FIX A1 (dunning infinito): la busca se hace por período en
+      // CUALQUIER estado, no solo `open`. Antes, una sub past_due cuya
+      // invoice del período ya estaba `failed` (dunning agotado) no
+      // matcheaba el filtro status='open' → el cron creaba una invoice
+      // NUEVA con attempts=0 y reiniciaba el ciclo de 4 cobros por día
+      // para siempre. Ahora: open → se reutiliza (el dunning sigue);
+      // failed/paid/void → el período está cerrado, cero cobros y cero
+      // invoices nuevas (la notificación de cierre ya se envió al
+      // agotar los intentos).
+      const { data: periodRow } = await db
         .from("billing_invoices")
         .select("*")
         .eq("subscription_id", sub.id)
-        .eq("status", "open")
+        .eq("period_start", periodStartDate)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      let invoice =
-        openRow && (openRow as InvoiceRow).period_start === periodStartDate
-          ? (openRow as InvoiceRow)
-          : null;
+      const periodInvoice = (periodRow as InvoiceRow | null) ?? null;
+      if (periodInvoice && periodInvoice.status !== "open") {
+        continue; // FIX A1: período cerrado, no se renace el ciclo
+      }
+      let invoice = periodInvoice;
 
       if (!invoice) {
         const plan = await getPlanRow(db, sub.plan_id);
