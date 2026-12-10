@@ -214,3 +214,24 @@ export function atHourInTimeZone(
   const dayStart = Math.floor(wall / DAY_MS) * DAY_MS;
   return instantFromWallClock(dayStart + hour * HOUR_MS, timeZone);
 }
+
+/**
+ * Construye un instant desde partes de PARED (año/mes/día/hora/minuto
+ * locales de la zona). Existe para las fechas date-only ('YYYY-MM-DD',
+ * como `deals.expected_close_date`): `new Date('2026-12-15')` las
+ * interpreta como medianoche UTC = 19:00 del día ANTERIOR en Bogotá,
+ * corriendo todo el calendario de recordatorios un día para atrás.
+ */
+export function dateFromTimeZoneParts(
+  parts: { year: number; month: number; day: number; hour?: number; minute?: number },
+  timeZone: string = COLLECTIONS_TIMEZONE,
+): Date {
+  const wall = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour ?? 0,
+    parts.minute ?? 0,
+  );
+  return instantFromWallClock(wall, timeZone);
+}

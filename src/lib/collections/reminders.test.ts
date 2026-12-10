@@ -31,6 +31,7 @@ import {
   REMINDER_OFFSETS,
   REMINDER_PREFERRED_HOUR,
   computeReminderSlots,
+  normalizeDueDate,
   scheduleCollectionReminders,
 } from "./reminders";
 import { isWithinLegalWindow } from "./schedule";
@@ -128,6 +129,51 @@ describe("computeReminderSlots (puro: día -2, +1, +3 → ventana legal)", () =>
       { kind: "post_due_3", days: 3 },
     ]);
     expect(REMINDER_PREFERRED_HOUR).toBe(9);
+  });
+});
+
+describe("dueDate date-only 'YYYY-MM-DD' (DATE de deals.expected_close_date)", () => {
+  it("'2026-12-15' = MARTES 15 en Bogotá: slots anclados al 15 (no al lunes 14 que produciría new Date(string) crudo)", async () => {
+    const { db, tables } = setup([dealRow()], { payment_links: [linkRow()] });
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: "2026-12-15",
+      now: NOW,
+    });
+
+    // Mutación `new Date("2026-12-15")` → medianoche UTC = lun 14 19:00
+    // Bogotá → pre caería en sáb 12 y el copy mostraría "Dec 14, 2026":
+    // ambos asserts se ponen ROJOS.
+    expect(res.scheduled.map((s) => [s.kind, s.runAt.toISOString()])).toEqual([
+      ["pre_due", "2026-12-14T14:00:00.000Z"], // -2d = dom 13 → lun 14 09:00 Bogotá
+      ["post_due_1", "2026-12-16T14:00:00.000Z"], // mié 16 09:00
+      ["post_due_3", "2026-12-18T14:00:00.000Z"], // vie 18 09:00
+    ]);
+    const steps = rows(tables, "automation_steps");
+    expect((steps[0]!.step_config as Row).text).toContain("Dec 15, 2026");
+  });
+
+  it("normalizeDueDate: date-only → mediodía de pared en Bogotá; ISO con hora/Z intacto; inválido → null", () => {
+    expect(normalizeDueDate("2026-12-15")!.toISOString()).toBe("2026-12-15T17:00:00.000Z");
+    expect(normalizeDueDate("2026-12-15T14:00:00.000Z")!.toISOString()).toBe(
+      "2026-12-15T14:00:00.000Z",
+    );
+    const d = new Date("2026-12-15T14:00:00.000Z");
+    expect(normalizeDueDate(d)).toBe(d); // Date pasa tal cual (misma referencia)
+    expect(normalizeDueDate("15/12/2026")).toBeNull();
+    expect(normalizeDueDate(new Date("nope"))).toBeNull();
+  });
+
+  it("date-only domingo '2026-12-13': pre vie 11, +1 lun 14, +3 mié 16", () => {
+    const slots = computeReminderSlots(normalizeDueDate("2026-12-13")!, NOW);
+    expect(slots.map((s) => [s.kind, s.runAt.toISOString()])).toEqual([
+      ["pre_due", "2026-12-11T14:00:00.000Z"],
+      ["post_due_1", "2026-12-14T14:00:00.000Z"],
+      ["post_due_3", "2026-12-16T14:00:00.000Z"],
+    ]);
   });
 });
 

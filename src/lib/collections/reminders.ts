@@ -57,6 +57,7 @@ import {
   COLLECTIONS_TIMEZONE,
   addDaysInTimeZone,
   atHourInTimeZone,
+  dateFromTimeZoneParts,
   isWithinLegalWindow,
   nextLegalSlot,
 } from "./schedule";
@@ -161,6 +162,39 @@ function formatDueDate(due: Date): string {
   }).format(due);
 }
 
+/** Formato DATE de Postgres (`deals.expected_close_date`): 'YYYY-MM-DD'. */
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Normaliza el vencimiento a un instant utilizable.
+ *
+ * FIX 4 — las fechas date-only NO pasan por `new Date(string)`: el
+ * parser ISO de JS las interpreta como medianoche UTC, que en Bogotá
+ * (UTC-5) es las 19:00 del día ANTERIOR — todos los recordatorios
+ * caerían un día antes y el copy mostraría la fecha equivocada. Se
+ * construyen como el mediodía de PARED en la zona legal (a las 12:00
+ * ningún offset razonable cambia el día calendario). Los ISO con hora
+ * (y los Date) conservan su instant exacto. Inválido → null.
+ */
+export function normalizeDueDate(input: Date | string): Date | null {
+  if (input instanceof Date) {
+    return Number.isNaN(input.getTime()) ? null : input;
+  }
+  if (typeof input !== "string") return null;
+  const trimmed = input.trim();
+  const dateOnly = DATE_ONLY_RE.exec(trimmed);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const parsed = dateFromTimeZoneParts(
+      { year: Number(year), month: Number(month), day: Number(day), hour: 12 },
+      COLLECTIONS_TIMEZONE,
+    );
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsedIso = new Date(trimmed);
+  return Number.isNaN(parsedIso.getTime()) ? null : parsedIso;
+}
+
 export async function scheduleCollectionReminders(
   input: ScheduleCollectionRemindersInput,
 ): Promise<ScheduleCollectionRemindersResult> {
@@ -168,9 +202,10 @@ export async function scheduleCollectionReminders(
   const skipped: SkippedReminder[] = [];
   try {
     const { db, accountId, dealId } = input;
-    const due =
-      typeof input.dueDate === "string" ? new Date(input.dueDate) : input.dueDate;
-    if (!(due instanceof Date) || Number.isNaN(due.getTime())) {
+    // FIX 4: nunca `new Date(string)` crudo — date-only se ancla al día
+    // de pared en Bogotá (ver normalizeDueDate).
+    const due = normalizeDueDate(input.dueDate);
+    if (!due) {
       return { scheduled, skipped: [{ reason: "invalid_due_date" }] };
     }
     const now = input.now ?? new Date();

@@ -26,6 +26,7 @@ import {
   COLLECTIONS_TIMEZONE,
   addDaysInTimeZone,
   atHourInTimeZone,
+  dateFromTimeZoneParts,
   isWithinLegalWindow,
   nextLegalSlot,
 } from "./schedule";
@@ -208,6 +209,26 @@ describe("independencia del reloj local del server (timezone explícita)", () =>
       expect(nextLegalSlot(SUN_12_00).toISOString()).toBe(MON_07_00.toISOString());
     },
   );
+});
+
+describe("dateFromTimeZoneParts (FIX 4: fechas date-only sin new Date(string) crudo)", () => {
+  it("2026-12-15 12:00 Bogotá → 2026-12-15T17:00Z (instant desde partes de PARED)", () => {
+    expect(
+      dateFromTimeZoneParts({ year: 2026, month: 12, day: 15, hour: 12 }).toISOString(),
+    ).toBe("2026-12-15T17:00:00.000Z");
+  });
+
+  it("sin hora → medianoche de pared en la zona (05:00Z para Bogotá)", () => {
+    expect(
+      dateFromTimeZoneParts({ year: 2026, month: 12, day: 15 }).toISOString(),
+    ).toBe("2026-12-15T05:00:00.000Z");
+  });
+
+  it("respeta zona explícita distinta (UTC)", () => {
+    expect(
+      dateFromTimeZoneParts({ year: 2026, month: 12, day: 15, hour: 12 }, "UTC").toISOString(),
+    ).toBe("2026-12-15T12:00:00.000Z");
+  });
 });
 
 describe("addDaysInTimeZone / atHourInTimeZone (aritmética de día de PARED, no de UTC)", () => {
