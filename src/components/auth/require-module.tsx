@@ -16,6 +16,41 @@ interface RequireModuleProps {
 }
 
 /**
+ * Decisión de concesión del gate cliente. MISMA regla que el server
+ * (`account_has_module`, 061): el módulo se concede solo con la
+ * suscripción viva — `active`, o `trialing` con trial no vencido.
+ * `past_due`, `canceled` y trial expirado → fallback (fix F1: antes
+ * bastaba con `modules.includes(module)`, contradiciendo al gate
+ * server y mostrando CTAs que el backend rechaza con 403).
+ */
+export function resolveModuleGrant(
+  payload: unknown,
+  module: ModuleId,
+  now: Date = new Date(),
+): boolean {
+  const subscription = (
+    payload as {
+      subscription?: {
+        status?: unknown;
+        trialEndsAt?: unknown;
+        plan?: { modules?: unknown[] } | null;
+      } | null;
+    } | null
+  )?.subscription;
+  const modules: unknown[] = subscription?.plan?.modules ?? [];
+  if (!modules.includes(module)) return false;
+  if (subscription?.status === "active") return true;
+  if (subscription?.status === "trialing") {
+    const endsAt =
+      typeof subscription.trialEndsAt === "string"
+        ? new Date(subscription.trialEndsAt).getTime()
+        : NaN;
+    return Number.isFinite(endsAt) && endsAt > now.getTime();
+  }
+  return false; // past_due / canceled / trial vencido / sin suscripción
+}
+
+/**
  * `<RequireModule module="collections">…</RequireModule>` — gate
  * cliente por módulo, espejo de `requireModule` (server,
  * `@/lib/billing/require-module`).
@@ -44,8 +79,7 @@ export function RequireModule({
       try {
         const res = await fetch("/api/billing/subscription");
         const data = res.ok ? await res.json() : null;
-        const modules: unknown[] = data?.subscription?.plan?.modules ?? [];
-        if (!cancelled) setGranted(modules.includes(module));
+        if (!cancelled) setGranted(resolveModuleGrant(data, module));
       } catch {
         if (!cancelled) setGranted(false);
       }
