@@ -18,7 +18,7 @@
  * Copy asertado contra messages/en.json (la suite pinnea locale 'en'
  * vía vitest.config.ts + alias @app-messages).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -30,6 +30,7 @@ import { paymentLinkUrl } from "@/lib/wompi/client";
 import {
   REMINDER_OFFSETS,
   REMINDER_PREFERRED_HOUR,
+  cancelCollectionReminders,
   computeReminderSlots,
   normalizeDueDate,
   scheduleCollectionReminders,
@@ -174,6 +175,133 @@ describe("dueDate date-only 'YYYY-MM-DD' (DATE de deals.expected_close_date)", (
       ["post_due_1", "2026-12-14T14:00:00.000Z"],
       ["post_due_3", "2026-12-16T14:00:00.000Z"],
     ]);
+  });
+});
+
+describe("cancelCollectionReminders (FIX 2: won/lost post-programación deja de cobrar)", () => {
+  /**
+   * Status de cancelación: la CHECK de automation_pending_executions
+   * (006/045) NO incluye 'canceled' — los valores son pending|running|
+   * done|failed|awaiting_reply|expired|superseded. Usamos 'expired',
+   * el status de cancelación EXISTENTE del engine (resumePendingExecution
+   * marca 'expired' los pendings de una automation pausada), más la
+   * razón en trigger_config y la desactivación de la automation como
+   * segundo cinturón.
+   */
+  function seededTables(): FakeTables {
+    return {
+      automations: [
+        {
+          id: "auto-1",
+          account_id: ACCOUNT,
+          is_active: true,
+          trigger_type: "time_based",
+          trigger_config: { deal_id: "deal-1", schedule: "2026-12-14T14:00:00.000Z" },
+        },
+        {
+          id: "auto-2",
+          account_id: ACCOUNT,
+          is_active: true,
+          trigger_type: "time_based",
+          trigger_config: { deal_id: "deal-1" },
+        },
+        {
+          id: "auto-other",
+          account_id: ACCOUNT,
+          is_active: true,
+          trigger_type: "time_based",
+          trigger_config: { deal_id: "deal-2" },
+        },
+      ] as never[],
+      automation_pending_executions: [
+        { id: "p-1", automation_id: "auto-1", account_id: ACCOUNT, status: "pending", run_at: "2026-12-14T14:00:00.000Z" },
+        { id: "p-2", automation_id: "auto-2", account_id: ACCOUNT, status: "pending", run_at: "2026-12-16T14:00:00.000Z" },
+        { id: "p-done", automation_id: "auto-1", account_id: ACCOUNT, status: "done", run_at: "2026-12-10T14:00:00.000Z" },
+        { id: "p-other", automation_id: "auto-other", account_id: ACCOUNT, status: "pending", run_at: "2026-12-15T14:00:00.000Z" },
+      ] as never[],
+    };
+  }
+
+  it("deal → won: pendings futuros a 'expired', automations desactivadas con razón, lo demás intacto", async () => {
+    const tables = seededTables();
+    const db = createFakeDb(tables) as unknown as SupabaseClient;
+
+    const res = await cancelCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      reason: "deal_won",
+      now: NOW,
+    });
+
+    expect(res).toEqual({ canceledAutomations: 2, canceledPendings: 2 });
+
+    const pendings = rows(tables, "automation_pending_executions");
+    const byId = Object.fromEntries(pendings.map((p) => [p.id, p]));
+    expect(byId["p-1"]!.status).toBe("expired");
+    expect(byId["p-2"]!.status).toBe("expired");
+    expect(byId["p-done"]!.status).toBe("done"); // histórico intacto
+    expect(byId["p-other"]!.status).toBe("pending"); // otro deal intacto
+
+    const autos = Object.fromEntries(rows(tables, "automations").map((a) => [a.id, a]));
+    expect(autos["auto-1"]!.is_active).toBe(false);
+    expect(autos["auto-2"]!.is_active).toBe(false);
+    expect(autos["auto-other"]!.is_active).toBe(true);
+    // Razón en trigger_config preservando las keys originales.
+    const cfg = autos["auto-1"]!.trigger_config as Row;
+    expect(cfg.deal_id).toBe("deal-1");
+    expect(cfg.canceled).toBe("deal_won");
+    expect(cfg.canceled_at).toBe(NOW.toISOString());
+  });
+
+  it("el drain del cron (status='pending' && run_at vencido) no ve las filas canceladas", async () => {
+    const tables = seededTables();
+    const db = createFakeDb(tables) as unknown as SupabaseClient;
+
+    await cancelCollectionReminders({ db, accountId: ACCOUNT, dealId: "deal-1", reason: "deal_won", now: NOW });
+
+    // Réplica exacta del filtro del cron (/api/automations/cron):
+    // .eq('status','pending').lte('run_at', now).
+    const farFuture = "2027-01-01T00:00:00.000Z";
+    const drainable = rows(tables, "automation_pending_executions").filter(
+      (p) => p.status === "pending" && (p.run_at as string) <= farFuture,
+    );
+    expect(drainable.map((p) => p.id)).toEqual(["p-other"]);
+  });
+
+  it("deal sin automations de cobranza → ceros, no lanza", async () => {
+    const tables = seededTables();
+    const db = createFakeDb(tables) as unknown as SupabaseClient;
+
+    const res = await cancelCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-inexistente",
+      reason: "deal_lost",
+      now: NOW,
+    });
+
+    expect(res).toEqual({ canceledAutomations: 0, canceledPendings: 0 });
+  });
+
+  it("driver roto → failed:true, NUNCA lanza (best-effort como el engine)", async () => {
+    const db = {
+      from: () => {
+        throw new Error("driver boom");
+      },
+    } as unknown as SupabaseClient;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await cancelCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      reason: "deal_won",
+      now: NOW,
+    });
+
+    expect(res).toEqual({ canceledAutomations: 0, canceledPendings: 0, failed: true });
+    errorSpy.mockRestore();
   });
 });
 

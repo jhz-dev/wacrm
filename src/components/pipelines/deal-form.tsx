@@ -254,6 +254,21 @@ export function DealForm({
       toast.error(t("toastFailedStatus"));
       return;
     }
+    // Won/lost → cancelar los recordatorios de cobranza programados
+    // (Ley 2300: no seguir cobrando un deal cerrado). Best-effort y no
+    // bloqueante: `automation_pending_executions` es service-role only,
+    // así que el bridge es la ruta de cancelación; si falla, la UI no
+    // se enterca y el guard de ventana legal del cron sigue protegiendo.
+    if (status === "won" || status === "lost") {
+      void fetch("/api/collections/reminders/cancel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          dealId: deal.id,
+          reason: status === "won" ? "deal_won" : "deal_lost",
+        }),
+      }).catch(() => {});
+    }
     toast.success(
       status === "won" ? t("toastMarkedWon") : status === "lost" ? t("toastMarkedLost") : t("toastReopened"),
     );

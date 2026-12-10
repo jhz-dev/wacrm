@@ -393,3 +393,115 @@ export async function scheduleCollectionReminders(
     return { scheduled, skipped: [...skipped, { reason: "internal_error" }] };
   }
 }
+
+// ------------------------------------------------------------
+// Cancelación (FIX 2: deal won/lost/deleted post-programación)
+// ------------------------------------------------------------
+
+/** Por qué se cancelan los recordatorios de un deal. */
+export type CancelReason = "deal_won" | "deal_lost" | "deal_deleted";
+
+export interface CancelCollectionRemindersInput {
+  db: SupabaseClient;
+  accountId: string;
+  dealId: string;
+  reason: CancelReason;
+  /** Seam de tests / clock injection. Default: ahora. */
+  now?: Date;
+}
+
+export interface CancelCollectionRemindersResult {
+  canceledAutomations: number;
+  canceledPendings: number;
+  /** True si algún paso falló (best-effort: nunca lanza). */
+  failed?: boolean;
+}
+
+/**
+ * Cancela los recordatorios de cobranza programados para un deal.
+ *
+ * MECANISMO (por qué 'expired' y no 'canceled'): la CHECK de
+ * `automation_pending_executions` (006, reescrita en 045) solo admite
+ * pending|running|done|failed|awaiting_reply|expired|superseded —
+ * 'canceled' violaría la constraint en producción. 'expired' es el
+ * status de cancelación EXISTENTE del engine: resumePendingExecution
+ * marca así los pendings de una automation pausada. El drain del cron
+ * filtra `status='pending'`, así que una fila 'expired' jamás se drena.
+ *
+ * Dos cinturones:
+ *   1. pendings 'pending' del deal → 'expired' (el cron no los ve).
+ *   2. automations → is_active=false + razón en trigger_config. Si una
+ *      fila igual llegara al drain, resumePendingExecution rechaza
+ *      automations inactivas (las marca 'expired' con log) — el mismo
+ *      patrón de pausa del engine.
+ *
+ * Solo toca filas del deal (trigger_config->>deal_id) y solo pendings
+ * 'pending' — el histórico done/failed/expired queda intacto. Nunca
+ * lanza: los callers (webhook de reconciliación, ruta de cancelación)
+ * son best-effort y una caída acá no puede romper ni el cobro ni la
+ * transición del deal.
+ */
+export async function cancelCollectionReminders(
+  input: CancelCollectionRemindersInput,
+): Promise<CancelCollectionRemindersResult> {
+  const { db, accountId, dealId, reason } = input;
+  const now = input.now ?? new Date();
+  try {
+    const { data: autos, error: autosErr } = await db
+      .from("automations")
+      .select("id, trigger_config")
+      .eq("account_id", accountId)
+      .filter("trigger_config->>deal_id", "eq", dealId);
+    if (autosErr) {
+      console.error("[collections] cancel: automation lookup failed:", autosErr);
+      return { canceledAutomations: 0, canceledPendings: 0, failed: true };
+    }
+    if (!autos || autos.length === 0) {
+      return { canceledAutomations: 0, canceledPendings: 0 };
+    }
+
+    const ids = autos.map((a) => (a as { id: string }).id);
+
+    // 1) Expirar las filas en cola (el drain del cron solo lee 'pending').
+    const { data: expiredRows, error: expErr } = await db
+      .from("automation_pending_executions")
+      .update({ status: "expired" })
+      .eq("account_id", accountId)
+      .in("automation_id", ids)
+      .eq("status", "pending")
+      .select("id");
+    if (expErr) {
+      console.error("[collections] cancel: pending expire failed:", expErr);
+    }
+
+    // 2) Desactivar las automations y dejar la razón auditada en
+    //    trigger_config (preservando deal_id/schedule/timezone).
+    for (const auto of autos) {
+      const row = auto as { id: string; trigger_config: Record<string, unknown> | null };
+      const { error: deactErr } = await db
+        .from("automations")
+        .update({
+          is_active: false,
+          trigger_config: {
+            ...(row.trigger_config ?? {}),
+            canceled: reason,
+            canceled_at: now.toISOString(),
+          },
+        })
+        .eq("id", row.id)
+        .eq("account_id", accountId);
+      if (deactErr) {
+        console.error("[collections] cancel: deactivate failed:", deactErr);
+      }
+    }
+
+    return {
+      canceledAutomations: ids.length,
+      canceledPendings: expErr ? 0 : ((expiredRows as unknown[] | null)?.length ?? 0),
+      ...(expErr ? { failed: true } : {}),
+    };
+  } catch (err) {
+    console.error("[collections] cancelCollectionReminders failed:", err);
+    return { canceledAutomations: 0, canceledPendings: 0, failed: true };
+  }
+}
