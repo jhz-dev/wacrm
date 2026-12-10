@@ -16,9 +16,11 @@
 // trae `sent`: si el envío falló igual mostramos el link con copiar
 // manual — el link creado no se pierde por un fallo de Meta.
 //
-// Montos: el input es en PESOS (enteros) y se convierte a CENTAVOS
-// (×100) recién al enviar; la ruta revalida entero > 0. Nunca se
-// manejan decimales de peso en el alambre.
+// Montos: el input es texto libre en PESOS (separadores ES:
+// "90.000,50") y se convierte a CENTAVOS enteros con el helper puro
+// `pesosToCents` (src/lib/collections/amounts) recién al enviar; la
+// ruta revalida entero > 0. Nunca se manejan decimales de peso en
+// el alambre.
 // ============================================================
 
 import { useState } from "react";
@@ -29,6 +31,7 @@ import { toast } from "sonner";
 import { RequireModule } from "@/components/auth/require-module";
 import { Button } from "@/components/ui/button";
 import { hasMinRole } from "@/lib/auth/roles";
+import { pesosToCents } from "@/lib/collections/amounts";
 import { useAuth } from "@/hooks/use-auth";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import type { Contact, Deal } from "@/types";
@@ -83,9 +86,11 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
   };
 
   const handleSubmit = async () => {
-    const pesos = Number(amount);
-    const cents = Math.round(pesos * 100);
-    if (!Number.isFinite(pesos) || !Number.isInteger(cents) || cents <= 0) {
+    // Conversión a centavos en helper PURO testeado (src/lib/collections/
+    // amounts): acepta separadores ES ("90.000,50"), redondeo medio
+    // arriba; null → entrada inválida. La ruta revalida entero > 0.
+    const cents = pesosToCents(amount);
+    if (cents === null) {
       toast.error(t("invalidAmount"));
       return;
     }
@@ -150,12 +155,11 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
           <label className="block">
             <span className="text-xs text-muted-foreground">{t("amountLabel")}</span>
             <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
+              type="text"
+              inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              placeholder="90.000"
               autoFocus
               className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-primary/50"
             />
