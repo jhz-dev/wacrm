@@ -29,6 +29,12 @@ const h = vi.hoisted(() => ({
   throwGateway: null as Error | null,
   sendInputs: [] as Record<string, unknown>[],
   throwSend: null as Error | null,
+  // Registros de args (FIX 4): cada mock anota con QUÉ lo llamaron,
+  // para fijar el cableado cuenta/módulo/claves en los tests.
+  hasModuleCalls: [] as [string, string][],
+  secretsCalls: [] as string[],
+  clientKeysCalls: [] as Record<string, unknown>[],
+  sendAccountCalls: [] as string[],
 }));
 
 vi.mock("next/server", () => ({
@@ -57,30 +63,40 @@ vi.mock("@/lib/supabase/server", () => ({
 
 // requireModule corre de verdad; su única dependencia externa es hasModule.
 vi.mock("@/lib/billing/subscription", () => ({
-  hasModule: vi.fn(async () => h.moduleAllowed),
+  hasModule: vi.fn(async (accountId: string, module: string) => {
+    h.hasModuleCalls.push([accountId, module]);
+    return h.moduleAllowed;
+  }),
 }));
 
 vi.mock("@/lib/wompi/byoa-config", () => ({
-  getWompiSecrets: vi.fn(async () => h.secrets),
+  getWompiSecrets: vi.fn(async (accountId: string) => {
+    h.secretsCalls.push(accountId);
+    return h.secrets;
+  }),
 }));
 
 vi.mock("@/lib/wompi/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/wompi/client")>();
   return {
     ...actual,
-    createWompiClient: vi.fn(() => ({
-      createPaymentLink: vi.fn(async (input: Record<string, unknown>) => {
-        h.createLinkInputs.push(input);
-        if (h.throwGateway) throw h.throwGateway;
-        return h.wompiLink;
-      }),
-    })),
+    createWompiClient: vi.fn((keys: Record<string, unknown>) => {
+      h.clientKeysCalls.push(keys);
+      return {
+        createPaymentLink: vi.fn(async (input: Record<string, unknown>) => {
+          h.createLinkInputs.push(input);
+          if (h.throwGateway) throw h.throwGateway;
+          return h.wompiLink;
+        }),
+      };
+    }),
   };
 });
 
 vi.mock("@/lib/whatsapp/send-message", () => ({
   sendMessageToConversation: vi.fn(
-    async (_db: unknown, _accountId: string, params: Record<string, unknown>) => {
+    async (_db: unknown, accountId: string, params: Record<string, unknown>) => {
+      h.sendAccountCalls.push(accountId);
       h.sendInputs.push(params);
       if (h.throwSend) throw h.throwSend;
       return { messageId: "m-1", whatsappMessageId: "wamid-1" };
@@ -169,6 +185,10 @@ beforeEach(() => {
   h.throwGateway = null;
   h.sendInputs = [];
   h.throwSend = null;
+  h.hasModuleCalls = [];
+  h.secretsCalls = [];
+  h.clientKeysCalls = [];
+  h.sendAccountCalls = [];
   setCtx();
 });
 
@@ -448,8 +468,43 @@ describe("GET /api/wompi/payment-links", () => {
   });
 });
 
+describe("cableado de dependencias (args de sesión, no hardcodeados)", () => {
+  it("hasModule recibe la cuenta de la sesión y el módulo 'collections'", async () => {
+    await post(VALID_BODY);
+    expect(h.hasModuleCalls).toEqual([["acc-1", "collections"]]);
+  });
+
+  it("getWompiSecrets se llama con el accountId de la sesión", async () => {
+    await post(VALID_BODY);
+    expect(h.secretsCalls).toEqual(["acc-1"]);
+  });
+
+  it("createWompiClient recibe las claves BYOA del secrets mock (no env)", async () => {
+    await post(VALID_BODY);
+    expect(h.clientKeysCalls).toEqual([
+      { publicKey: "pub_test_cliente", privateKey: "prv_test_cliente" },
+    ]);
+  });
+
+  it("sendMessageToConversation recibe el accountId de la sesión", async () => {
+    await post(VALID_BODY);
+    expect(h.sendAccountCalls).toEqual(["acc-1"]);
+  });
+});
+
 describe("helpers de sku/monto", () => {
-  it("buildLinkSku deriva del id local y respeta el máximo de 36 chars", () => {
+  it("buildLinkSku produce PRT-<uuid sin guiones> de 36 chars exactos", () => {
+    const uuid = "0f0b7e10-2f3e-4a5b-9c8d-1e2f3a4b5c6d";
+    const sku = buildLinkSku(uuid);
+    expect(sku).toBe("PRT-0f0b7e102f3e4a5b9c8d1e2f3a4b5c6d");
+    expect(sku).toHaveLength(36);
+    expect(sku.startsWith("PRT-")).toBe(true);
+    // El uuid COMPLETO sin guiones entra en el sku (truncar con guiones
+    // perdía los últimos chars y rompía la correlación con el ledger).
+    expect(sku).toContain(uuid.replaceAll("-", ""));
+  });
+
+  it("buildLinkSku con ids no-uuid sigue topando en 36 chars", () => {
     expect(buildLinkSku("abc")).toBe("PRT-abc");
     expect(buildLinkSku("x".repeat(40)).length).toBeLessThanOrEqual(36);
   });
