@@ -3058,8 +3058,49 @@
       "maxConversationsUnlimited": "Conversaciones sin límite",
       "modulesIncluded": "Incluye",
       "subscribe": "Suscribirme",
-      "currentPlanBadge": "Plan actual",
-      "checkoutSoon": "El checkout se habilitará próximamente."
+      "currentPlanBadge": "Plan actual"
+    },
+    "checkoutErrors": {
+      "planNotFound": "El plan elegido no existe o no está disponible.",
+      "alreadyActive": "Tu cuenta ya tiene una suscripción activa.",
+      "needPaymentMethod": "Indica una tarjeta o una fuente de pago para continuar.",
+      "needAcceptance": "Debes aceptar los términos y la autorización de tratamiento de datos.",
+      "cardRejected": "La tarjeta no fue aceptada por la pasarela. Intenta con otra.",
+      "gatewayError": "La pasarela de pagos falló. Intenta de nuevo en unos minutos.",
+      "emailMissing": "No encontramos tu correo electrónico; configúralo en tu perfil e intenta de nuevo."
+    },
+    "checkout": {
+      "pageTitle": "Checkout",
+      "pageDesc": "Suscríbete al plan {plan} — cobro mensual en pesos.",
+      "notConfiguredTitle": "Pasarela de pagos no configurada",
+      "notConfiguredDesc": "Faltan las claves de Wompi (WOMPI_PRIVATE_KEY, WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_KEY) en el servidor. El checkout se habilita al configurarlas.",
+      "cardSectionTitle": "Datos de la tarjeta",
+      "cardNumberLabel": "Número de tarjeta",
+      "cardNumberPlaceholder": "4242 4242 4242 4242",
+      "cardNameLabel": "Nombre en la tarjeta",
+      "cardNamePlaceholder": "Como figura en la tarjeta",
+      "expLabel": "Vencimiento",
+      "expPlaceholder": "MM/AA",
+      "cvcLabel": "CVC",
+      "totalLabel": "Total mensual",
+      "acceptTermsLabel": "Acepto los términos y condiciones de Wompi",
+      "acceptHabeasLabel": "Autorizo el tratamiento de mis datos personales",
+      "payButton": "Pagar y suscribirme",
+      "processing": "Procesando el pago…",
+      "tokenizing": "Tokenizando la tarjeta de forma segura…",
+      "threeDsTitle": "Verificación 3D Secure",
+      "threeDsDesc": "Abrimos la ventana de tu banco para validar la tarjeta. Estamos esperando la confirmación…",
+      "successTitle": "¡Suscripción activada!",
+      "successDesc": "Tu plan {plan} está activo hasta el {date}. La factura quedó en tu historial.",
+      "backToBilling": "Volver a Plan y facturación",
+      "declinedTitle": "El pago no fue aprobado",
+      "declinedRetry": "Intentar con otra tarjeta",
+      "pendingTitle": "Pago iniciado",
+      "pendingDesc": "Estamos esperando la confirmación del pago. Lo verás en tu historial de facturas cuando se acredite.",
+      "mustAccept": "Debes aceptar los términos y la autorización de datos personales para continuar.",
+      "tokenFailed": "No pudimos tokenizar la tarjeta: {message}",
+      "loadFailed": "No pudimos cargar la configuración de pago.",
+      "expInvalid": "Revisa la fecha de vencimiento (formato MM/AA)."
     }
   }
 }

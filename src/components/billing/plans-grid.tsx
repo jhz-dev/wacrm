@@ -1,15 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { GatedButton } from "@/components/ui/gated-button";
 import { formatCurrency } from "@/lib/currency";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 import { isPlanId, type PlanId } from "@/lib/billing/types";
@@ -18,11 +19,11 @@ import type { PlanPayload } from "./types";
 // ============================================================
 // Catálogo de planes (datos vivos de GET /api/billing/plans).
 //
-// El CTA "Suscribirme" es un GatedButton DISESTADO a propósito:
-// el checkout (Wompi/3RI) llega en E3A — hasta entonces el tooltip
-// lo dice explícitamente (settings.checkoutSoon). La razón de trial
-// por tier (D3) usa TRIAL_DAYS del catálogo TS, espejo testeado de
-// la migración 061.
+// El CTA "Suscribirme" lleva al checkout (/settings/billing/checkout,
+// T3A.3). Si la pasarela no está configurada, el checkout lo dice en
+// español en vez de fallar — el estado honesto vive allá. La razón de
+// trial por tier (D3) usa TRIAL_DAYS del catálogo TS, espejo testeado
+// de la migración 061.
 // ============================================================
 
 export function BillingPlansGrid({
@@ -95,13 +96,14 @@ export function BillingPlansGrid({
                   ))}
                 </div>
                 {isCurrent ? null : (
-                  <GatedButton
-                    canAct={false}
-                    title={t("settings.checkoutSoon")}
-                    className="mt-1 w-full"
+                  <Link
+                    href={`/settings/billing/checkout?plan=${plan.id}`}
+                    className="mt-1 block"
                   >
-                    {t("settings.subscribe")}
-                  </GatedButton>
+                    <Button className="w-full">
+                      {t("settings.subscribe")}
+                    </Button>
+                  </Link>
                 )}
               </CardContent>
             </Card>

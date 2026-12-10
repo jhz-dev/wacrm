@@ -3058,8 +3058,49 @@
       "maxConversationsUnlimited": "Unlimited conversations",
       "modulesIncluded": "Includes",
       "subscribe": "Subscribe",
-      "currentPlanBadge": "Current plan",
-      "checkoutSoon": "Checkout is coming soon."
+      "currentPlanBadge": "Current plan"
+    },
+    "checkoutErrors": {
+      "planNotFound": "The chosen plan doesn't exist or is unavailable.",
+      "alreadyActive": "Your account already has an active subscription.",
+      "needPaymentMethod": "Provide a card or payment source to continue.",
+      "needAcceptance": "You must accept the terms and the personal data authorization.",
+      "cardRejected": "The card was not accepted by the payment gateway. Try another one.",
+      "gatewayError": "The payment gateway failed. Please try again in a few minutes.",
+      "emailMissing": "We couldn't find your email address; set it in your profile and try again."
+    },
+    "checkout": {
+      "pageTitle": "Checkout",
+      "pageDesc": "Subscribe to {plan} — monthly billing in COP.",
+      "notConfiguredTitle": "Payment gateway not configured",
+      "notConfiguredDesc": "The Wompi keys (WOMPI_PRIVATE_KEY, WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_KEY) are missing on the server. Checkout will be enabled once they are set.",
+      "cardSectionTitle": "Card details",
+      "cardNumberLabel": "Card number",
+      "cardNumberPlaceholder": "4242 4242 4242 4242",
+      "cardNameLabel": "Name on card",
+      "cardNamePlaceholder": "As printed on the card",
+      "expLabel": "Expiry",
+      "expPlaceholder": "MM/YY",
+      "cvcLabel": "CVC",
+      "totalLabel": "Monthly total",
+      "acceptTermsLabel": "I accept Wompi's terms and conditions",
+      "acceptHabeasLabel": "I authorize the processing of my personal data",
+      "payButton": "Pay & subscribe",
+      "processing": "Processing payment…",
+      "tokenizing": "Securely tokenizing the card…",
+      "threeDsTitle": "3D Secure verification",
+      "threeDsDesc": "We opened your bank's window to validate the card. Waiting for confirmation…",
+      "successTitle": "Subscription active!",
+      "successDesc": "Your {plan} plan is active until {date}. The invoice is in your history.",
+      "backToBilling": "Back to Plan & billing",
+      "declinedTitle": "The payment was not approved",
+      "declinedRetry": "Try another card",
+      "pendingTitle": "Payment started",
+      "pendingDesc": "We're waiting for the payment confirmation. You'll see it in your invoice history once credited.",
+      "mustAccept": "You must accept the terms and the personal data authorization to continue.",
+      "tokenFailed": "Could not tokenize the card: {message}",
+      "loadFailed": "Could not load the payment configuration.",
+      "expInvalid": "Check the expiry date (MM/YY format)."
     }
   }
 }

@@ -3058,8 +3058,49 @@
       "maxConversationsUnlimited": "대화 무제한",
       "modulesIncluded": "포함 기능",
       "subscribe": "구독하기",
-      "currentPlanBadge": "현재 플랜",
-      "checkoutSoon": "체크아웃은 곧 제공됩니다."
+      "currentPlanBadge": "현재 플랜"
+    },
+    "checkoutErrors": {
+      "planNotFound": "선택한 플랜이 존재하지 않거나 사용할 수 없습니다.",
+      "alreadyActive": "계정에 이미 활성 구독이 있습니다.",
+      "needPaymentMethod": "계속하려면 카드 또는 결제 수단을 입력하세요.",
+      "needAcceptance": "약관 및 개인정보 처리 동의를 모두 완료해야 합니다.",
+      "cardRejected": "결제 게이트웨이가 카드를 승인하지 않았습니다. 다른 카드로 시도해 주세요.",
+      "gatewayError": "결제 게이트웨이 오류가 발생했습니다. 몇 분 후 다시 시도해 주세요.",
+      "emailMissing": "이메일을 찾을 수 없습니다. 프로필에서 설정한 후 다시 시도하세요."
+    },
+    "checkout": {
+      "pageTitle": "체크아웃",
+      "pageDesc": "{plan} 플랜 구독 — 월 단위 COP 결제.",
+      "notConfiguredTitle": "결제 게이트웨이가 설정되지 않았습니다",
+      "notConfiguredDesc": "서버에 Wompi 키(WOMPI_PRIVATE_KEY, WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_KEY)가 없습니다. 설정 후 체크아웃이 활성화됩니다.",
+      "cardSectionTitle": "카드 정보",
+      "cardNumberLabel": "카드 번호",
+      "cardNumberPlaceholder": "4242 4242 4242 4242",
+      "cardNameLabel": "카드 명의자",
+      "cardNamePlaceholder": "카드에 표기된 이름",
+      "expLabel": "만료일",
+      "expPlaceholder": "MM/YY",
+      "cvcLabel": "CVC",
+      "totalLabel": "월 결제액",
+      "acceptTermsLabel": "Wompi 이용약관에 동의합니다",
+      "acceptHabeasLabel": "개인정보 처리에 동의합니다",
+      "payButton": "결제하고 구독하기",
+      "processing": "결제 처리 중…",
+      "tokenizing": "카드를 안전하게 토큰화하는 중…",
+      "threeDsTitle": "3D Secure 인증",
+      "threeDsDesc": "카드 검증을 위해 은행 창을 열었습니다. 확인을 기다리는 중…",
+      "successTitle": "구독이 활성화되었습니다!",
+      "successDesc": "{plan} 플랜이 {date}까지 활성 상태입니다. 청구서는 내역에서 확인할 수 있습니다.",
+      "backToBilling": "플랜 및 청구로 돌아가기",
+      "declinedTitle": "결제가 승인되지 않았습니다",
+      "declinedRetry": "다른 카드로 시도",
+      "pendingTitle": "결제 시작됨",
+      "pendingDesc": "결제 확인을 기다리고 있습니다. 승인되면 청구서 내역에서 볼 수 있습니다.",
+      "mustAccept": "계속하려면 이용약관과 개인정보 처리에 동의해야 합니다.",
+      "tokenFailed": "카드를 토큰화할 수 없습니다: {message}",
+      "loadFailed": "결제 설정을 불러올 수 없습니다.",
+      "expInvalid": "만료일을 확인하세요 (MM/YY 형식)."
     }
   }
 }

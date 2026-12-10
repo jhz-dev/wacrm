@@ -3058,8 +3058,49 @@
       "maxConversationsUnlimited": "Conversas ilimitadas",
       "modulesIncluded": "Inclui",
       "subscribe": "Assinar",
-      "currentPlanBadge": "Plano atual",
-      "checkoutSoon": "O checkout será ativado em breve."
+      "currentPlanBadge": "Plano atual"
+    },
+    "checkoutErrors": {
+      "planNotFound": "O plano escolhido não existe ou não está disponível.",
+      "alreadyActive": "Sua conta já tem uma assinatura ativa.",
+      "needPaymentMethod": "Informe um cartão ou fonte de pagamento para continuar.",
+      "needAcceptance": "Você deve aceitar os termos e a autorização de tratamento de dados.",
+      "cardRejected": "O cartão não foi aceito pela plataforma de pagamento. Tente outro.",
+      "gatewayError": "A plataforma de pagamento falhou. Tente novamente em alguns minutos.",
+      "emailMissing": "Não encontramos seu e-mail; configure-o no seu perfil e tente novamente."
+    },
+    "checkout": {
+      "pageTitle": "Checkout",
+      "pageDesc": "Assine o plano {plan} — cobrança mensal em pesos.",
+      "notConfiguredTitle": "Plataforma de pagamento não configurada",
+      "notConfiguredDesc": "Faltam as chaves da Wompi (WOMPI_PRIVATE_KEY, WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_KEY) no servidor. O checkout será ativado ao configurá-las.",
+      "cardSectionTitle": "Dados do cartão",
+      "cardNumberLabel": "Número do cartão",
+      "cardNumberPlaceholder": "4242 4242 4242 4242",
+      "cardNameLabel": "Nome no cartão",
+      "cardNamePlaceholder": "Como consta no cartão",
+      "expLabel": "Validade",
+      "expPlaceholder": "MM/AA",
+      "cvcLabel": "CVC",
+      "totalLabel": "Total mensal",
+      "acceptTermsLabel": "Aceito os termos e condições da Wompi",
+      "acceptHabeasLabel": "Autorizo o tratamento dos meus dados pessoais",
+      "payButton": "Pagar e assinar",
+      "processing": "Processando o pagamento…",
+      "tokenizing": "Tokenizando o cartão com segurança…",
+      "threeDsTitle": "Verificação 3D Secure",
+      "threeDsDesc": "Abrimos a janela do seu banco para validar o cartão. Aguardando a confirmação…",
+      "successTitle": "Assinatura ativada!",
+      "successDesc": "Seu plano {plan} está ativo até {date}. A fatura está no seu histórico.",
+      "backToBilling": "Voltar para Plano e faturamento",
+      "declinedTitle": "O pagamento não foi aprovado",
+      "declinedRetry": "Tentar outro cartão",
+      "pendingTitle": "Pagamento iniciado",
+      "pendingDesc": "Estamos aguardando a confirmação do pagamento. Você o verá no histórico de faturas quando for creditado.",
+      "mustAccept": "Você deve aceitar os termos e a autorização de dados pessoais para continuar.",
+      "tokenFailed": "Não foi possível tokenizar o cartão: {message}",
+      "loadFailed": "Não foi possível carregar a configuração de pagamento.",
+      "expInvalid": "Verifique a data de validade (formato MM/AA)."
     }
   }
 }
