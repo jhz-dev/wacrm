@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   PARTRIO_BUSINESS_NAME_PLACEHOLDER,
   PRESET_PARTRIO,
@@ -6,7 +6,17 @@ import {
   buildPresetAiConfig,
 } from './presets'
 import { normalizeOpenAiCompatibleBaseUrl } from './providers/openai-compatible'
+import { generateReply } from './generate'
+import { HANDOFF_SENTINEL, buildSystemPrompt } from './defaults'
 import type { AiConfig } from './types'
+
+// The openai-compatible adapter runs every request through the SSRF
+// guard, which does a real DNS lookup for openrouter.ai. Pin the lookup
+// to a public IP so the integration test below exercises the full guard
+// (classification included) without depending on the network.
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async () => [{ address: '104.18.11.2', family: 4 }]),
+}))
 
 describe('PRESET_PARTRIO', () => {
   it('uses the openai_compatible provider pointed at OpenRouter (decision D7)', () => {
@@ -108,5 +118,113 @@ describe('buildPresetAiConfig', () => {
 
   it('rejects a blank API key — the preset deliberately ships no secret', () => {
     expect(() => buildPresetAiConfig('   ')).toThrow(/api key/i)
+  })
+})
+
+// ============================================================
+// Integration through the REAL generation path.
+//
+// auto-reply.ts composes the account's stored `system_prompt` via
+// `buildSystemPrompt({ userPrompt, mode: 'auto_reply' })` and hands the
+// result to `generateReply`, which dispatches to the openai-compatible
+// adapter. These tests replay exactly that path with the preset — only
+// the provider HTTP fetch (and DNS, see the mock above) is stubbed.
+// ============================================================
+describe('PRESET_PARTRIO — integration through generateReply', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  function okResponse(json: unknown): Response {
+    return new Response(JSON.stringify(json), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  beforeEach(() => {
+    fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        choices: [{ message: { content: '¡Hola! Con gusto te ayudo.' } }],
+        usage: { prompt_tokens: 120, completion_tokens: 10, total_tokens: 130 },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** The real auto-reply composition: preset prompt as the account's
+   *  system_prompt, wrapped by the shared scaffold. */
+  function autoReplyPath(businessName: string) {
+    const config = buildPresetAiConfig('sk-test', {
+      systemPrompt: buildPartrioSystemPrompt(businessName),
+      autoReplyEnabled: true,
+    })
+    const systemPrompt = buildSystemPrompt({
+      userPrompt: config.systemPrompt,
+      mode: 'auto_reply',
+    })
+    return { config, systemPrompt }
+  }
+
+  it('sends the OpenRouter request the preset promises (auto-reply path)', async () => {
+    const { config, systemPrompt } = autoReplyPath('Gimnasio La Colina')
+
+    const result = await generateReply({
+      config,
+      systemPrompt,
+      messages: [{ role: 'user', content: '¿Cuánto cuesta la membresía mensual?' }],
+    })
+
+    expect(result).toEqual({
+      text: '¡Hola! Con gusto te ayudo.',
+      handoff: false,
+      usage: { promptTokens: 120, completionTokens: 10, totalTokens: 130 },
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+
+    const [url, opts] = fetchMock.mock.calls[0]
+    // Exact OpenRouter endpoint — a single /v1 (no '/api/v1/v1'), and
+    // '/chat/completions' appended once by the adapter.
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions')
+    expect(url.match(/\/v1\b/g) ?? []).toHaveLength(1)
+    expect(opts.headers.Authorization).toBe('Bearer sk-test')
+
+    const body = JSON.parse(opts.body)
+    expect(body.model).toBe('deepseek/deepseek-v4-flash')
+
+    const system = body.messages[0]
+    expect(system.role).toBe('system')
+    // The scaffold composition survived: auto_reply mode teaches the
+    // handoff sentinel protocol on top of the preset prompt.
+    expect(system.content).toContain(HANDOFF_SENTINEL)
+    // Business identity substituted; no placeholder leaks to the model.
+    expect(system.content).toContain('Gimnasio La Colina')
+    expect(system.content).not.toContain(PARTRIO_BUSINESS_NAME_PLACEHOLDER)
+    // Key guardrails survive the composition.
+    expect(system.content).toMatch(/no inventes/i)
+    expect(system.content).toMatch(/precios/)
+    expect(system.content).toMatch(/pagos sensibles/i)
+    expect(system.content).toMatch(/c[aá]lido/i)
+
+    // The customer turn follows the system prompt untouched.
+    expect(body.messages[1]).toEqual({
+      role: 'user',
+      content: '¿Cuánto cuesta la membresía mensual?',
+    })
+  })
+
+  it('propagates a model handoff (sentinel) back through the preset path', async () => {
+    fetchMock.mockResolvedValue(
+      okResponse({ choices: [{ message: { content: HANDOFF_SENTINEL } }] }),
+    )
+    const { config, systemPrompt } = autoReplyPath('Gimnasio La Colina')
+
+    const result = await generateReply({
+      config,
+      systemPrompt,
+      messages: [{ role: 'user', content: 'Necesito hablar con alguien, quiero un reembolso' }],
+    })
+
+    expect(result.handoff).toBe(true)
+    expect(result.text).toBe('')
   })
 })
