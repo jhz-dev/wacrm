@@ -590,6 +590,11 @@ async function buildImageTurn(
       downloadUrl: url,
       accessToken,
       signal: deadline,
+      // Transfer cap: when the CDN DECLARES an oversized body the
+      // download is refused pre-materialization (no heap spike). The
+      // byteLength check below stays as the last line of defense for
+      // chunked responses without a Content-Length header.
+      maxBytes: cap,
     })
     if (buffer.byteLength > cap) {
       console.warn(

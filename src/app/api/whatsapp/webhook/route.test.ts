@@ -1275,6 +1275,64 @@ describe('inbound webhook: voice-note AI dispatch (STT)', () => {
   })
 })
 
+describe('inbound webhook: photo AI dispatch (vision)', () => {
+  const PHOTO_MESSAGE = {
+    id: 'wamid.PHOTO1',
+    from: '15551230000',
+    timestamp: '1700000000',
+    type: 'image',
+    image: { id: 'media-img-9', mime_type: 'image/jpeg', caption: 'el comprobante' },
+  }
+
+  it('dispatches the AI auto-reply for a photo with the image reference', async () => {
+    await runWebhook(PHOTO_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        inboundMessageId: 'wamid.PHOTO1',
+        inboundImage: expect.objectContaining({
+          mediaId: 'media-img-9',
+          mimeType: 'image/jpeg',
+          caption: 'el comprobante',
+        }),
+      }),
+    )
+  })
+
+  it('dispatches a caption-less photo — no text, still vision fuel', async () => {
+    await runWebhook({
+      ...PHOTO_MESSAGE,
+      image: { id: 'media-img-9', mime_type: 'image/jpeg' },
+    })
+
+    // The gate must open on the photo alone: inboundText is empty here,
+    // so dropping `|| isPhoto` from the dispatch gate turns this red.
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledOnce()
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0].inboundImage).toMatchObject({
+      mediaId: 'media-img-9',
+      caption: null,
+    })
+  })
+
+  it('leaves a photo to a flow that consumed it', async () => {
+    h.dispatchInboundToFlows.mockResolvedValue({ consumed: true })
+
+    await runWebhook(PHOTO_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('dispatches text inbounds without an image reference', async () => {
+    await runWebhook()
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ inboundMessageId: 'wamid.TEST1' }),
+    )
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0].inboundImage).toBeUndefined()
+  })
+})
+
 describe('inbound webhook: oversized body cap', () => {
   it('answers 413 for a body over the cap and schedules no processing', async () => {
     const before = h.state.afterCallbacks.length

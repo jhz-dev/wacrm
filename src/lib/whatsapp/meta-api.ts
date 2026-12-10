@@ -1248,6 +1248,16 @@ export interface DownloadMediaArgs {
    *  AI voice-note pipeline). Omitted by every other caller — the fetch
    *  behaviour is unchanged when it isn't supplied. */
   signal?: AbortSignal
+  /** Optional transfer cap in bytes (the AI vision pipeline). When the
+   *  response DECLARES a bigger body via Content-Length, the download
+   *  is refused and the body stream cancelled WITHOUT materializing it
+   *  — an oversized photo must never become a heap allocation inside
+   *  the webhook's after() block. When the header is absent (chunked
+   *  responses), the bytes are downloaded and the caller's
+   *  post-download `buffer.byteLength` check is the last line of
+   *  defense. Omitted → no cap, behaviour unchanged for every other
+   *  caller. */
+  maxBytes?: number | null
 }
 
 /**
@@ -1257,13 +1267,25 @@ export interface DownloadMediaArgs {
 export async function downloadMedia(
   args: DownloadMediaArgs
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const { downloadUrl, accessToken, signal } = args
+  const { downloadUrl, accessToken, signal, maxBytes } = args
   const response = await fetch(downloadUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal,
   })
   if (!response.ok) {
     throw new Error(`Media download failed: ${response.status}`)
+  }
+  if (maxBytes != null) {
+    // Meta/CDN numeric-string quirks handled by Number(); NaN fails the
+    // isFinite gate and falls through to the normal download.
+    const declared = Number(response.headers.get('content-length'))
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      // Release the connection instead of leaving it dangling mid-body.
+      await response.body?.cancel().catch(() => {})
+      throw new Error(
+        `Media download exceeds the ${maxBytes}-byte cap (Content-Length: ${declared})`
+      )
+    }
   }
   const contentType =
     response.headers.get('content-type') || 'application/octet-stream'

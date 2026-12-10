@@ -308,3 +308,77 @@ describe('dispatchInboundToAiReply — image inbounds', () => {
     expect(parts[1].image_url.url).toMatch(/^data:image\/png;base64,/)
   })
 })
+
+describe('dispatchInboundToAiReply — image deadline wiring', () => {
+  it('rides ONE AbortSignal deadline on both Meta legs', async () => {
+    await dispatchInboundToAiReply(IMAGE_ARGS)
+
+    const resolveSignal = h.getMediaUrl.mock.calls[0][0].signal
+    const downloadSignal = h.downloadMedia.mock.calls[0][0].signal
+    // Same object on both legs: one deadline bounds resolve + download,
+    // so a hung CDN can't eat the after() budget generateReply needs.
+    expect(resolveSignal).toBeInstanceOf(AbortSignal)
+    expect(downloadSignal).toBe(resolveSignal)
+  })
+
+  it('aborts a hung download at the deadline and degrades to text without hanging', async () => {
+    vi.stubEnv('VISION_TOTAL_TIMEOUT_MS', '40')
+    // A download that never resolves on its own — it only settles when
+    // the deadline signal it was handed fires (what a real fetch does).
+    h.downloadMedia.mockImplementation(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new Error('The operation was aborted'))
+            return
+          }
+          signal?.addEventListener(
+            'abort',
+            () => reject(new Error('The operation was aborted')),
+            { once: true },
+          )
+        }),
+    )
+
+    await expect(dispatchInboundToAiReply(IMAGE_ARGS)).resolves.toBeUndefined()
+
+    expect(h.generateReply).toHaveBeenCalledOnce()
+    const turn = lastTurn()
+    expect(typeof turn.content).toBe('string')
+    expect(turn.content).toContain(IMAGE_UNSEEN_NOTE)
+    // The customer still gets an answer.
+    expect(h.engineSendText).toHaveBeenCalledOnce()
+  })
+})
+
+describe('dispatchInboundToAiReply — image transfer cap', () => {
+  it('hands the vision cap to downloadMedia so an oversized declared body is refused pre-materialization', async () => {
+    // Cap above the mocked fileSize (120_000) so the pre-check passes and
+    // the download leg — where the transfer cap rides — is reached.
+    vi.stubEnv('VISION_MAX_IMAGE_BYTES', '1000000')
+    await dispatchInboundToAiReply(IMAGE_ARGS)
+    expect(h.downloadMedia.mock.calls[0][0].maxBytes).toBe(1_000_000)
+  })
+
+  it('degrades to text when the declared Content-Length blows the cap', async () => {
+    vi.stubEnv('VISION_MAX_IMAGE_BYTES', '10')
+    h.getMediaUrl.mockResolvedValue({
+      url: 'https://lookaside.fbsbx.com/whatsapp/img-1',
+      mimeType: 'image/jpeg',
+      fileSize: null, // Meta omitted it — the transfer cap must catch this
+    })
+    h.downloadMedia.mockImplementation(async ({ maxBytes }: { maxBytes?: number }) => {
+      // Mirror the real downloadMedia contract: declared oversize throws
+      // BEFORE materializing, which buildImageTurn degrades like any
+      // other download failure.
+      if (maxBytes != null && 100 > maxBytes) {
+        throw new Error(`Media download exceeds the ${maxBytes}-byte cap (Content-Length: 100)`)
+      }
+      return { buffer: Buffer.alloc(100, 1), contentType: 'image/jpeg' }
+    })
+
+    await expect(dispatchInboundToAiReply(IMAGE_ARGS)).resolves.toBeUndefined()
+    expect(h.generateReply).toHaveBeenCalledOnce()
+    expect(lastTurn().content).toContain(IMAGE_UNSEEN_NOTE)
+  })
+})
