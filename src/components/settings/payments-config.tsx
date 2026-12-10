@@ -43,12 +43,13 @@ import { useAuth } from "@/hooks/use-auth";
 import { canEditSettings } from "@/lib/auth/roles";
 
 import {
-  buildSavePayload,
   connectionState,
   EMPTY_PAYMENTS_FORM,
+  resolveTestOutcome,
+  savePaymentsConfig,
   shouldResetForm,
-  validatePaymentsForm,
   type PaymentsFormState,
+  type TestOutcome,
   type WompiConfigViewDto,
 } from "./payments-form-logic";
 
@@ -57,7 +58,33 @@ type ViewState =
   | { status: "error" }
   | { status: "ready"; view: WompiConfigViewDto };
 
-type TestResult = { kind: "ok" | "error"; text: string } | null;
+type TestResult = TestOutcome | null;
+
+/** Banner del resultado de "Probar conexión" — componente propio para
+ *  que el render con catálogo ES sea testeable (payments-config.test.tsx). */
+export function PaymentsTestResultBanner({
+  outcome,
+}: {
+  outcome: TestOutcome;
+}) {
+  return (
+    <div
+      role="status"
+      className={
+        outcome.kind === "ok"
+          ? "flex items-center gap-2 rounded-md border border-border bg-primary-soft px-3 py-2 text-sm text-primary"
+          : "flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      }
+    >
+      {outcome.kind === "ok" ? (
+        <CheckCircle2 className="h-4 w-4 shrink-0" />
+      ) : (
+        <XCircle className="h-4 w-4 shrink-0" />
+      )}
+      {outcome.text}
+    </div>
+  );
+}
 
 export function PaymentsConfig() {
   const t = useTranslations("Payments");
@@ -114,63 +141,46 @@ export function PaymentsConfig() {
   const disabled = !canEdit || saving;
 
   const handleSave = async () => {
-    const error = validatePaymentsForm(form);
-    if (error) {
-      toast.error(t(`form.${error}`));
-      return;
-    }
     setSaving(true);
     setTestResult(null);
-    try {
-      const res = await fetch("/api/wompi/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildSavePayload(form)),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(t("form.saveSuccess"));
-        // Las claves nunca se muestran de vuelta: limpiar el form es
-        // parte del contrato de seguridad de la pantalla.
-        setForm(EMPTY_PAYMENTS_FORM);
-        await fetchConfig();
-      } else {
-        toast.error(data.error ?? t("form.saveFailed"));
-      }
-    } catch {
-      toast.error(t("form.saveFailed"));
-    } finally {
+    const outcome = await savePaymentsConfig({ form, t: (key) => t(key) });
+    if (outcome.status === "invalid") {
+      toast.error(outcome.errorText);
       setSaving(false);
+      return;
     }
+    if (outcome.status === "saved") {
+      toast.success(outcome.text);
+      // Las claves nunca se muestran de vuelta: limpiar el form es
+      // parte del contrato de seguridad de la pantalla (nextForm viene
+      // vacío desde payments-form-logic, testeado en node).
+      setForm(outcome.nextForm);
+      setSaving(false);
+      await fetchConfig();
+      return;
+    }
+    toast.error(outcome.text);
+    setSaving(false);
   };
 
   const handleTest = async () => {
     setTesting(true);
     setTestResult(null);
+    let outcome: TestOutcome;
     try {
       const res = await fetch("/api/wompi/config/test", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        const text = data.error ?? t("test.networkError");
-        setTestResult({ kind: "error", text });
-        toast.error(text);
-        return;
-      }
-      if (data.ok) {
-        setTestResult({ kind: "ok", text: t("test.success") });
-        toast.success(t("test.success"));
-      } else {
-        const text = data.reason ?? t("test.failed");
-        setTestResult({ kind: "error", text });
-        toast.error(text);
-      }
+      const data = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+      outcome = resolveTestOutcome({ httpOk: res.ok, data }, (key) => t(key));
     } catch {
-      const text = t("test.networkError");
-      setTestResult({ kind: "error", text });
-      toast.error(text);
-    } finally {
-      setTesting(false);
+      outcome = { kind: "error", text: t("test.networkError") };
     }
+    setTestResult(outcome);
+    if (outcome.kind === "ok") toast.success(outcome.text);
+    else toast.error(outcome.text);
+    setTesting(false);
   };
 
   if (profileLoading || (viewState.status === "loading" && !accountId)) {
@@ -327,21 +337,7 @@ export function PaymentsConfig() {
               </div>
 
               {testResult ? (
-                <div
-                  role="status"
-                  className={
-                    testResult.kind === "ok"
-                      ? "flex items-center gap-2 rounded-md border border-border bg-primary-soft px-3 py-2 text-sm text-primary"
-                      : "flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                  }
-                >
-                  {testResult.kind === "ok" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <XCircle className="h-4 w-4 shrink-0" />
-                  )}
-                  {testResult.text}
-                </div>
+                <PaymentsTestResultBanner outcome={testResult} />
               ) : null}
 
               <div className="flex items-center justify-end gap-2 pt-1">

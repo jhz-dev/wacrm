@@ -82,6 +82,92 @@ export function shouldResetForm(
   return prevAccountId !== nextAccountId;
 }
 
+// ------------------------------------------------------------
+// Flujos asíncronos del panel — extraídos del componente para que la
+// mutación crítica (form VACÍO tras guardar: las claves nunca quedan
+// tipeadas en pantalla) sea testeable en node, sin DOM. El componente
+// queda como cableado fino: setForm(outcome.nextForm) + toasts.
+// ------------------------------------------------------------
+
+export type SaveOutcome =
+  | { status: "invalid"; errorText: string }
+  | { status: "saved"; nextForm: PaymentsFormState; text: string }
+  | { status: "failed"; nextForm: PaymentsFormState; text: string };
+
+/**
+ * Valida, POSTea /api/wompi/config y decide el próximo estado del
+ * form: éxito → EMPTY (contrato de seguridad de la pantalla), fallo →
+ * se conserva lo tipeado para poder corregir. `t` viene del catálogo
+ * activo (useTranslations en el componente; createTranslator en tests).
+ */
+export async function savePaymentsConfig(deps: {
+  form: PaymentsFormState;
+  t: (key: string) => string;
+  fetcher?: typeof fetch;
+}): Promise<SaveOutcome> {
+  const { form, t, fetcher = fetch } = deps;
+  const validationError = validatePaymentsForm(form);
+  if (validationError) {
+    return { status: "invalid", errorText: t(`form.${validationError}`) };
+  }
+  try {
+    const res = await fetcher("/api/wompi/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildSavePayload(form)),
+    });
+    const data = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    if (res.ok) {
+      return {
+        status: "saved",
+        nextForm: EMPTY_PAYMENTS_FORM,
+        text: t("form.saveSuccess"),
+      };
+    }
+    return {
+      status: "failed",
+      nextForm: form,
+      text:
+        (typeof data?.error === "string" && data.error) || t("form.saveFailed"),
+    };
+  } catch {
+    return { status: "failed", nextForm: form, text: t("form.saveFailed") };
+  }
+}
+
+export type TestOutcome = { kind: "ok" | "error"; text: string };
+
+/**
+ * Mapea la respuesta de /api/wompi/config/test al banner de resultado.
+ * La ruta ya devuelve el `reason` localizado y sin detalles del
+ * gateway; acá solo elegimos qué texto mostrar y con qué tono.
+ */
+export function resolveTestOutcome(
+  res: { httpOk: boolean; data: Record<string, unknown> | null },
+  t: (key: string) => string,
+): TestOutcome {
+  if (!res.httpOk) {
+    return {
+      kind: "error",
+      text:
+        (typeof res.data?.error === "string" && res.data.error) ||
+        t("test.networkError"),
+    };
+  }
+  if (res.data?.ok === true) {
+    return { kind: "ok", text: t("test.success") };
+  }
+  return {
+    kind: "error",
+    text:
+      (typeof res.data?.reason === "string" && res.data.reason) ||
+      t("test.failed"),
+  };
+}
+
 /**
  * Estado de conexión para la UI. Fail-closed: sin vista (cargando /
  * error de carga) o sin llave privada guardada → 'disconnected',
