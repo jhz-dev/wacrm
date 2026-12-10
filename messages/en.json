@@ -2283,7 +2283,9 @@
     "creating": "Creating account...",
     "submit": "Create account",
     "haveAccount": "Already have an account?",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "planLabel": "Choose your plan",
+    "planDesc": "Start with your free trial; you can switch plans anytime."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Check your email",
@@ -2822,7 +2824,8 @@
         "loadFailed": "Failed to load invitations",
         "roleInvalid": "'role' must be one of admin, agent, viewer",
         "labelTooLong": "Label must be {max} characters or fewer",
-        "createFailed": "Failed to create invitation"
+        "createFailed": "Failed to create invitation",
+        "seatLimit": "The {plan} plan allows up to {max} members. Upgrade your plan under Settings → Billing to invite more."
       },
       "members": {
         "loadFailed": "Failed to load members",

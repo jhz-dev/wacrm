@@ -16,6 +16,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { PLANS } from "@/lib/billing/plans";
+import type { PlanId } from "@/lib/billing/types";
+import { formatCurrency } from "@/lib/currency";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
@@ -36,11 +40,16 @@ function SignupPageInner() {
   // redeem step instead of being dropped on /dashboard.
   const inviteToken = searchParams.get("invite");
   const t = useTranslations("SignupPage");
+  const tb = useTranslations("Billing");
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  // Tier elegido (D3): viaja en la metadata del signUp y el trigger
+  // `on_auth_user_created_trial` (062) abre el trial con esos días —
+  // 15 Starter, 20 Pro/Business.
+  const [plan, setPlan] = useState<PlanId>("starter");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -83,6 +92,13 @@ function SignupPageInner() {
       options: {
         data: {
           full_name: fullName,
+          // El tier solo viaja en signups SIN invitación. Un signup
+          // invitado crea una cuenta personal transitoria que
+          // `redeem_invitation` borra al canjear; si esa cuenta
+          // tuviera un trial abierto, el data-guard de redeem (que
+          // desde 061 incluye `subscriptions`) bloquearía el canje
+          // para siempre. El invitado hereda el plan del invitador.
+          ...(inviteToken ? {} : { plan }),
         },
         emailRedirectTo,
       },
@@ -224,6 +240,52 @@ function SignupPageInner() {
                 className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
               />
             </div>
+
+            {!inviteToken && (
+              <fieldset className="flex flex-col gap-2">
+                <Label className="text-muted-foreground">
+                  {t("planLabel")}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t("planDesc")}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {PLANS.map((p) => {
+                    const selected = plan === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setPlan(p.id)}
+                        className={cn(
+                          "flex flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-colors",
+                          selected
+                            ? "border-primary bg-primary/10"
+                            : "border-border bg-muted hover:border-primary/40",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "text-sm font-medium",
+                            selected ? "text-primary" : "text-foreground",
+                          )}
+                        >
+                          {p.name}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatCurrency(p.priceCopMonthly, "COP")}
+                          {tb("settings.perMonth")}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {tb("settings.trialDaysNote", { days: p.trialDays })}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
 
             <Button
               type="submit"

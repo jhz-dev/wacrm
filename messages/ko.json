@@ -2283,7 +2283,9 @@
     "creating": "계정 만드는 중...",
     "submit": "계정 만들기",
     "haveAccount": "이미 계정이 있으신가요?",
-    "signIn": "로그인"
+    "signIn": "로그인",
+    "planLabel": "플랜 선택",
+    "planDesc": "무료 체험으로 시작하세요. 플랜은 언제든지 변경할 수 있습니다."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "이메일을 확인하세요",
@@ -2822,7 +2824,8 @@
         "loadFailed": "초대 목록을 불러오지 못했습니다",
         "roleInvalid": "역할은 admin, agent, viewer 중 하나여야 합니다",
         "labelTooLong": "라벨은 {max}자 이하여야 합니다",
-        "createFailed": "초대를 생성하지 못했습니다"
+        "createFailed": "초대를 생성하지 못했습니다",
+        "seatLimit": "{plan} 플랜은 최대 {max}명까지 허용됩니다. 더 초대하려면 설정 → 청구에서 플랜을 업그레이드하세요."
       },
       "members": {
         "loadFailed": "팀원 목록을 불러오지 못했습니다",

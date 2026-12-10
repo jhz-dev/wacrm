@@ -20,6 +20,7 @@
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { getCurrentSubscription } from "@/lib/billing/subscription";
 import {
   clampExpiryDays,
   generateInviteToken,
@@ -194,6 +195,46 @@ export async function POST(request: Request) {
         { error: t('account.invitations.roleInvalid') },
         { status: 400 },
       );
+    }
+
+    // ------------------------------------------------------------
+    // Techo de asientos del plan (T2.6): `max_agents` del plan vivo
+    // (Starter = 2, Pro/Business sin límite). El invitado de hoy es
+    // el miembro de mañana, así que comparamos contra el COUNT de
+    // perfiles actuales. Cuentas legacy SIN suscripción no tienen
+    // techo: la capa comercial no puede romper usuarios existentes.
+    // Chequeo best-effort en el borde — el conteo real de miembros
+    // también lo respalda el flujo de redeem (una invitación no
+    // canjeada no consume asiento).
+    // ------------------------------------------------------------
+    const sub = await getCurrentSubscription(ctx.accountId);
+    const maxAgents = sub?.plan?.maxAgents ?? null;
+    if (maxAgents != null) {
+      const { count, error: countError } = await ctx.supabase
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("account_id", ctx.accountId);
+      if (countError) {
+        console.error(
+          "[POST /api/account/invitations] member count error:",
+          countError,
+        );
+        return NextResponse.json(
+          { error: t('account.invitations.createFailed') },
+          { status: 500 },
+        );
+      }
+      if ((count ?? 0) >= maxAgents) {
+        return NextResponse.json(
+          {
+            error: t('account.invitations.seatLimit', {
+              plan: sub?.plan?.name ?? "",
+              max: maxAgents,
+            }),
+          },
+          { status: 403 },
+        );
+      }
     }
 
     const expiresInDaysRaw = body?.expiresInDays;

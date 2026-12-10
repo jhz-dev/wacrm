@@ -2283,7 +2283,9 @@
     "creating": "Creando cuenta...",
     "submit": "Crear cuenta",
     "haveAccount": "¿Ya tienes una cuenta?",
-    "signIn": "Iniciar sesión"
+    "signIn": "Iniciar sesión",
+    "planLabel": "Elige tu plan",
+    "planDesc": "Empieza con tu prueba gratis; puedes cambiar de plan cuando quieras."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Revisa tu correo",
@@ -2822,7 +2824,8 @@
         "loadFailed": "Error al cargar las invitaciones",
         "roleInvalid": "El rol debe ser admin, agent o viewer",
         "labelTooLong": "La etiqueta debe tener {max} caracteres o menos",
-        "createFailed": "Error al crear la invitación"
+        "createFailed": "Error al crear la invitación",
+        "seatLimit": "El plan {plan} permite hasta {max} miembros. Mejora tu plan en Configuración → Facturación para invitar a más."
       },
       "members": {
         "loadFailed": "Error al cargar los miembros",

@@ -2283,7 +2283,9 @@
     "creating": "Criando conta...",
     "submit": "Criar conta",
     "haveAccount": "Já tem uma conta?",
-    "signIn": "Entrar"
+    "signIn": "Entrar",
+    "planLabel": "Escolha seu plano",
+    "planDesc": "Comece com seu teste grátis; você pode trocar de plano quando quiser."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Verifique seu e-mail",
@@ -2822,7 +2824,8 @@
         "loadFailed": "Falha ao carregar os convites",
         "roleInvalid": "A função deve ser admin, agent ou viewer",
         "labelTooLong": "O rótulo deve ter no máximo {max} caracteres",
-        "createFailed": "Falha ao criar o convite"
+        "createFailed": "Falha ao criar o convite",
+        "seatLimit": "O plano {plan} permite até {max} membros. Faça upgrade em Configurações → Faturamento para convidar mais."
       },
       "members": {
         "loadFailed": "Falha ao carregar os membros",
