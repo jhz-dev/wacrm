@@ -61,6 +61,10 @@ interface State {
   /** Simula un ganador concurrente: el PRIMER insert de billing_invoices
    *  choca 23505 (y deja la fila del ganador) para forzar el reintento. */
   invoiceNumberConflictOnce: boolean;
+  /** F8: TODOS los numbers intentados en INSERTs de billing_invoices,
+   *  en orden — permite assertear que el reintento tras 23505 usa un
+   *  número distinto al primer intento. */
+  attemptedInvoiceNumbers: string[];
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -81,6 +85,7 @@ function makeDb(partial: Partial<State> = {}) {
     notifications: [],
     updates: [],
     invoiceNumberConflictOnce: false,
+    attemptedInvoiceNumbers: [],
     ...partial,
   };
   let idCounter = 0;
@@ -126,6 +131,11 @@ function makeDb(partial: Partial<State> = {}) {
             resolve({ data: matches(rows()), error: null }),
           ),
         insert: (row: Record<string, unknown>) => {
+          // F8: registrar cada number intentado (antes de decidir el
+          // resultado del INSERT).
+          if (table === "billing_invoices") {
+            s.attemptedInvoiceNumbers.push(String(row.number));
+          }
           // FIX M2 (test): primer insert de invoice choca 23505 y deja la
           // fila del "ganador concurrente" para que el re-escaneo suba el
           // número y el reintento use uno distinto.
@@ -314,6 +324,16 @@ describe("runDailyBilling — colisión de número de invoice (M2)", () => {
     // El reintento NO reusó el número que chocó (SUB-2027-000001 del ganador).
     expect(String(paid!.number)).not.toBe("SUB-2027-000001");
     expect(String(paid!.number)).toBe("SUB-2027-000002");
+    // F8: el fake registra los numbers intentados — tras el 23505, el
+    // intento 2 DEBE usar un número distinto al intento 1 (si el código
+    // reusara el número viejo, el segundo INSERT chocaría de nuevo en
+    // una DB real y la renovación se perdería).
+    expect(state.attemptedInvoiceNumbers).toHaveLength(2);
+    expect(state.attemptedInvoiceNumbers[0]).toBe("SUB-2027-000001");
+    expect(state.attemptedInvoiceNumbers[1]).not.toBe(
+      state.attemptedInvoiceNumbers[0],
+    );
+    expect(state.attemptedInvoiceNumbers[1]).toBe("SUB-2027-000002");
   });
 });
 
