@@ -61,6 +61,13 @@ const SKU_MAX_LENGTH = 36;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Tope del concepto del cobro (J2 FIX 3): `name` viaja a Wompi, al
+ *  ledger y al checkout del cliente — sin cota, un caller (o un modelo)
+ *  podría pegar un texto arbitrariamente largo en los tres. Slice SECO
+ *  tras trim (sin indicador "…"): 100 chars alcanzan de sobra para un
+ *  concepto y un truncamiento con adornos ensucia la reconciliación. */
+export const LINK_NAME_MAX_LENGTH = 100;
+
 /**
  * sku interno con el id local de la fila: clave de correlación
  * legible entre el link de Wompi y nuestro ledger (el webhook de
@@ -235,6 +242,9 @@ export async function createCollectionLink(
   if (requestId !== null && !UUID_RE.test(requestId)) {
     return { status: "invalid_request_id" };
   }
+  // J2 FIX 3: cota dura del concepto — trim + slice seco. TODO lo que
+  // sigue (Wompi, ledger, mensaje al chat) usa `safeName`.
+  const safeName = name.trim().slice(0, LINK_NAME_MAX_LENGTH);
 
   // Idempotencia (067): replay por (account_id, request_id) ANTES de
   // tocar Wompi ni validar tenancy — un doble click, un retry de red o
@@ -316,8 +326,8 @@ export async function createCollectionLink(
   let gatewayLinkId: string;
   try {
     const link = await client.createPaymentLink({
-      name,
-      description: t("linkDescription", { name }),
+      name: safeName,
+      description: t("linkDescription", { name: safeName }),
       singleUse: true,
       amountInCents: amountCents,
       sku: buildLinkSku(localId),
@@ -352,7 +362,7 @@ export async function createCollectionLink(
       deal_id: dealId,
       request_id: requestId,
       gateway_link_id: gatewayLinkId,
-      name,
+      name: safeName,
       amount_cents: amountCents,
       currency: "COP",
       status: "open",
