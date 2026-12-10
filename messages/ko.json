@@ -2982,6 +2982,9 @@
       "submitFailed": "템플릿을 제출하지 못했습니다.",
       "metaApiStatus": "Meta API 오류: {status}",
       "syncFailed": "템플릿을 동기화하지 못했습니다"
+    },
+    "billing": {
+      "loadFailed": "청구 정보를 불러오지 못했습니다"
     }
   },
   "Billing": {

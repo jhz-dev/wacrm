@@ -2982,6 +2982,9 @@
       "submitFailed": "Failed to submit template.",
       "metaApiStatus": "Meta API error: {status}",
       "syncFailed": "Failed to sync templates"
+    },
+    "billing": {
+      "loadFailed": "Failed to load billing information"
     }
   },
   "Billing": {

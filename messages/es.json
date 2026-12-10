@@ -2982,6 +2982,9 @@
       "submitFailed": "Error al enviar la plantilla.",
       "metaApiStatus": "Error de la API de Meta: {status}",
       "syncFailed": "Error al sincronizar las plantillas"
+    },
+    "billing": {
+      "loadFailed": "Error al cargar la información de facturación"
     }
   },
   "Billing": {

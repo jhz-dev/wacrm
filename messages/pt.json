@@ -2982,6 +2982,9 @@
       "submitFailed": "Falha ao enviar o modelo.",
       "metaApiStatus": "Erro da API da Meta: {status}",
       "syncFailed": "Falha ao sincronizar os modelos"
+    },
+    "billing": {
+      "loadFailed": "Falha ao carregar as informações de faturamento"
     }
   },
   "Billing": {
