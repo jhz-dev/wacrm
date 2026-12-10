@@ -1,0 +1,341 @@
+/**
+ * WompiClient — fetch wrapper del API REST (docs.wompi.co).
+ *
+ * fetch se stubbea globalmente; las aserciones fijan URL, método,
+ * header de autenticación (llave privada vs pública según endpoint)
+ * y el body EXACTO en snake_case que espera Wompi. Reglas duras del
+ * plan: amounts SIEMPRE `amount_in_cents` enteros y currency SIEMPRE
+ * 'COP' — el cliente las impone ANTES de tocar la red.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { integritySignature } from "./signature";
+
+const h = vi.hoisted(() => ({
+  calls: [] as { url: string; init: RequestInit }[],
+  status: 200,
+  body: {} as unknown,
+  rejectWith: null as Error | null,
+}));
+
+const CONFIG = {
+  baseUrl: "https://sandbox.wompi.co/v1",
+  privateKey: "prv_test_abc123",
+  publicKey: "pub_test_xyz789",
+  integrityKey: "test_integrity_secret",
+};
+
+import {
+  WompiApiError,
+  WompiClient,
+  WompiNotConfiguredError,
+  isWompiConfigured,
+  splitAcceptanceTokens,
+  wompiConfigFromEnv,
+} from "./client";
+
+const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+  h.calls.push({ url, init });
+  if (h.rejectWith) throw h.rejectWith;
+  return {
+    ok: h.status >= 200 && h.status < 300,
+    status: h.status,
+    json: async () => h.body,
+  } as unknown as Response;
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  h.calls = [];
+  h.status = 200;
+  h.body = {};
+  h.rejectWith = null;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function lastCall() {
+  return h.calls.at(-1)!;
+}
+
+function lastBody() {
+  return JSON.parse(String(lastCall().init.body));
+}
+
+describe("wompiConfigFromEnv", () => {
+  const fullEnv = {
+    WOMPI_PRIVATE_KEY: "prv_test_1",
+    WOMPI_PUBLIC_KEY: "pub_test_1",
+    WOMPI_INTEGRITY_KEY: "test_integrity_1",
+    WOMPI_WEBHOOK_SECRET: "test_events_1",
+  };
+
+  it("por defecto apunta al sandbox", () => {
+    const cfg = wompiConfigFromEnv(fullEnv);
+    expect(cfg.baseUrl).toBe("https://sandbox.wompi.co/v1");
+  });
+
+  it("WOMPI_ENV=production apunta a producción", () => {
+    const cfg = wompiConfigFromEnv({ ...fullEnv, WOMPI_ENV: "production" });
+    expect(cfg.baseUrl).toBe("https://production.wompi.co/v1");
+  });
+
+  it("WOMPI_BASE_URL tiene precedencia (túneles/proxies)", () => {
+    const cfg = wompiConfigFromEnv({
+      ...fullEnv,
+      WOMPI_BASE_URL: "https://proxy.local/wompi/v1",
+    });
+    expect(cfg.baseUrl).toBe("https://proxy.local/wompi/v1");
+  });
+
+  it("sin claves → WompiNotConfiguredError (nunca un cliente roto)", () => {
+    expect(() => wompiConfigFromEnv({})).toThrow(WompiNotConfiguredError);
+    expect(() =>
+      wompiConfigFromEnv({ ...fullEnv, WOMPI_INTEGRITY_KEY: "" }),
+    ).toThrow(WompiNotConfiguredError);
+    expect(isWompiConfigured({})).toBe(false);
+    expect(isWompiConfigured(fullEnv)).toBe(true);
+  });
+});
+
+describe("createTransaction", () => {
+  const base = {
+    reference: "SUB-2026-000001",
+    amountInCents: 15_000_000,
+    customerEmail: "cliente@example.com",
+    paymentSourceId: 3891,
+    acceptanceToken: "eyJhbGci.terms",
+    acceptPersonalAuth: "eyJhbGci.habeas",
+    recurrent: true,
+    paymentDescription: "Suscripción Pro",
+  };
+
+  it("POST /transactions con llave privada y body snake_case", async () => {
+    h.body = { data: { id: "txn-1", status: "APPROVED" } };
+    const client = new WompiClient(CONFIG);
+    const txn = await client.createTransaction(base);
+
+    expect(lastCall().url).toBe("https://sandbox.wompi.co/v1/transactions");
+    expect(lastCall().init.method).toBe("POST");
+    expect(lastCall().init.headers).toMatchObject({
+      Authorization: "Bearer prv_test_abc123",
+      "Content-Type": "application/json",
+    });
+    expect(lastBody()).toMatchObject({
+      amount_in_cents: 15_000_000,
+      currency: "COP",
+      customer_email: "cliente@example.com",
+      reference: "SUB-2026-000001",
+      payment_source_id: 3891,
+      acceptance_token: "eyJhbGci.terms",
+      accept_personal_auth: "eyJhbGci.habeas",
+      recurrent: true,
+      payment_description: "Suscripción Pro",
+    });
+    // La firma viaja calculada con la llave de integridad.
+    expect(lastBody().signature).toBe(
+      integritySignature({
+        reference: base.reference,
+        amountInCents: base.amountInCents,
+        integrityKey: CONFIG.integrityKey,
+      }),
+    );
+    expect(txn).toMatchObject({ id: "txn-1", status: "APPROVED" });
+  });
+
+  it("rechaza montos no enteros ANTES de tocar la red", async () => {
+    const client = new WompiClient(CONFIG);
+    await expect(
+      client.createTransaction({ ...base, amountInCents: 1500.5 }),
+    ).rejects.toThrow(/entero/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("exige los dos tokens de aceptación (habeas data, Colombia)", async () => {
+    const client = new WompiClient(CONFIG);
+    const { acceptPersonalAuth: _drop, ...sinHabeas } = base;
+    void _drop;
+    await expect(
+      client.createTransaction(sinHabeas as typeof base),
+    ).rejects.toThrow(/accept/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("422 de Wompi → WompiApiError con status y payload", async () => {
+    h.status = 422;
+    h.body = {
+      error: { type: "INPUT_VALIDATION_ERROR", messages: { reference: ["duplicada"] } },
+    };
+    const client = new WompiClient(CONFIG);
+    const err = await client.createTransaction(base).catch((e) => e);
+    expect(err).toBeInstanceOf(WompiApiError);
+    expect((err as WompiApiError).status).toBe(422);
+    expect((err as WompiApiError).payload).toMatchObject({
+      error: { type: "INPUT_VALIDATION_ERROR" },
+    });
+  });
+});
+
+describe("createPaymentSource", () => {
+  const base = {
+    type: "CARD" as const,
+    token: "tok_test_123",
+    customerEmail: "cliente@example.com",
+    acceptanceToken: "eyJhbGci.terms",
+    acceptPersonalAuth: "eyJhbGci.habeas",
+  };
+
+  it("POST /payment_sources con llave privada", async () => {
+    h.body = { data: { id: 3891, type: "CARD", status: "AVAILABLE" } };
+    const client = new WompiClient(CONFIG);
+    const src = await client.createPaymentSource(base);
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/payment_sources",
+    );
+    expect(lastBody()).toMatchObject({
+      type: "CARD",
+      token: "tok_test_123",
+      customer_email: "cliente@example.com",
+      acceptance_token: "eyJhbGci.terms",
+      accept_personal_auth: "eyJhbGci.habeas",
+    });
+    expect(src).toMatchObject({ id: 3891, status: "AVAILABLE" });
+  });
+
+  it("exige accept_personal_auth (obligatorio en Colombia)", async () => {
+    const client = new WompiClient(CONFIG);
+    const { acceptPersonalAuth: _drop, ...sinHabeas } = base;
+    void _drop;
+    await expect(
+      client.createPaymentSource(sinHabeas as typeof base),
+    ).rejects.toThrow(/accept/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("consultas GET", () => {
+  it("getTransaction usa la llave privada y desenvuelve data", async () => {
+    h.body = { data: { id: "txn-9", status: "PENDING" } };
+    const client = new WompiClient(CONFIG);
+    const txn = await client.getTransaction("txn-9");
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/transactions/txn-9",
+    );
+    expect(lastCall().init.method).toBe("GET");
+    expect(lastCall().init.headers).toMatchObject({
+      Authorization: "Bearer prv_test_abc123",
+    });
+    expect(txn).toMatchObject({ id: "txn-9", status: "PENDING" });
+  });
+
+  it("getPaymentSource desenvuelve data", async () => {
+    h.body = { data: { id: 42, type: "CARD", status: "PENDING" } };
+    const client = new WompiClient(CONFIG);
+    const src = await client.getPaymentSource(42);
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/payment_sources/42",
+    );
+    expect(src).toMatchObject({ id: 42, status: "PENDING" });
+  });
+
+  it("getAcceptanceContracts usa la llave PÚBLICA sobre /merchants/{pub}", async () => {
+    h.body = {
+      status: "CREATED",
+      data: {
+        presigned_acceptance: {
+          contracts: [
+            {
+              type: "TERMS_AND_CONDITIONS",
+              permalink: "https://wompi.co/terminos.pdf",
+              acceptance_token: "eyJ.terms",
+            },
+            {
+              type: "PERSONAL_DATA_AUTH",
+              permalink: "https://wompi.co/habeas.pdf",
+              acceptance_token: "eyJ.habeas",
+            },
+          ],
+        },
+      },
+    };
+    const client = new WompiClient(CONFIG);
+    const contracts = await client.getAcceptanceContracts();
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/merchants/pub_test_xyz789",
+    );
+    expect(lastCall().init.headers).toMatchObject({
+      Authorization: "Bearer pub_test_xyz789",
+    });
+    expect(contracts).toEqual([
+      {
+        type: "TERMS_AND_CONDITIONS",
+        permalink: "https://wompi.co/terminos.pdf",
+        acceptanceToken: "eyJ.terms",
+      },
+      {
+        type: "PERSONAL_DATA_AUTH",
+        permalink: "https://wompi.co/habeas.pdf",
+        acceptanceToken: "eyJ.habeas",
+      },
+    ]);
+  });
+});
+
+describe("splitAcceptanceTokens", () => {
+  it("separa términos y habeas data; lanza si falta alguno", () => {
+    const contracts = [
+      { type: "TERMS_AND_CONDITIONS", permalink: "a", acceptanceToken: "t1" },
+      { type: "PERSONAL_DATA_AUTH", permalink: "b", acceptanceToken: "t2" },
+    ];
+    expect(splitAcceptanceTokens(contracts)).toEqual({
+      acceptanceToken: "t1",
+      acceptPersonalAuth: "t2",
+      termsUrl: "a",
+      habeasDataUrl: "b",
+    });
+    expect(() => splitAcceptanceTokens([contracts[0]])).toThrow(/habeas|datos/i);
+  });
+});
+
+describe("createPaymentLink (superficie para E3B)", () => {
+  it("POST /payment_links con currency COP forzado", async () => {
+    h.body = { data: { id: "link-1", name: "Cobro" } };
+    const client = new WompiClient(CONFIG);
+    await client.createPaymentLink({
+      name: "Cobro",
+      description: "Pago del pedido",
+      singleUse: true,
+      amountInCents: 50_000,
+      sku: "deal-1",
+      redirectUrl: "https://app.test/gracias",
+    });
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/payment_links",
+    );
+    expect(lastBody()).toMatchObject({
+      name: "Cobro",
+      description: "Pago del pedido",
+      single_use: true,
+      collect_shipping: false,
+      currency: "COP",
+      amount_in_cents: 50_000,
+      sku: "deal-1",
+      redirect_url: "https://app.test/gracias",
+    });
+  });
+
+  it("rechaza montos no enteros", async () => {
+    const client = new WompiClient(CONFIG);
+    await expect(
+      client.createPaymentLink({
+        name: "x",
+        description: "y",
+        singleUse: true,
+        amountInCents: 10.5,
+      }),
+    ).rejects.toThrow(/entero/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
