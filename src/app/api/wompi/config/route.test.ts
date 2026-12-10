@@ -1,0 +1,248 @@
+/**
+ * /api/wompi/config — vista segura (GET, viewer+) y guardado BYOA
+ * (POST, admin+).
+ *
+ * La ruta delega en byoa-config (testeado aparte con DB fake): acá se
+ * mockea esa capa y se fija el contrato HTTP — 401/403, accountId SIEMPRE
+ * de la sesión (nunca de input), y la semántica de `webhookSecret`:
+ * ausente → undefined (preserva el guardado), null/"" → limpieza.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { __resetRateLimitForTests } from "@/lib/rate-limit";
+
+const h = vi.hoisted(() => ({
+  authError: "none" as "none" | "unauthorized" | "forbidden",
+  role: "viewer" as "viewer" | "agent" | "admin" | "owner",
+  accountId: "acc-sesion",
+  view: {
+    status: "connected",
+    publicKeyMasked: "pub_test_••••••••cdef",
+    hasPrivateKey: true,
+    hasWebhookSecret: true,
+  },
+  getConfigCalls: [] as string[],
+  setCalls: [] as {
+    accountId: string;
+    input: Record<string, unknown>;
+  }[],
+}));
+
+vi.mock("next/server", () => ({
+  NextResponse: {
+    json: (body: unknown, init?: { status?: number }) => ({
+      body,
+      status: init?.status ?? 200,
+    }),
+  },
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({}),
+}));
+
+vi.mock("@/lib/auth/account", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth/account")>();
+  return {
+    ...actual,
+    getCurrentAccount: vi.fn(async () => {
+      if (h.authError === "unauthorized") throw new actual.UnauthorizedError();
+      if (h.authError === "forbidden") throw new actual.ForbiddenError();
+      return {
+        supabase: {},
+        userId: "user-1",
+        accountId: h.accountId,
+        role: h.role,
+        account: { id: h.accountId, name: "Test" },
+      };
+    }),
+    requireRole: vi.fn(async (min: string) => {
+      const ctx = {
+        supabase: {},
+        userId: "user-1",
+        accountId: h.accountId,
+        role: h.role,
+        account: { id: h.accountId, name: "Test" },
+      };
+      if (h.authError === "unauthorized") throw new actual.UnauthorizedError();
+      const rank: Record<string, number> = {
+        viewer: 1,
+        agent: 2,
+        admin: 3,
+        owner: 4,
+      };
+      if (h.authError === "forbidden" || rank[h.role] < rank[min]) {
+        throw new actual.ForbiddenError();
+      }
+      return ctx;
+    }),
+  };
+});
+
+vi.mock("@/lib/wompi/byoa-config", () => ({
+  getWompiConfig: vi.fn(async (accountId: string) => {
+    h.getConfigCalls.push(accountId);
+    return h.view;
+  }),
+  setWompiConfig: vi.fn(
+    async (accountId: string, input: Record<string, unknown>) => {
+      h.setCalls.push({ accountId, input });
+      return h.view;
+    },
+  ),
+}));
+
+import { GET, POST } from "./route";
+
+type Res = { status: number; body: Record<string, unknown> };
+
+function post(body: unknown, raw = false) {
+  return POST(
+    new Request("http://t/api/wompi/config", {
+      method: "POST",
+      body: raw ? (body as string) : JSON.stringify(body),
+    }),
+  ) as unknown as Promise<Res>;
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  __resetRateLimitForTests();
+  h.authError = "none";
+  h.role = "viewer";
+  h.accountId = "acc-sesion";
+  h.getConfigCalls = [];
+  h.setCalls = [];
+});
+
+describe("GET /api/wompi/config", () => {
+  it("sin sesión → 401", async () => {
+    h.authError = "unauthorized";
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(401);
+    expect(h.getConfigCalls).toEqual([]);
+  });
+
+  it("viewer → 200 con la vista segura", async () => {
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(200);
+    expect(res.body.config).toEqual({
+      status: "connected",
+      publicKeyMasked: "pub_test_••••••••cdef",
+      hasPrivateKey: true,
+      hasWebhookSecret: true,
+    });
+  });
+
+  it("usa el accountId de la sesión, nunca de input", async () => {
+    h.accountId = "acc-de-la-sesion";
+    await GET();
+    expect(h.getConfigCalls).toEqual(["acc-de-la-sesion"]);
+  });
+});
+
+describe("POST /api/wompi/config", () => {
+  const fullBody = {
+    privateKey: "prv_test_1234567890",
+    publicKey: "pub_test_abcdefgh",
+    webhookSecret: "evt_test_secret",
+  };
+
+  it("sin sesión → 401", async () => {
+    h.authError = "unauthorized";
+    const res = await post(fullBody);
+    expect(res.status).toBe(401);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("rol insuficiente (agent) → 403 sin guardar", async () => {
+    h.role = "agent";
+    const res = await post(fullBody);
+    expect(res.status).toBe(403);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("admin → 200 y guarda con el accountId de la sesión", async () => {
+    h.role = "admin";
+    const res = await post(fullBody);
+    expect(res.status).toBe(200);
+    expect(h.setCalls).toHaveLength(1);
+    expect(h.setCalls[0].accountId).toBe("acc-sesion");
+    expect(h.setCalls[0].input).toEqual({
+      privateKey: "prv_test_1234567890",
+      publicKey: "pub_test_abcdefgh",
+      webhookSecret: "evt_test_secret",
+      status: undefined,
+    });
+    expect(res.body.config).toMatchObject({ status: "connected" });
+  });
+
+  it("webhookSecret ausente → undefined (preserva el guardado)", async () => {
+    h.role = "admin";
+    const res = await post({
+      privateKey: "prv_test_1",
+      publicKey: "pub_test_1",
+    });
+    expect(res.status).toBe(200);
+    expect(h.setCalls[0].input.webhookSecret).toBeUndefined();
+  });
+
+  it("webhookSecret null → limpieza explícita", async () => {
+    h.role = "admin";
+    await post({
+      privateKey: "prv_test_1",
+      publicKey: "pub_test_1",
+      webhookSecret: null,
+    });
+    expect(h.setCalls[0].input.webhookSecret).toBeNull();
+  });
+
+  it("webhookSecret vacío → limpieza explícita", async () => {
+    h.role = "admin";
+    await post({
+      privateKey: "prv_test_1",
+      publicKey: "pub_test_1",
+      webhookSecret: "   ",
+    });
+    expect(h.setCalls[0].input.webhookSecret).toBeNull();
+  });
+
+  it("status disconnected aceptado; inválido → 400", async () => {
+    h.role = "admin";
+    await post({ ...fullBody, status: "disconnected" });
+    expect(h.setCalls[0].input.status).toBe("disconnected");
+
+    const res = await post({ ...fullBody, status: "roto" });
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toHaveLength(1);
+  });
+
+  it("sin privateKey → 400, sin tocar byoa-config", async () => {
+    h.role = "admin";
+    const res = await post({ publicKey: "pub_test_1" });
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("sin publicKey → 400", async () => {
+    h.role = "admin";
+    const res = await post({ privateKey: "prv_test_1" });
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("body inválido → 400", async () => {
+    h.role = "admin";
+    const res = await post("no-es-json", true);
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("la respuesta nunca serializa las claves en plaintext", async () => {
+    h.role = "admin";
+    const res = await post(fullBody);
+    const wire = JSON.stringify(res.body);
+    expect(wire).not.toContain("prv_test_1234567890");
+    expect(wire).not.toContain("evt_test_secret");
+  });
+});
