@@ -324,7 +324,8 @@ describe("POST /api/wompi/payment-links — happy path", () => {
       amountInCents: 50_000,
       sku: buildLinkSku(res.body.id!),
     });
-    expect(String(input.sku).length).toBeLessThanOrEqual(36);
+    expect(input.sku).toBe(`PRT-${String(res.body.id).replaceAll("-", "")}`);
+    expect(String(input.sku)).toHaveLength(36);
 
     // Fila local: ledger con gateway_link_id + monto + status open.
     expect(tables.payment_links).toHaveLength(1);

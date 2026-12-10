@@ -61,9 +61,13 @@ const SKU_MAX_LENGTH = 36;
  * legible entre el link de Wompi y nuestro ledger (el webhook de
  * reconciliación usa gateway_link_id; el sku es el respaldo visible).
  * Se genera ANTES del insert para que la llamada a Wompi ya lo lleve.
+ *
+ * `PRT-` + uuid SIN guiones = 4 + 32 = 36 chars exactos (el tope de
+ * Wompi). Truncar el uuid con guiones perdía los últimos 4 chars y
+ * dos filas distintas podían compartir sku.
  */
 export function buildLinkSku(localId: string): string {
-  return `${SKU_PREFIX}${localId}`.slice(0, SKU_MAX_LENGTH);
+  return `${SKU_PREFIX}${localId.replace(/-/g, "")}`.slice(0, SKU_MAX_LENGTH);
 }
 
 /**
