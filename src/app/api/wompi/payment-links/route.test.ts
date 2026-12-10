@@ -1,0 +1,444 @@
+/**
+ * /api/wompi/payment-links — creación BYOA de links de cobro (M4/E3B).
+ *
+ * Aislamiento: el gate de módulo corre con la lógica REAL de
+ * `requireModule` (solo se mockean `getCurrentAccount` y `hasModule`);
+ * la DB es el fake-db compartido; el cliente Wompi y el core de envío
+ * de WhatsApp se stubbean para observar inputs sin tocar la red.
+ *
+ * Invariantes que fijan estos tests:
+ *   - sin módulo 'collections' → 403 (nunca 500).
+ *   - cuenta sin Wompi conectado → 409 con copy ES accionable.
+ *   - contact/deal de OTRA cuenta → 404 (tenancy, no se filtra por rol).
+ *   - happy path: inserta payment_links con gateway_link_id, monto
+ *     entero en centavos, status 'open' y sku derivado del id local,
+ *     y reusa el core de envío del composer para mandar la URL al chat.
+ *   - GET lista SOLO links de la cuenta del caller, paginado.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
+
+const h = vi.hoisted(() => ({
+  ctx: null as unknown,
+  moduleAllowed: true,
+  secrets: null as unknown,
+  wompiLink: { id: "wlink-1" } as Record<string, unknown>,
+  createLinkInputs: [] as Record<string, unknown>[],
+  throwGateway: null as Error | null,
+  sendInputs: [] as Record<string, unknown>[],
+  throwSend: null as Error | null,
+}));
+
+vi.mock("next/server", () => ({
+  NextResponse: {
+    json: (body: unknown, init?: { status?: number }) => ({
+      body,
+      status: init?.status ?? 200,
+    }),
+  },
+}));
+
+vi.mock("@/lib/auth/account", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth/account")>();
+  return {
+    ...actual,
+    getCurrentAccount: vi.fn(async () => {
+      if (h.ctx === null) throw new actual.UnauthorizedError();
+      return h.ctx;
+    }),
+  };
+});
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({}),
+}));
+
+// requireModule corre de verdad; su única dependencia externa es hasModule.
+vi.mock("@/lib/billing/subscription", () => ({
+  hasModule: vi.fn(async () => h.moduleAllowed),
+}));
+
+vi.mock("@/lib/wompi/byoa-config", () => ({
+  getWompiSecrets: vi.fn(async () => h.secrets),
+}));
+
+vi.mock("@/lib/wompi/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/wompi/client")>();
+  return {
+    ...actual,
+    createWompiClient: vi.fn(() => ({
+      createPaymentLink: vi.fn(async (input: Record<string, unknown>) => {
+        h.createLinkInputs.push(input);
+        if (h.throwGateway) throw h.throwGateway;
+        return h.wompiLink;
+      }),
+    })),
+  };
+});
+
+vi.mock("@/lib/whatsapp/send-message", () => ({
+  sendMessageToConversation: vi.fn(
+    async (_db: unknown, _accountId: string, params: Record<string, unknown>) => {
+      h.sendInputs.push(params);
+      if (h.throwSend) throw h.throwSend;
+      return { messageId: "m-1", whatsappMessageId: "wamid-1" };
+    },
+  ),
+}));
+
+import { GET, POST, buildLinkSku, parseAmountCents } from "./route";
+
+type Res = {
+  status: number;
+  body: {
+    id?: string;
+    url?: string;
+    gatewayLinkId?: string;
+    sent?: boolean;
+    links?: Record<string, unknown>[];
+    hasMore?: boolean;
+    limit?: number;
+    offset?: number;
+    error?: string;
+  };
+};
+
+const CONTACT = { id: "c-1", account_id: "acc-1", name: "Ana" };
+const DEAL = { id: "d-1", account_id: "acc-1", contact_id: "c-1", value: 50000 };
+const CONV = { id: "conv-1", account_id: "acc-1", contact_id: "c-1" };
+
+let tables: FakeTables;
+
+function setupDb(paymentLinks: Record<string, unknown>[] = []) {
+  tables = {
+    contacts: [{ ...CONTACT }],
+    deals: [{ ...DEAL }],
+    conversations: [{ ...CONV }],
+    payment_links: paymentLinks,
+  };
+  return createFakeDb(tables);
+}
+
+function setCtx(role = "admin", db = setupDb()) {
+  h.ctx = {
+    supabase: db,
+    userId: "user-1",
+    accountId: "acc-1",
+    role,
+    account: { id: "acc-1", name: "Test" },
+  };
+}
+
+const VALID_BODY = {
+  contactId: "c-1",
+  dealId: "d-1",
+  amountCents: 50_000,
+  name: "Abono de diciembre",
+  conversationId: "conv-1",
+};
+
+async function post(body: unknown): Promise<Res> {
+  return (await POST(
+    new Request("http://test/api/wompi/payment-links", {
+      method: "POST",
+      body: typeof body === "string" ? body : JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+    }),
+  )) as unknown as Res;
+}
+
+async function get(query = ""): Promise<Res> {
+  return (await GET(
+    new Request(`http://test/api/wompi/payment-links${query}`),
+  )) as unknown as Res;
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  h.moduleAllowed = true;
+  h.secrets = {
+    status: "connected",
+    publicKey: "pub_test_cliente",
+    privateKey: "prv_test_cliente",
+    webhookSecret: null,
+  };
+  h.wompiLink = { id: "wlink-1" };
+  h.createLinkInputs = [];
+  h.throwGateway = null;
+  h.sendInputs = [];
+  h.throwSend = null;
+  setCtx();
+});
+
+describe("POST /api/wompi/payment-links — gates", () => {
+  it("sin módulo 'collections' → 403", async () => {
+    h.moduleAllowed = false;
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(403);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+
+  it("sin sesión → 401", async () => {
+    h.ctx = null;
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(401);
+  });
+
+  it("rol agent (RLS de payment_links exige admin) → 403", async () => {
+    setCtx("agent", setupDb());
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(403);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+
+  it("cuenta sin Wompi conectado → 409 con copy accionable", async () => {
+    h.secrets = null;
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/Wompi/);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+
+  it("config desconectada → 409", async () => {
+    h.secrets = {
+      status: "disconnected",
+      publicKey: "pub_test_x",
+      privateKey: "prv_test_x",
+      webhookSecret: null,
+    };
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(409);
+  });
+});
+
+describe("POST /api/wompi/payment-links — validación y tenancy", () => {
+  it.each([0, -100, 10.5, "abc", null, undefined])(
+    "monto inválido (%s) → 400",
+    async (amountCents) => {
+      const res = await post({ ...VALID_BODY, amountCents });
+      expect(res.status).toBe(400);
+      expect(h.createLinkInputs).toHaveLength(0);
+    },
+  );
+
+  it("monto entero en string numérico se acepta (input validado → centavos)", async () => {
+    const res = await post({ ...VALID_BODY, amountCents: "50000" });
+    expect(res.status).toBe(201);
+    expect(h.createLinkInputs[0].amountInCents).toBe(50_000);
+  });
+
+  it("name vacío → 400", async () => {
+    const res = await post({ ...VALID_BODY, name: "   " });
+    expect(res.status).toBe(400);
+  });
+
+  it("body no-JSON → 400", async () => {
+    const res = await post("{roto");
+    expect(res.status).toBe(400);
+  });
+
+  it("contact de otra cuenta → 404", async () => {
+    const db = setupDb();
+    tables.contacts.push({ id: "c-ajeno", account_id: "acc-2", name: "Otro" });
+    setCtx("admin", db);
+    const res = await post({ ...VALID_BODY, contactId: "c-ajeno" });
+    expect(res.status).toBe(404);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+
+  it("contact inexistente → 404", async () => {
+    const res = await post({ ...VALID_BODY, contactId: "c-ghost" });
+    expect(res.status).toBe(404);
+  });
+
+  it("deal de otra cuenta → 404", async () => {
+    const db = setupDb();
+    tables.deals.push({ id: "d-ajeno", account_id: "acc-2", contact_id: "c-1" });
+    setCtx("admin", db);
+    const res = await post({ ...VALID_BODY, dealId: "d-ajeno" });
+    expect(res.status).toBe(404);
+  });
+
+  it("deal de otro contacto de la misma cuenta → 404", async () => {
+    const db = setupDb();
+    tables.deals.push({ id: "d-otro-contacto", account_id: "acc-1", contact_id: "c-9" });
+    setCtx("admin", db);
+    const res = await post({ ...VALID_BODY, dealId: "d-otro-contacto" });
+    expect(res.status).toBe(404);
+  });
+
+  it("conversationId ajena → 404 (no se envía a otro chat)", async () => {
+    const db = setupDb();
+    tables.conversations.push({ id: "conv-ajena", account_id: "acc-2", contact_id: "c-1" });
+    setCtx("admin", db);
+    const res = await post({ ...VALID_BODY, conversationId: "conv-ajena" });
+    expect(res.status).toBe(404);
+    expect(h.sendInputs).toHaveLength(0);
+  });
+});
+
+describe("POST /api/wompi/payment-links — happy path", () => {
+  it("crea el link con las claves del cliente, inserta la fila y devuelve {id, url}", async () => {
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    expect(res.body.url).toBe("https://checkout.wompi.co/l/wlink-1");
+    expect(res.body.gatewayLinkId).toBe("wlink-1");
+    expect(res.body.id).toBeTruthy();
+
+    // Input al gateway: single_use, monto entero, sku con id local.
+    const input = h.createLinkInputs[0];
+    expect(input).toMatchObject({
+      name: "Abono de diciembre",
+      singleUse: true,
+      amountInCents: 50_000,
+      sku: buildLinkSku(res.body.id!),
+    });
+    expect(String(input.sku).length).toBeLessThanOrEqual(36);
+
+    // Fila local: ledger con gateway_link_id + monto + status open.
+    expect(tables.payment_links).toHaveLength(1);
+    expect(tables.payment_links[0]).toMatchObject({
+      id: res.body.id,
+      account_id: "acc-1",
+      contact_id: "c-1",
+      deal_id: "d-1",
+      gateway_link_id: "wlink-1",
+      name: "Abono de diciembre",
+      amount_cents: 50_000,
+      currency: "COP",
+      status: "open",
+    });
+  });
+
+  it("envía la URL al chat reusando el core del composer (texto plano)", async () => {
+    const res = await post(VALID_BODY);
+    expect(res.body.sent).toBe(true);
+    expect(h.sendInputs).toHaveLength(1);
+    expect(h.sendInputs[0]).toMatchObject({
+      conversationId: "conv-1",
+      messageType: "text",
+      senderId: "user-1",
+    });
+    expect(String(h.sendInputs[0].contentText)).toContain(res.body.url!);
+  });
+
+  it("sin conversationId, resuelve la conversación del contacto y envía", async () => {
+    const { conversationId: _ignored, ...body } = VALID_BODY;
+    const res = await post(body);
+    expect(res.status).toBe(201);
+    expect(res.body.sent).toBe(true);
+    expect(h.sendInputs[0]).toMatchObject({ conversationId: "conv-1" });
+  });
+
+  it("sin dealId opcional, igual crea e inserta con deal_id null", async () => {
+    const { dealId: _ignored, ...body } = VALID_BODY;
+    const res = await post(body);
+    expect(res.status).toBe(201);
+    expect(tables.payment_links[0]).toMatchObject({ deal_id: null });
+  });
+
+  it("contacto sin conversación → devuelve la URL con sent:false (no crea chats)", async () => {
+    const { conversationId: _ignored, ...body } = VALID_BODY;
+    const db = setupDb();
+    tables.conversations = [];
+    setCtx("admin", db);
+    const res = await post(body);
+    expect(res.status).toBe(201);
+    expect(res.body.sent).toBe(false);
+    expect(res.body.url).toBe("https://checkout.wompi.co/l/wlink-1");
+    expect(h.sendInputs).toHaveLength(0);
+  });
+
+  it("fallo al enviar al chat NO pierde el link creado → 201 con sent:false", async () => {
+    h.throwSend = new Error("Meta down");
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    expect(res.body.sent).toBe(false);
+    expect(tables.payment_links).toHaveLength(1);
+  });
+
+  it("error del gateway Wompi → 502 y NO inserta fila local", async () => {
+    const { WompiApiError } = await import("@/lib/wompi/client");
+    h.throwGateway = new WompiApiError(422, { message: "INPUT_VALIDATION_ERROR" });
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(502);
+    expect(tables.payment_links).toHaveLength(0);
+  });
+});
+
+describe("GET /api/wompi/payment-links", () => {
+  const link = (id: string, account = "acc-1", createdAt = "2026-12-01") => ({
+    id,
+    account_id: account,
+    contact_id: "c-1",
+    deal_id: null,
+    gateway_link_id: `wlink-${id}`,
+    name: `Link ${id}`,
+    amount_cents: 1000,
+    currency: "COP",
+    status: "open",
+    paid_at: null,
+    created_at: createdAt,
+  });
+
+  it("sin módulo → 403", async () => {
+    h.moduleAllowed = false;
+    const res = await get();
+    expect(res.status).toBe(403);
+  });
+
+  it("lista solo los links de la cuenta del caller", async () => {
+    setCtx("admin", setupDb([link("l-1"), link("l-2"), link("l-ajeno", "acc-2")]));
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.links?.map((l) => l.id).sort()).toEqual(["l-1", "l-2"]);
+  });
+
+  it("viewer puede listar (RLS member-read)", async () => {
+    setCtx("viewer", setupDb([link("l-1")]));
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.links).toHaveLength(1);
+  });
+
+  it("pagina con limit/offset y reporta hasMore", async () => {
+    setCtx(
+      "admin",
+      setupDb([link("l-1"), link("l-2"), link("l-3"), link("l-4"), link("l-5")]),
+    );
+    const page1 = await get("?limit=2");
+    expect(page1.body.links).toHaveLength(2);
+    expect(page1.body.hasMore).toBe(true);
+
+    const page3 = await get("?limit=2&offset=4");
+    expect(page3.body.links).toHaveLength(1);
+    expect(page3.body.hasMore).toBe(false);
+    expect(page3.body.offset).toBe(4);
+  });
+
+  it("limit fuera de rango se acota al máximo", async () => {
+    setCtx("admin", setupDb([link("l-1")]));
+    const res = await get("?limit=10000");
+    expect(res.body.limit).toBe(100);
+  });
+});
+
+describe("helpers de sku/monto", () => {
+  it("buildLinkSku deriva del id local y respeta el máximo de 36 chars", () => {
+    expect(buildLinkSku("abc")).toBe("PRT-abc");
+    expect(buildLinkSku("x".repeat(40)).length).toBeLessThanOrEqual(36);
+  });
+
+  it("parseAmountCents acepta solo enteros positivos", () => {
+    expect(parseAmountCents(1500)).toBe(1500);
+    expect(parseAmountCents("2500")).toBe(2500);
+    expect(parseAmountCents(0)).toBeNull();
+    expect(parseAmountCents(-1)).toBeNull();
+    expect(parseAmountCents(10.5)).toBeNull();
+    expect(parseAmountCents("10.5")).toBeNull();
+    expect(parseAmountCents("abc")).toBeNull();
+    expect(parseAmountCents(null)).toBeNull();
+    expect(parseAmountCents(undefined)).toBeNull();
+  });
+});
