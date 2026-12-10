@@ -89,18 +89,18 @@ export interface RunCheckoutArgs {
 // Fechas y numeración
 // ------------------------------------------------------------
 
-function dateOnly(d: Date): string {
+export function dateOnly(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
 /** +1 mes calendario (overflow de JS aceptado: 31-ene → 3-mar). */
-function plusOneMonth(d: Date): Date {
+export function plusOneMonth(d: Date): Date {
   const out = new Date(d.getTime());
   out.setUTCMonth(out.getUTCMonth() + 1);
   return out;
 }
 
-function plusDays(d: Date, days: number): Date {
+export function plusDays(d: Date, days: number): Date {
   return new Date(d.getTime() + days * 86_400_000);
 }
 
@@ -109,7 +109,7 @@ function invoiceNumber(year: number, seq: number): string {
 }
 
 /** Próximo número secuencial del año, mirando la última factura. */
-async function nextInvoiceNumber(
+export async function nextInvoiceNumber(
   db: SupabaseClient,
   now: Date,
 ): Promise<string> {

@@ -3101,6 +3101,20 @@
       "tokenFailed": "Não foi possível tokenizar o cartão: {message}",
       "loadFailed": "Não foi possível carregar a configuração de pagamento.",
       "expInvalid": "Verifique a data de validade (formato MM/AA)."
+    },
+    "notifications": {
+      "trialEnded": {
+        "title": "Seu teste grátis terminou",
+        "body": "O teste do plano {plan} expirou. Adicione uma forma de pagamento em Plano e faturamento para continuar usando os módulos."
+      },
+      "paymentFailed": {
+        "title": "Não conseguimos cobrar sua assinatura",
+        "body": "O plano {plan} foi suspenso após várias tentativas de cobrança. Atualize sua forma de pagamento em Plano e faturamento."
+      },
+      "renewalPaid": {
+        "title": "Renovação cobrada",
+        "body": "Cobramos {amount} COP pelo plano {plan}. Seu período atual termina em {date}."
+      }
     }
   }
 }

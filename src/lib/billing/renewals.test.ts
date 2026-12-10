@@ -1,0 +1,385 @@
+/**
+ * runDailyBilling — el corazón del cron de renovaciones (T3A.4).
+ *
+ * Lógica diaria fijada por el plan + D9:
+ *   1. trials vencidos → past_due + notificación al owner
+ *   2. vencidos con fuente tokenizada → invoice del nuevo período +
+ *      cobro 3RI (recurrent)
+ *   3. dunning: reintento inicial en el vencimiento + 3 reintentos en
+ *      días 1/3/5 (referencia única por intento: <number>-R<n>)
+ *   4. agotados (4 cobros fallidos) → invoice failed + past_due + notificación
+ *   5. cancel_at_period_end → canceled, sin cobrar
+ * Idempotencia: misma corrida dos veces el mismo día NO doble-cobra
+ * (guarda de last_attempt_at + referencia única que Wompi rechaza).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { runDailyBilling } from "./renewals";
+import type { PaymentGateway } from "./gateway";
+
+const NOW = new Date("2027-01-10T12:00:00Z");
+
+function makeGateway(resultOverride?: () => Record<string, unknown>) {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  return {
+    calls,
+    gw: {
+      provider: "wompi",
+      getAcceptance: vi.fn(async () => ({
+        acceptanceToken: "tok-terms",
+        acceptPersonalAuth: "tok-habeas",
+        termsUrl: "t",
+        habeasDataUrl: "h",
+      })),
+      createSource: vi.fn(),
+      getSource: vi.fn(),
+      charge: vi.fn(async (input: Record<string, unknown>) => {
+        calls.push({ name: "charge", args: input });
+        return (
+          resultOverride?.() ?? {
+            id: `txn-${calls.length}`,
+            reference: input.reference,
+            status: "approved",
+            statusMessage: null,
+            amountInCents: input.amountInCents,
+            currency: "COP",
+          }
+        );
+      }),
+      getCharge: vi.fn(),
+    } as unknown as PaymentGateway,
+  };
+}
+
+interface State {
+  subscriptions: Record<string, unknown>[];
+  invoices: Record<string, unknown>[];
+  plans: Record<string, unknown>[];
+  accounts: Record<string, unknown>[];
+  notifications: Record<string, unknown>[];
+  updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
+}
+
+function makeDb(partial: Partial<State> = {}) {
+  const s: State = {
+    subscriptions: [],
+    invoices: [],
+    plans: [
+      { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true },
+      { id: "starter", name: "Starter", price_cop_monthly: 90000, is_active: true },
+    ],
+    accounts: [{ id: "acc-1", owner_user_id: "user-1", name: "Test" }],
+    notifications: [],
+    updates: [],
+    ...partial,
+  };
+  let idCounter = 0;
+
+  const db = {
+    from(table: string) {
+      const filters: [string, unknown, string][] = [];
+      const matches = (rows: Record<string, unknown>[]) =>
+        rows.filter((r) =>
+          filters.every(([c, v, op]) => {
+            if (op === "in") return (v as unknown[]).includes(r[c]);
+            if (op === "lt") return String(r[c] ?? "") < String(v);
+            return r[c] === v;
+          }),
+        );
+      const rows = (): Record<string, unknown>[] => {
+        switch (table) {
+          case "subscriptions": return s.subscriptions;
+          case "billing_invoices": return s.invoices;
+          case "plans": return s.plans;
+          case "accounts": return s.accounts;
+          case "notifications": return s.notifications;
+          default: throw new Error(`tabla inesperada: ${table}`);
+        }
+      };
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: (c: string, v: unknown) => { filters.push([c, v, "eq"]); return builder; },
+        in: (c: string, v: unknown) => { filters.push([c, v, "in"]); return builder; },
+        lt: (c: string, v: unknown) => { filters.push([c, v, "lt"]); return builder; },
+        order: () => builder,
+        limit: () => builder,
+        maybeSingle: async () => ({ data: matches(rows())[0] ?? null, error: null }),
+        then: (
+          resolve: (r: {
+            data: Record<string, unknown>[];
+            error: null;
+          }) => unknown,
+        ) =>
+          Promise.resolve().then(() =>
+            resolve({ data: matches(rows()), error: null }),
+          ),
+        insert: (row: Record<string, unknown>) => {
+          idCounter += 1;
+          const stored = { id: `${table}-gen-${idCounter}`, ...row };
+          rows().push(stored);
+          return { select: () => ({ single: async () => ({ data: stored, error: null }) }) };
+        },
+        update: (patch: Record<string, unknown>) => ({
+          eq: (c: string, id: unknown) => {
+            s.updates.push({ table, id, patch });
+            filters.push([c, id, "eq"]);
+            for (const row of matches(rows())) Object.assign(row, patch);
+            return Promise.resolve({ error: null });
+          },
+        }),
+      };
+      return builder;
+    },
+  };
+  return { db: db as never, state: s };
+}
+
+function dueSub(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "sub-1",
+    account_id: "acc-1",
+    plan_id: "pro",
+    status: "active",
+    trial_ends_at: null,
+    current_period_start: "2026-12-09T00:00:00Z",
+    current_period_end: "2027-01-09T00:00:00Z", // venció ayer
+    cancel_at_period_end: false,
+    payment_provider: "wompi",
+    gateway_source_token: "src-1",
+    gateway_customer_id: "owner@example.com",
+    ...overrides,
+  };
+}
+
+function openInvoice(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "inv-1",
+    account_id: "acc-1",
+    subscription_id: "sub-1",
+    number: "SUB-2027-000001",
+    amount_cop: 150000,
+    status: "open",
+    period_start: "2027-01-09",
+    period_end: "2027-02-09",
+    due_date: "2027-01-14",
+    attempts: 0,
+    last_attempt_at: null,
+    failure_code: null,
+    gateway_transaction_id: null,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+describe("runDailyBilling — trials vencidos", () => {
+  it("trialing vencido → past_due + notificación al owner", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [
+        dueSub({ status: "trialing", trial_ends_at: "2027-01-05T00:00:00Z", gateway_source_token: null }),
+      ],
+    });
+    const { gw } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.trialsExpired).toBe(1);
+    expect(state.subscriptions[0].status).toBe("past_due");
+    expect(state.notifications).toHaveLength(1);
+    expect(state.notifications[0]).toMatchObject({
+      account_id: "acc-1",
+      user_id: "user-1",
+      type: "billing_trial_ended",
+    });
+  });
+});
+
+describe("runDailyBilling — renovación feliz", () => {
+  it("vencida con fuente → crea invoice del período nuevo, cobra 3RI y activa", async () => {
+    const { db, state } = makeDb({ subscriptions: [dueSub()] });
+    const { gw, calls } = makeGateway();
+
+    const report = await runDailyBilling(db, gw, NOW);
+
+    // Invoice del período nuevo, con número correlativo y monto de la DB.
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0]).toMatchObject({
+      account_id: "acc-1",
+      subscription_id: "sub-1",
+      amount_cop: 150000,
+      period_start: "2027-01-09",
+      period_end: "2027-02-09",
+      status: "paid",
+      attempts: 1,
+    });
+    expect(String(state.invoices[0].number)).toMatch(/^SUB-2027-\d{6}$/);
+
+    // Cobro recurrente con referencia = número de la invoice.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toMatchObject({
+      amountInCents: 15_000_000,
+      recurrent: true,
+      sourceId: "src-1",
+    });
+    expect(String(calls[0].args.reference)).toBe(String(state.invoices[0].number));
+
+    // Suscripción activa con el período nuevo + notificación de cobro.
+    expect(state.subscriptions[0]).toMatchObject({
+      status: "active",
+      current_period_start: "2027-01-09",
+      current_period_end: "2027-02-09",
+    });
+    expect(
+      state.notifications.some((n) => n.type === "billing_renewal_paid"),
+    ).toBe(true);
+    expect(report.renewalsApproved).toBe(1);
+  });
+
+  it("correr dos veces el mismo día NO doble-cobra (idempotencia)", async () => {
+    const { db, state } = makeDb({ subscriptions: [dueSub()] });
+    const { gw, calls } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    // Segunda corrida: el período ya se renovó → no queda nada vencido.
+    const report2 = await runDailyBilling(db, gw, NOW);
+    expect(calls).toHaveLength(1);
+    expect(state.invoices).toHaveLength(1);
+    expect(report2.renewalsApproved).toBe(0);
+  });
+
+  it("misma invoice, segundo intento el mismo día → bloqueado por last_attempt_at", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [openInvoice({ attempts: 1, last_attempt_at: "2027-01-10T08:00:00Z", failure_code: "DECLINED: x" })],
+    });
+    const { gw, calls } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    expect(calls).toHaveLength(0);
+    expect(state.invoices[0].attempts).toBe(1);
+  });
+});
+
+describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
+  function declinedGateway() {
+    return makeGateway(() => ({
+      id: "txn-d",
+      reference: "x",
+      status: "declined",
+      statusMessage: "Fondos insuficientes",
+      amountInCents: 15_000_000,
+      currency: "COP",
+    }));
+  }
+
+  it("primer cobro DECLINED → attempts 1, failure_code, suscripción sigue active", async () => {
+    const { db, state } = makeDb({ subscriptions: [dueSub()] });
+    const { gw } = declinedGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(state.invoices[0]).toMatchObject({
+      status: "open",
+      attempts: 1,
+    });
+    expect(String(state.invoices[0].failure_code)).toContain("Fondos insuficientes");
+    expect(state.subscriptions[0].status).toBe("active"); // dunning abierto
+    expect(report.retries).toBe(1);
+  });
+
+  it("reintento del día 1 usa la referencia -R2", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [openInvoice({ attempts: 1, last_attempt_at: "2027-01-09T12:00:00Z", failure_code: "DECLINED" })],
+    });
+    const { gw, calls } = declinedGateway();
+    await runDailyBilling(db, gw, NOW); // 2027-01-10 = vencimiento + 1 día
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args.reference).toBe("SUB-2027-000001-R2");
+    expect(state.invoices[0].attempts).toBe(2);
+    expect(state.subscriptions[0].status).toBe("past_due"); // aún en dunning
+  });
+
+  it("antes del día del reintento no cobra (día 1/3/5 desde el vencimiento)", async () => {
+    // attempts=2 → próximo reintento en vencimiento + 3 días = 2027-01-12.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [openInvoice({ attempts: 2, last_attempt_at: "2027-01-10T12:00:00Z" })],
+    });
+    const { gw, calls } = declinedGateway();
+    await runDailyBilling(db, gw, new Date("2027-01-11T12:00:00Z")); // día +2
+    expect(calls).toHaveLength(0);
+    await runDailyBilling(db, gw, new Date("2027-01-12T12:00:00Z")); // día +3
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args.reference).toBe("SUB-2027-000001-R3");
+  });
+
+  it("4.º cobro fallido → invoice failed + past_due + notificación", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [openInvoice({ attempts: 3, last_attempt_at: "2027-01-12T12:00:00Z" })],
+    });
+    const { gw, calls } = declinedGateway();
+    const report = await runDailyBilling(db, gw, new Date("2027-01-14T12:00:00Z")); // día +5
+    expect(calls[0].args.reference).toBe("SUB-2027-000001-R4");
+    expect(state.invoices[0].status).toBe("failed");
+    expect(state.subscriptions[0].status).toBe("past_due");
+    expect(
+      state.notifications.some((n) => n.type === "billing_payment_failed"),
+    ).toBe(true);
+    expect(report.exhausted).toBe(1);
+  });
+
+  it("un cobro de dunning APROBADO reactiva la suscripción", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [openInvoice({ attempts: 1, last_attempt_at: "2027-01-09T12:00:00Z" })],
+    });
+    const { gw } = makeGateway(); // approved por defecto
+    await runDailyBilling(db, gw, NOW);
+    expect(state.invoices[0].status).toBe("paid");
+    expect(state.subscriptions[0]).toMatchObject({
+      status: "active",
+      current_period_end: "2027-02-09",
+    });
+  });
+});
+
+describe("runDailyBilling — casos sin cobro", () => {
+  it("cancel_at_period_end vencida → canceled, sin cobrar", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ cancel_at_period_end: true })],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(calls).toHaveLength(0);
+    expect(state.subscriptions[0].status).toBe("canceled");
+    expect(report.canceled).toBe(1);
+  });
+
+  it("vencida sin fuente tokenizada → past_due + notificación, sin cobrar", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ gateway_source_token: null })],
+    });
+    const { gw, calls } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    expect(calls).toHaveLength(0);
+    expect(state.subscriptions[0].status).toBe("past_due");
+    expect(
+      state.notifications.some((n) => n.type === "billing_payment_failed"),
+    ).toBe(true);
+  });
+
+  it("gateway no configurado → trials igual expiran, cobros se omiten", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [
+        dueSub({ status: "trialing", trial_ends_at: "2027-01-05T00:00:00Z", gateway_source_token: null }),
+        dueSub({ id: "sub-2" }),
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialsExpired).toBe(1);
+    expect(state.subscriptions[0].status).toBe("past_due");
+    // La renovación con fuente quedó intacta (no hay pasarela).
+    expect(state.subscriptions[1].status).toBe("active");
+    expect(state.invoices).toHaveLength(0);
+    expect(report.gatewayConfigured).toBe(false);
+  });
+});

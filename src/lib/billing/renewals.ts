@@ -1,0 +1,403 @@
+// ============================================================
+// runDailyBilling — la corrida diaria del cron de suscripciones
+// (T3A.4). Wompi NO cobra solo las fuentes tokenizadas: cada cargo
+// recurrente lo inicia el comercio (POST /transactions +
+// payment_source_id, protocolo 3RI) — por eso este cron es
+// obligatorio, no opcional (hallazgo verificado en docs, §1 plan).
+//
+// Pasos (plan T3A.4 + D9 confirmada 2026-12-10):
+//   1. trials vencidos → past_due + notificación al owner
+//   2. cancel_at_period_end vencidas → canceled (sin cobrar)
+//   3. vencidas sin fuente tokenizada → past_due + notificación
+//   4. vencidas con fuente → invoice del período nuevo + cobro 3RI
+//   5. dunning: intento inicial en el vencimiento + 3 reintentos en
+//      días 1/3/5; agotados → invoice failed + past_due + notificación
+//
+// Idempotencia (correr 2 veces el mismo día es seguro):
+//   - la invoice del ciclo se busca antes de crearse (no duplica),
+//   - `last_attempt_at` del mismo día bloquea un segundo cobro,
+//   - la reference es única por intento (SUB-…-R<n>) y Wompi rechaza
+//     referencias duplicadas con 422 — triple cinturón.
+//
+// Todo con service role (061: los clientes jamás escriben billing).
+// ============================================================
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { getT } from "@/lib/i18n/translate";
+import type { PaymentGateway } from "./gateway";
+import {
+  dateOnly,
+  nextInvoiceNumber,
+  plusDays,
+  plusOneMonth,
+} from "./checkout";
+
+const t = getT("Billing.notifications");
+
+/** D9: intento inicial (día 0 = vencimiento) + reintentos días 1/3/5. */
+export const DUNNING_OFFSET_DAYS = [0, 1, 3, 5] as const;
+export const MAX_CHARGE_ATTEMPTS = DUNNING_OFFSET_DAYS.length;
+
+const LIVE_FOR_RENEWAL = ["active", "past_due"] as const;
+
+export interface RenewalReport {
+  gatewayConfigured: boolean;
+  trialsExpired: number;
+  canceled: number;
+  renewalsApproved: number;
+  pendingCharges: number;
+  retries: number;
+  exhausted: number;
+  skippedNoSource: number;
+}
+
+interface SubRow {
+  id: string;
+  account_id: string;
+  plan_id: string;
+  status: string;
+  current_period_end: string;
+  cancel_at_period_end: boolean;
+  gateway_source_token: string | null;
+  gateway_customer_id: string | null;
+}
+
+interface InvoiceRow {
+  id: string;
+  number: string;
+  account_id: string;
+  subscription_id: string | null;
+  amount_cop: number;
+  status: string;
+  period_start: string;
+  period_end: string;
+  attempts: number | null;
+  last_attempt_at: string | null;
+  gateway_transaction_id?: string | null;
+}
+
+interface PlanRow {
+  id: string;
+  name: string;
+  price_cop_monthly: number;
+}
+
+async function getPlanRow(
+  db: SupabaseClient,
+  planId: string,
+): Promise<PlanRow | null> {
+  const { data } = await db
+    .from("plans")
+    .select("id, name, price_cop_monthly")
+    .eq("id", planId)
+    .maybeSingle();
+  return (data as PlanRow | null) ?? null;
+}
+
+/** Notificación in-app al owner de la cuenta (mecanismo de 027; los
+ *  tipos billing_* existen desde 063). Best-effort: nunca rompe la
+ *  corrida. */
+async function notifyOwner(
+  db: SupabaseClient,
+  accountId: string,
+  type: "billing_trial_ended" | "billing_payment_failed" | "billing_renewal_paid",
+  title: string,
+  body: string,
+): Promise<void> {
+  try {
+    const { data: account } = await db
+      .from("accounts")
+      .select("owner_user_id")
+      .eq("id", accountId)
+      .maybeSingle();
+    const ownerId = (account as { owner_user_id?: string } | null)
+      ?.owner_user_id;
+    if (!ownerId) return;
+    await db.from("notifications").insert({
+      account_id: accountId,
+      user_id: ownerId,
+      type,
+      title,
+      body,
+    });
+  } catch (err) {
+    console.error("[renewals] notificación falló:", err);
+  }
+}
+
+export async function runDailyBilling(
+  db: SupabaseClient,
+  gateway: PaymentGateway | null,
+  now: Date = new Date(),
+): Promise<RenewalReport> {
+  const report: RenewalReport = {
+    gatewayConfigured: gateway !== null,
+    trialsExpired: 0,
+    canceled: 0,
+    renewalsApproved: 0,
+    pendingCharges: 0,
+    retries: 0,
+    exhausted: 0,
+    skippedNoSource: 0,
+  };
+  const nowIso = now.toISOString();
+
+  // ------------------------------------------------------------
+  // 1) Trials vencidos → past_due (no hay tarjeta que cobrar).
+  // ------------------------------------------------------------
+  const { data: trialRows } = await db
+    .from("subscriptions")
+    .select("id, account_id, plan_id")
+    .eq("status", "trialing")
+    .lt("trial_ends_at", nowIso);
+
+  // Ids recién expiradas: el paso 2 las excluye para no procesarlas de
+  // nuevo como past_due en la misma corrida (sería doble notificación:
+  // "trial terminado" + "no pudimos cobrar").
+  const expiredTrialIds = new Set<string>();
+
+  for (const row of (trialRows ?? []) as {
+    id: string;
+    account_id: string;
+    plan_id: string;
+  }[]) {
+    await db
+      .from("subscriptions")
+      .update({ status: "past_due" })
+      .eq("id", row.id);
+    expiredTrialIds.add(row.id);
+    const plan = await getPlanRow(db, row.plan_id);
+    await notifyOwner(
+      db,
+      row.account_id,
+      "billing_trial_ended",
+      t("trialEnded.title"),
+      t("trialEnded.body", { plan: plan?.name ?? row.plan_id }),
+    );
+    report.trialsExpired++;
+  }
+
+  // ------------------------------------------------------------
+  // 2-5) Suscripciones vencidas.
+  // ------------------------------------------------------------
+  const { data: dueRows } = await db
+    .from("subscriptions")
+    .select("*")
+    .in("status", [...LIVE_FOR_RENEWAL])
+    .lt("current_period_end", nowIso);
+  const dueSubs = (dueRows ?? []) as SubRow[];
+  if (dueSubs.length === 0) return report;
+
+  // Contratos de aceptación frescos para los cobros del día (los
+  // prefirmados de Wompi expiran; merchant-initiated igual los lleva).
+  let acceptance: { acceptanceToken: string; acceptPersonalAuth: string } | null =
+    null;
+  if (gateway) {
+    try {
+      acceptance = await gateway.getAcceptance();
+    } catch (err) {
+      console.error("[renewals] no se pudieron obtener contratos:", err);
+    }
+  }
+
+  for (const sub of dueSubs) {
+    if (expiredTrialIds.has(sub.id)) continue; // ya procesada como trial
+    try {
+      // 2) Cancelación programada al vencer el período.
+      if (sub.cancel_at_period_end) {
+        await db
+          .from("subscriptions")
+          .update({ status: "canceled" })
+          .eq("id", sub.id);
+        report.canceled++;
+        continue;
+      }
+
+      // 3) Sin fuente tokenizada no hay cobro posible → past_due.
+      if (!sub.gateway_source_token) {
+        if (sub.status !== "past_due") {
+          await db
+            .from("subscriptions")
+            .update({ status: "past_due" })
+            .eq("id", sub.id);
+        }
+        const plan = await getPlanRow(db, sub.plan_id);
+        await notifyOwner(
+          db,
+          sub.account_id,
+          "billing_payment_failed",
+          t("paymentFailed.title"),
+          t("paymentFailed.body", { plan: plan?.name ?? sub.plan_id }),
+        );
+        report.skippedNoSource++;
+        continue;
+      }
+
+      if (!gateway || !acceptance) continue; // sin pasarela: no se cobra ni penaliza
+
+      // 4) Invoice del ciclo: reutilizar la abierta del período que
+      //    empieza al vencer el actual, o crearla.
+      const periodStartDate = dateOnly(new Date(sub.current_period_end));
+      const { data: openRow } = await db
+        .from("billing_invoices")
+        .select("*")
+        .eq("subscription_id", sub.id)
+        .eq("status", "open")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      let invoice =
+        openRow && (openRow as InvoiceRow).period_start === periodStartDate
+          ? (openRow as InvoiceRow)
+          : null;
+
+      if (!invoice) {
+        const plan = await getPlanRow(db, sub.plan_id);
+        if (!plan) {
+          console.error(`[renewals] sub ${sub.id} con plan desconocido`);
+          continue;
+        }
+        const periodEnd = dateOnly(
+          plusOneMonth(new Date(sub.current_period_end)),
+        );
+        const { data: created } = await db
+          .from("billing_invoices")
+          .insert({
+            account_id: sub.account_id,
+            subscription_id: sub.id,
+            number: await nextInvoiceNumber(db, now),
+            amount_cop: plan.price_cop_monthly,
+            status: "open",
+            period_start: periodStartDate,
+            period_end: periodEnd,
+            due_date: dateOnly(
+              plusDays(new Date(sub.current_period_end), 5),
+            ),
+            attempts: 0,
+          })
+          .select()
+          .single();
+        invoice = created as InvoiceRow;
+        if (!invoice) continue;
+      }
+
+      // 5) Guardas de intento: agotado, día del schedule (0/1/3/5) y
+      //    doble corrida del mismo día.
+      const attempts = Number(invoice.attempts ?? 0);
+      if (attempts >= MAX_CHARGE_ATTEMPTS) continue;
+      const allowedAt = plusDays(
+        new Date(`${invoice.period_start}T00:00:00Z`),
+        DUNNING_OFFSET_DAYS[attempts],
+      );
+      if (now < allowedAt) continue;
+      if (
+        invoice.last_attempt_at &&
+        dateOnly(new Date(invoice.last_attempt_at)) === dateOnly(now)
+      ) {
+        continue; // ya se intentó hoy
+      }
+
+      const reference =
+        attempts === 0
+          ? invoice.number
+          : `${invoice.number}-R${attempts + 1}`;
+      const plan = await getPlanRow(db, sub.plan_id);
+      const charge = await gateway.charge({
+        reference,
+        amountInCents: invoice.amount_cop * 100,
+        customerEmail: sub.gateway_customer_id ?? "",
+        sourceId: String(sub.gateway_source_token),
+        acceptanceToken: acceptance.acceptanceToken,
+        acceptPersonalAuth: acceptance.acceptPersonalAuth,
+        recurrent: true,
+        description: `Suscripción ${plan?.name ?? sub.plan_id} — partrio`,
+      });
+      const newAttempts = attempts + 1;
+
+      if (charge.status === "approved") {
+        await db
+          .from("billing_invoices")
+          .update({
+            status: "paid",
+            paid_at: now.toISOString(),
+            gateway_transaction_id: charge.id,
+            failure_code: null,
+            attempts: newAttempts,
+            last_attempt_at: now.toISOString(),
+          })
+          .eq("id", invoice.id);
+        await db
+          .from("subscriptions")
+          .update({
+            status: "active",
+            current_period_start: invoice.period_start,
+            current_period_end: invoice.period_end,
+          })
+          .eq("id", sub.id);
+        await notifyOwner(
+          db,
+          sub.account_id,
+          "billing_renewal_paid",
+          t("renewalPaid.title"),
+          t("renewalPaid.body", {
+            amount: invoice.amount_cop,
+            plan: plan?.name ?? sub.plan_id,
+            date: invoice.period_end,
+          }),
+        );
+        report.renewalsApproved++;
+        continue;
+      }
+
+      if (charge.status === "pending") {
+        // Transferencia/PSE en curso: el webhook cierra el ciclo.
+        await db
+          .from("billing_invoices")
+          .update({
+            gateway_transaction_id: charge.id,
+            attempts: newAttempts,
+            last_attempt_at: now.toISOString(),
+          })
+          .eq("id", invoice.id);
+        report.pendingCharges++;
+        continue;
+      }
+
+      // declined / voided / error
+      const failureCode = `${charge.status.toUpperCase()}: ${charge.statusMessage ?? ""}`.trim();
+      const exhausted = newAttempts >= MAX_CHARGE_ATTEMPTS;
+      await db
+        .from("billing_invoices")
+        .update({
+          failure_code: failureCode,
+          attempts: newAttempts,
+          last_attempt_at: now.toISOString(),
+          gateway_transaction_id: charge.id,
+          ...(exhausted ? { status: "failed" } : {}),
+        })
+        .eq("id", invoice.id);
+      if (exhausted) {
+        await db
+          .from("subscriptions")
+          .update({ status: "past_due" })
+          .eq("id", sub.id);
+        await notifyOwner(
+          db,
+          sub.account_id,
+          "billing_payment_failed",
+          t("paymentFailed.title"),
+          t("paymentFailed.body", { plan: plan?.name ?? sub.plan_id }),
+        );
+        report.exhausted++;
+      } else {
+        report.retries++;
+      }
+    } catch (err) {
+      // Una suscripción rota no detiene la corrida de las demás.
+      console.error(`[renewals] fallo procesando sub ${sub.id}:`, err);
+    }
+  }
+
+  return report;
+}

@@ -3101,6 +3101,20 @@
       "tokenFailed": "No pudimos tokenizar la tarjeta: {message}",
       "loadFailed": "No pudimos cargar la configuración de pago.",
       "expInvalid": "Revisa la fecha de vencimiento (formato MM/AA)."
+    },
+    "notifications": {
+      "trialEnded": {
+        "title": "Tu prueba gratuita terminó",
+        "body": "El trial del plan {plan} venció. Agrega un método de pago en Plan y facturación para seguir usando los módulos."
+      },
+      "paymentFailed": {
+        "title": "No pudimos cobrar tu suscripción",
+        "body": "El plan {plan} quedó suspendido tras varios intentos de cobro fallidos. Actualiza tu método de pago en Plan y facturación."
+      },
+      "renewalPaid": {
+        "title": "Renovación cobrada",
+        "body": "Cobramos {amount} COP por el plan {plan}. Tu período actual termina el {date}."
+      }
     }
   }
 }

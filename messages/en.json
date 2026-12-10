@@ -3101,6 +3101,20 @@
       "tokenFailed": "Could not tokenize the card: {message}",
       "loadFailed": "Could not load the payment configuration.",
       "expInvalid": "Check the expiry date (MM/YY format)."
+    },
+    "notifications": {
+      "trialEnded": {
+        "title": "Your free trial has ended",
+        "body": "Your {plan} plan trial expired. Add a payment method under Plan & billing to keep using the modules."
+      },
+      "paymentFailed": {
+        "title": "We couldn't charge your subscription",
+        "body": "The {plan} plan was suspended after several failed attempts. Update your payment method under Plan & billing."
+      },
+      "renewalPaid": {
+        "title": "Renewal charged",
+        "body": "We charged {amount} COP for the {plan} plan. Your current period ends on {date}."
+      }
     }
   }
 }
