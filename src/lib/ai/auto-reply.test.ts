@@ -30,12 +30,13 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
-vi.mock('./transcribe', () => ({
-  transcribeAudio: h.transcribeAudio,
-  // Real value, so the oversized-audio guardrail is tested against the
-  // same cap production uses.
-  STT_MAX_AUDIO_BYTES: 25 * 1024 * 1024,
-}))
+vi.mock('./transcribe', async (importOriginal) => {
+  // Keep the REAL constants, classes and env helpers (STT_MAX_AUDIO_BYTES,
+  // TranscribeError, sttTotalTimeoutMs, sttConfigured); only the provider
+  // call itself is faked.
+  const actual = await importOriginal<typeof import('./transcribe')>()
+  return { ...actual, transcribeAudio: h.transcribeAudio }
+})
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
@@ -429,10 +430,21 @@ describe('dispatchInboundToAiReply — voice notes (STT)', () => {
     expect(h.getMediaUrl).toHaveBeenCalledWith({
       mediaId: 'media-voice-1',
       accessToken: 'tok',
+      // The whole voice operation rides one deadline signal — dropping
+      // it in transcribeVoiceNote turns this red.
+      signal: expect.any(AbortSignal),
     })
+    expect(h.downloadMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        downloadUrl: 'https://lookaside.fbsbx.com/whatsapp/voice-1',
+        accessToken: 'tok',
+        signal: expect.any(AbortSignal),
+      }),
+    )
     expect(h.transcribeAudio).toHaveBeenCalledWith({
       audioBuffer: Buffer.from('fake-opus-bytes'),
       mimeType: 'audio/ogg; codecs=opus',
+      signal: expect.any(AbortSignal),
     })
     const genArgs = h.generateReply.mock.calls[0][0]
     expect(genArgs.messages).toEqual([

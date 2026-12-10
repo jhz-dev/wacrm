@@ -76,13 +76,45 @@ export const STT_MAX_AUDIO_BYTES = 25 * 1024 * 1024
 export const STT_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1'
 export const STT_DEFAULT_MODEL = 'openai/whisper-large-v3'
 
-const DEFAULT_STT_TIMEOUT_MS = 60_000
+const DEFAULT_STT_TIMEOUT_MS = 15_000
+const DEFAULT_STT_TOTAL_TIMEOUT_MS = 30_000
 
-/** Per-call STT timeout. Voice notes are short but Whisper queues can
- *  stall; override with `STT_TIMEOUT_MS`. */
+/**
+ * Per-call provider timeout. Override with `STT_TIMEOUT_MS`.
+ *
+ * 15 s, not 60: this runs inside the webhook's `after()` block, whose
+ * `maxDuration = 60` also has to cover the eligibility gates, the typing
+ * indicator, the Meta media download, RAG retrieval and `generateReply`
+ * (itself up to `AI_REQUEST_TIMEOUT_MS`, 30 s by default). A Whisper
+ * call on a short voice note answers in a couple of seconds; anything
+ * still running at 15 s is a hung provider, and the caller degrades.
+ */
 export function sttTimeoutMs(): number {
   const raw = Number(process.env.STT_TIMEOUT_MS)
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_STT_TIMEOUT_MS
+}
+
+/**
+ * Deadline for the WHOLE voice-note operation — resolve media URL,
+ * download the bytes, transcribe. Override with `STT_TOTAL_TIMEOUT_MS`.
+ *
+ * 30 s default: paired with `generateReply`'s 30 s cap it keeps the
+ * worst-case voice inbound inside the after() block's `maxDuration = 60`
+ * budget. The per-call `sttTimeoutMs` bounds one provider request; this
+ * bounds the pipeline, including the Meta legs that have no timeout of
+ * their own.
+ */
+export function sttTotalTimeoutMs(): number {
+  const raw = Number(process.env.STT_TOTAL_TIMEOUT_MS)
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_STT_TOTAL_TIMEOUT_MS
+}
+
+/** Whether the deployment has STT credentials at all. Lets callers skip
+ *  a voice note early (before paying the Meta download) when the bot
+ *  simply can't transcribe — a deployment-config fact, not a per-message
+ *  failure. */
+export function sttConfigured(): boolean {
+  return (process.env.STT_API_KEY ?? '').trim().length > 0
 }
 
 /** Append the OpenAI-compatible transcriptions path unless the
@@ -120,6 +152,10 @@ interface TranscribeBaseArgs {
   mimeType?: string | null
   /** Override the per-call timeout (defaults to `sttTimeoutMs()`). */
   timeoutMs?: number
+  /** Outer operation deadline (e.g. the voice pipeline's
+   *  `sttTotalTimeoutMs()` signal). Chained with the per-call timeout:
+   *  whichever fires first aborts the fetches. */
+  signal?: AbortSignal
 }
 
 /** Either the bytes in hand, or an authenticated URL to fetch them from. */
@@ -154,6 +190,11 @@ export async function transcribeAudio(
   const baseUrl = (process.env.STT_BASE_URL ?? '').trim() || STT_DEFAULT_BASE_URL
   const model = (process.env.STT_MODEL ?? '').trim() || STT_DEFAULT_MODEL
   const timeoutMs = args.timeoutMs ?? sttTimeoutMs()
+  // Chain the caller's operation deadline (when it passes one) with the
+  // per-call timeout: whichever fires first aborts the fetches.
+  const signal = args.signal
+    ? AbortSignal.any([args.signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs)
 
   // Validate an explicitly-supplied MIME BEFORE spending any transfer.
   let mime = normalizeAudioMime(args.mimeType)
@@ -166,7 +207,7 @@ export async function transcribeAudio(
     try {
       res = await fetch(args.url, {
         headers: { Authorization: `Bearer ${args.token}` },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       })
     } catch (err) {
       throw toSttNetworkError(err)
@@ -205,7 +246,7 @@ export async function transcribeAudio(
       // No Content-Type header: fetch sets the multipart boundary itself.
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     })
   } catch (err) {
     throw toSttNetworkError(err)

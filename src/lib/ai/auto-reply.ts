@@ -21,7 +21,7 @@ import {
   getMediaUrl,
   sendTypingIndicator,
 } from '@/lib/whatsapp/meta-api'
-import { STT_MAX_AUDIO_BYTES, transcribeAudio } from './transcribe'
+import { STT_MAX_AUDIO_BYTES, sttTotalTimeoutMs, transcribeAudio } from './transcribe'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import type { AiConfig, ChatMessage } from './types'
 
@@ -355,9 +355,18 @@ async function transcribeVoiceNote(
 ): Promise<string | null> {
   try {
     const { accessToken } = await loadAccountMetaCredentials(db, accountId)
+    // One deadline for the WHOLE voice operation — Meta resolve, CDN
+    // download and STT call. The Meta legs have no timeout of their own
+    // and everything here runs inside the webhook's after() block
+    // (maxDuration 60 s), so a hung CDN must not eat the budget that
+    // generateReply still needs. The signal rides on all three fetches;
+    // an abort surfaces as a plain rejection and degrades like any
+    // other message-level STT failure.
+    const deadline = AbortSignal.timeout(sttTotalTimeoutMs())
     const { url, mimeType, fileSize } = await getMediaUrl({
       mediaId: audio.mediaId,
       accessToken,
+      signal: deadline,
     })
 
     // Guardrail: skip the download when Meta already told us the file is
@@ -373,12 +382,14 @@ async function transcribeVoiceNote(
     const { buffer, contentType } = await downloadMedia({
       downloadUrl: url,
       accessToken,
+      signal: deadline,
     })
     const { text } = await transcribeAudio({
       audioBuffer: buffer,
       // Meta's message-level MIME wins (it's what the message row
       // records); the CDN's content-type is the fallback.
       mimeType: audio.mimeType ?? mimeType ?? contentType,
+      signal: deadline,
     })
 
     const transcript = text.trim()
