@@ -462,6 +462,24 @@ describe("GET /api/wompi/payment-links", () => {
     expect(page3.body.offset).toBe(4);
   });
 
+  it("ordena por created_at DESC (más reciente primero)", async () => {
+    setCtx(
+      "admin",
+      setupDb([
+        link("l-viejo", "acc-1", "2026-11-01T00:00:00Z"),
+        link("l-nuevo", "acc-1", "2026-12-01T00:00:00Z"),
+        link("l-medio", "acc-1", "2026-11-15T00:00:00Z"),
+      ]),
+    );
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.links?.map((l) => l.id)).toEqual([
+      "l-nuevo",
+      "l-medio",
+      "l-viejo",
+    ]);
+  });
+
   it("limit fuera de rango se acota al máximo", async () => {
     setCtx("admin", setupDb([link("l-1")]));
     const res = await get("?limit=10000");
