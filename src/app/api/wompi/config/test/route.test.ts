@@ -15,6 +15,7 @@ import enMessages from "../../../../../../messages/en.json";
 const h = vi.hoisted(() => ({
   authError: "none" as "none" | "unauthorized",
   role: "admin" as "viewer" | "agent" | "admin" | "owner",
+  client: null as unknown,
   secrets: null as null | {
     status: string;
     publicKey: string;
@@ -37,31 +38,17 @@ vi.mock("next/server", () => ({
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({}),
+  createClient: async () => h.client,
 }));
 
+// Integración con el guard REAL (molde config/route.test.ts): el spy
+// delega en requireRole de verdad, que corre getCurrentAccount +
+// hasMinRole contra el cliente SSR falso.
 vi.mock("@/lib/auth/account", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/account")>();
   return {
     ...actual,
-    getCurrentAccount: vi.fn(async () => ({})),
-    requireRole: vi.fn(async (min: string) => {
-      if (h.authError === "unauthorized") throw new actual.UnauthorizedError();
-      const rank: Record<string, number> = {
-        viewer: 1,
-        agent: 2,
-        admin: 3,
-        owner: 4,
-      };
-      if (rank[h.role] < rank[min]) throw new actual.ForbiddenError();
-      return {
-        supabase: {},
-        userId: "user-1",
-        accountId: "acc-sesion",
-        role: h.role,
-        account: { id: "acc-sesion", name: "Test" },
-      };
-    }),
+    requireRole: vi.fn(actual.requireRole),
   };
 });
 
@@ -73,8 +60,36 @@ vi.mock("@/lib/wompi/byoa-config", () => ({
 }));
 
 import { byoaBaseUrl, POST } from "./route";
+import { requireRole } from "@/lib/auth/account";
 
 type Res = { status: number; body: Record<string, unknown> };
+
+/** Cliente SSR falso para el guard real (molde config/route.test.ts). */
+function makeFakeSupabase() {
+  return {
+    auth: {
+      getUser: async () =>
+        h.authError === "unauthorized"
+          ? { data: { user: null }, error: { message: "sin sesión" } }
+          : { data: { user: { id: "user-1" } }, error: null },
+    },
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => {
+            if (table === "profiles") {
+              return {
+                data: { account_id: "acc-sesion", account_role: h.role },
+                error: null,
+              };
+            }
+            return { data: { id: "acc-sesion", name: "Test" }, error: null };
+          },
+        }),
+      }),
+    }),
+  };
+}
 
 const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   h.calls.push({ url, init });
@@ -103,6 +118,7 @@ beforeEach(() => {
   __resetRateLimitForTests();
   h.authError = "none";
   h.role = "admin";
+  h.client = makeFakeSupabase();
   h.secrets = { ...SECRETS };
   h.fetchStatus = 200;
   h.fetchBody = { data: [], metadata: { total: 0 } };
@@ -216,5 +232,19 @@ describe("byoaBaseUrl", () => {
       "https://sandbox.wompi.co/v1",
     );
     expect(byoaBaseUrl("rara", {})).toBe("https://sandbox.wompi.co/v1");
+  });
+});
+
+describe("integración con el guard real (requireRole)", () => {
+  it("POST exige mínimo admin — exacto", async () => {
+    await post();
+    expect(requireRole).toHaveBeenCalledWith("admin");
+  });
+
+  it("agent → el guard real lo rechaza con 403, sin ping", async () => {
+    h.role = "agent";
+    const res = await post();
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -12,9 +12,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 
 const h = vi.hoisted(() => ({
-  authError: "none" as "none" | "unauthorized" | "forbidden",
+  authError: "none" as "none" | "unauthorized",
   role: "viewer" as "viewer" | "agent" | "admin" | "owner",
   accountId: "acc-sesion",
+  client: null as unknown,
   view: {
     status: "connected",
     publicKeyMasked: "pub_test_••••••••cdef",
@@ -38,44 +39,20 @@ vi.mock("next/server", () => ({
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({}),
+  createClient: async () => h.client,
 }));
 
+// Integración con el guard REAL: requireRole/getCurrentAccount/
+// toErrorResponse/hasMinRole corren de verdad contra un cliente
+// Supabase SSR falso. El spy solo registra — una regresión DENTRO de
+// src/lib/auth/account.ts (p.ej. hasMinRole invertido) rompe estos
+// tests en vez de pasar de largo por un mock que reimplementa la
+// política.
 vi.mock("@/lib/auth/account", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/account")>();
   return {
     ...actual,
-    getCurrentAccount: vi.fn(async () => {
-      if (h.authError === "unauthorized") throw new actual.UnauthorizedError();
-      if (h.authError === "forbidden") throw new actual.ForbiddenError();
-      return {
-        supabase: {},
-        userId: "user-1",
-        accountId: h.accountId,
-        role: h.role,
-        account: { id: h.accountId, name: "Test" },
-      };
-    }),
-    requireRole: vi.fn(async (min: string) => {
-      const ctx = {
-        supabase: {},
-        userId: "user-1",
-        accountId: h.accountId,
-        role: h.role,
-        account: { id: h.accountId, name: "Test" },
-      };
-      if (h.authError === "unauthorized") throw new actual.UnauthorizedError();
-      const rank: Record<string, number> = {
-        viewer: 1,
-        agent: 2,
-        admin: 3,
-        owner: 4,
-      };
-      if (h.authError === "forbidden" || rank[h.role] < rank[min]) {
-        throw new actual.ForbiddenError();
-      }
-      return ctx;
-    }),
+    requireRole: vi.fn(actual.requireRole),
   };
 });
 
@@ -93,8 +70,43 @@ vi.mock("@/lib/wompi/byoa-config", () => ({
 }));
 
 import { GET, POST } from "./route";
+import { requireRole } from "@/lib/auth/account";
 
 type Res = { status: number; body: Record<string, unknown> };
+
+/** Cliente SSR falso para el getCurrentAccount REAL: auth.getUser +
+ *  perfiles + accounts, mismo encadenado select().eq().maybeSingle(). */
+function makeFakeSupabase() {
+  return {
+    auth: {
+      getUser: async () =>
+        h.authError === "unauthorized"
+          ? { data: { user: null }, error: { message: "sin sesión" } }
+          : { data: { user: { id: "user-1" } }, error: null },
+    },
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => {
+            if (table === "profiles") {
+              return {
+                data: {
+                  account_id: h.accountId,
+                  account_role: h.role,
+                },
+                error: null,
+              };
+            }
+            return {
+              data: { id: h.accountId, name: "Test" },
+              error: null,
+            };
+          },
+        }),
+      }),
+    }),
+  };
+}
 
 function post(body: unknown, raw = false) {
   return POST(
@@ -111,6 +123,7 @@ beforeEach(() => {
   h.authError = "none";
   h.role = "viewer";
   h.accountId = "acc-sesion";
+  h.client = makeFakeSupabase();
   h.getConfigCalls = [];
   h.setCalls = [];
 });
@@ -316,5 +329,28 @@ describe("POST /api/wompi/config", () => {
     const wire = JSON.stringify(res.body);
     expect(wire).not.toContain("prv_test_1234567890");
     expect(wire).not.toContain("evt_test_secret");
+  });
+});
+
+describe("integración con el guard real (requireRole)", () => {
+  it("GET exige mínimo viewer — exacto", async () => {
+    await GET();
+    expect(requireRole).toHaveBeenCalledWith("viewer");
+  });
+
+  it("POST exige mínimo admin — exacto", async () => {
+    h.role = "admin";
+    await post({ privateKey: "prv_test_1", publicKey: "pub_test_1" });
+    expect(requireRole).toHaveBeenCalledWith("admin");
+  });
+
+  it("agent en POST → el guard real lo rechaza con 403", async () => {
+    h.role = "agent";
+    const res = await post({
+      privateKey: "prv_test_1",
+      publicKey: "pub_test_1",
+    });
+    expect(res.status).toBe(403);
+    expect(h.setCalls).toEqual([]);
   });
 });
