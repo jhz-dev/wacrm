@@ -412,6 +412,57 @@ describe("POST /api/wompi/payment-links — happy path", () => {
   });
 });
 
+describe("POST /api/wompi/payment-links — idempotencia (requestId)", () => {
+  const REQ = "11111111-2222-4333-8444-555555555555";
+
+  it("dos POST con el mismo requestId → 1 sola llamada a Wompi, replay 200 con misma url", async () => {
+    const body = { ...VALID_BODY, requestId: REQ };
+    const first = await post(body);
+    expect(first.status).toBe(201);
+    const second = await post(body);
+    expect(second.status).toBe(200);
+    expect(second.body.id).toBe(first.body.id);
+    expect(second.body.url).toBe(first.body.url);
+    expect(h.createLinkInputs).toHaveLength(1);
+    expect(h.sendInputs).toHaveLength(1); // no se reenvía el mensaje
+    expect(tables.payment_links).toHaveLength(1);
+  });
+
+  it("la fila se crea con request_id", async () => {
+    await post({ ...VALID_BODY, requestId: REQ });
+    expect(tables.payment_links[0].request_id).toBe(REQ);
+  });
+
+  it("requestId distinto → dos links y dos llamadas a Wompi", async () => {
+    const first = await post({ ...VALID_BODY, requestId: REQ });
+    h.wompiLink = { id: "wlink-2" };
+    const second = await post({
+      ...VALID_BODY,
+      requestId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    });
+    expect(second.status).toBe(201);
+    expect(h.createLinkInputs).toHaveLength(2);
+    expect(second.body.id).not.toBe(first.body.id);
+    expect(second.body.url).toBe("https://checkout.wompi.co/l/wlink-2");
+    expect(tables.payment_links).toHaveLength(2);
+  });
+
+  it("sin requestId → comportamiento actual (request_id null, sin replay)", async () => {
+    const first = await post(VALID_BODY);
+    const second = await post(VALID_BODY);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(tables.payment_links[0].request_id).toBeNull();
+    expect(h.createLinkInputs).toHaveLength(2);
+  });
+
+  it("requestId con formato inválido → 400 sin tocar Wompi", async () => {
+    const res = await post({ ...VALID_BODY, requestId: "no-es-uuid" });
+    expect(res.status).toBe(400);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+});
+
 describe("GET /api/wompi/payment-links", () => {
   const link = (id: string, account = "acc-1", createdAt = "2026-12-01") => ({
     id,

@@ -31,9 +31,10 @@
 
 import { NextResponse } from "next/server";
 
-import { ForbiddenError, toErrorResponse } from "@/lib/auth/account";
+import { ForbiddenError, toErrorResponse, type AccountContext } from "@/lib/auth/account";
 import { hasMinRole } from "@/lib/auth/roles";
 import { requireModule } from "@/lib/billing/require-module";
+import { isUniqueViolation } from "@/lib/contacts/dedupe";
 import { getT } from "@/lib/i18n/translate";
 import { canonicalUrl } from "@/lib/marketing/seo";
 import { getWompiSecrets } from "@/lib/wompi/byoa-config";
@@ -55,6 +56,12 @@ export const LINKS_PAGE_SIZE_MAX = 100;
 const SKU_PREFIX = "PRT-";
 /** Wompi: sku de máximo 36 caracteres. */
 const SKU_MAX_LENGTH = 36;
+
+/** Formato UUID (v4 típico del panel) para `requestId` — la columna
+ *  `request_id` es UUID en DB (067); un valor inválido reventaría el
+ *  insert, mejor 400 en claro. */
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * sku interno con el id local de la fila: clave de correlación
@@ -90,6 +97,41 @@ interface PaymentLinkRow {
   id: string;
 }
 
+/**
+ * Replay idempotente: si ya existe una fila (account_id, request_id),
+ * devuelve la respuesta 200 con ESE link (la URL se rederiva del
+ * gateway_link_id persistido; `sent` refleja sent_at). undefined →
+ * no hay replay (o el lookup falló y seguimos con la creación, donde
+ * el UNIQUE de 067 queda de último cinturón).
+ */
+async function replayByRequestId(ctx: AccountContext, requestId: string) {
+  const { data, error } = await ctx.supabase
+    .from("payment_links")
+    .select("id, gateway_link_id, sent_at")
+    .eq("account_id", ctx.accountId)
+    .eq("request_id", requestId)
+    .maybeSingle();
+  if (error) {
+    console.error(
+      "[POST /api/wompi/payment-links] replay lookup error:",
+      error.message,
+    );
+    return undefined;
+  }
+  if (!data) return undefined;
+  const row = data as {
+    id: string;
+    gateway_link_id: string;
+    sent_at: string | null;
+  };
+  return NextResponse.json({
+    id: row.id,
+    url: paymentLinkUrl(row.gateway_link_id),
+    gatewayLinkId: row.gateway_link_id,
+    sent: row.sent_at != null,
+  });
+}
+
 export async function POST(request: Request) {
   try {
     const ctx = await requireModule("collections");
@@ -119,6 +161,10 @@ export async function POST(request: Request) {
       typeof body.conversationId === "string" && body.conversationId.trim()
         ? body.conversationId.trim()
         : null;
+    const requestId =
+      typeof body.requestId === "string" && body.requestId.trim()
+        ? body.requestId.trim()
+        : null;
     const amountCents = parseAmountCents(body.amountCents);
 
     if (!contactId) {
@@ -129,6 +175,18 @@ export async function POST(request: Request) {
     }
     if (!name) {
       return NextResponse.json({ error: t("invalidName") }, { status: 400 });
+    }
+    if (requestId !== null && !UUID_RE.test(requestId)) {
+      return NextResponse.json({ error: t("invalidBody") }, { status: 400 });
+    }
+
+    // Idempotencia (067): replay por (account_id, request_id) ANTES de
+    // tocar Wompi ni validar tenancy — un doble click o un retry de red
+    // devuelve el link existente (200) sin crear otro cobro ni reenviar
+    // el mensaje al chat. Sin requestId, comportamiento clásico (compat).
+    if (requestId) {
+      const replay = await replayByRequestId(ctx, requestId);
+      if (replay) return replay;
     }
 
     // BYOA: sin cuenta Wompi conectada no hay link posible → 409 con
@@ -235,6 +293,7 @@ export async function POST(request: Request) {
         account_id: ctx.accountId,
         contact_id: contactId,
         deal_id: dealId,
+        request_id: requestId,
         gateway_link_id: gatewayLinkId,
         name,
         amount_cents: amountCents,
@@ -245,6 +304,19 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (insertError || !row) {
+      if (requestId && isUniqueViolation(insertError)) {
+        // Perdimos la carrera concurrente: otro POST con el mismo
+        // (account_id, request_id) ya insertó la fila ganadora. El link
+        // de Wompi que acabamos de crear queda HUÉRFANO — se loguea con
+        // su gateway_link_id para reconciliación manual — y devolvemos
+        // la fila ganadora (200), que es la respuesta idempotente correcta.
+        console.error(
+          "[POST /api/wompi/payment-links] unique race on request_id; orphan gateway link:",
+          gatewayLinkId,
+        );
+        const replay = await replayByRequestId(ctx, requestId);
+        if (replay) return replay;
+      }
       console.error(
         "[POST /api/wompi/payment-links] insert failed; orphan gateway link:",
         gatewayLinkId,

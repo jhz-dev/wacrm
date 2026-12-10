@@ -66,6 +66,10 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
   const [amount, setAmount] = useState("");
   const [dealId, setDealId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  /** Idempotencia (067): UNO por apertura de formulario — reintentos
+   *  del mismo submit (doble click, retry de red) reusan la key y la
+   *  ruta devuelve el link existente en vez de crear otro cobro. */
+  const [requestId, setRequestId] = useState<string | null>(null);
   const [result, setResult] = useState<CreatedLink | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -80,6 +84,7 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
     setDealId(openDeal?.id ?? null);
     setAmount(openDeal ? String(Math.max(0, Math.round(Number(openDeal.value) || 0))) : "");
     setName(displayName);
+    setRequestId(crypto.randomUUID());
     setResult(null);
     setCopied(false);
     setOpen(true);
@@ -105,6 +110,7 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
           amountCents: cents,
           name: name.trim() || displayName,
           conversationId: conversationId ?? undefined,
+          requestId: requestId ?? undefined,
         }),
       });
       const data = (await res.json().catch(() => null)) as
