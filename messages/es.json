@@ -3194,5 +3194,38 @@
       "login": "Iniciar sesión",
       "signup": "Crear cuenta"
     }
+  },
+  "Collections": {
+    "api": {
+      "invalidBody": "El cuerpo de la petición no es JSON válido",
+      "invalidAmount": "El monto debe ser un entero positivo en centavos de peso (COP)",
+      "invalidName": "Escribí un nombre para el link de pago",
+      "notConfigured": "Conectá tu cuenta de Wompi en Configuración → Pagos para crear links de cobro",
+      "contactNotFound": "El contacto no existe o no pertenece a tu cuenta",
+      "dealNotFound": "El negocio no existe o no pertenece a este contacto",
+      "conversationNotFound": "La conversación no existe o no pertenece a tu cuenta",
+      "gatewayError": "Wompi rechazó la creación del link. Intentá de nuevo en unos minutos",
+      "saveFailed": "No pudimos guardar el link de pago. Intentá de nuevo",
+      "loadFailed": "No pudimos cargar los links de pago",
+      "linkDescription": "Pago de {name}",
+      "chatMessage": "Te compartimos tu link de pago: {url}"
+    },
+    "panel": {
+      "title": "Cobrar",
+      "open": "Cobrar",
+      "amountLabel": "Monto (COP)",
+      "nameLabel": "Nombre del link",
+      "namePlaceholder": "Ej.: Abono de diciembre",
+      "submit": "Crear link y enviar",
+      "creating": "Creando link…",
+      "created": "Link de pago creado",
+      "sentToChat": "Enviamos el link al chat de la conversación",
+      "notSent": "Creamos el link, pero no pudimos enviarlo al chat. Copialo y compartilo manualmente",
+      "copy": "Copiar link",
+      "copied": "¡Listo, copiado!",
+      "createFailed": "No pudimos crear el link de pago",
+      "cancel": "Cancelar",
+      "invalidAmount": "Escribí un monto válido mayor que cero"
+    }
   }
 }
