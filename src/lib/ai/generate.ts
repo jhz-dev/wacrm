@@ -127,7 +127,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     typeof args.executeTool === 'function'
   const knownTools = new Set((args.tools ?? []).map((t) => t.name))
 
-  const baseProviderArgs: ProviderArgs = {
+  const baseProviderArgs: Omit<ProviderArgs, 'messages'> = {
     apiKey: config.apiKey,
     model,
     systemPrompt,

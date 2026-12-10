@@ -311,13 +311,17 @@ export async function executeCreatePaymentLink(
     senderUserId: deps.senderUserId,
   })
 
-  if (result.status === 'created' || result.status === 'replayed') {
-    return {
-      ok: true,
-      url: result.url,
-      monto: formatCopFromCents(amountCents),
-      enviado_al_chat: result.sent,
-    }
+  switch (result.status) {
+    case 'created':
+    case 'replayed':
+      return {
+        ok: true,
+        url: result.url,
+        monto: formatCopFromCents(amountCents),
+        enviado_al_chat: result.sent,
+      }
+    default:
+      // El default excluye created/replayed del union — sin casts.
+      return failureResult(result)
   }
-  return failureResult(result)
 }

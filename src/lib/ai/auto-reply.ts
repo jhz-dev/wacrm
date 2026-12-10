@@ -35,7 +35,17 @@ import {
   visionTotalTimeoutMs,
 } from './vision'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
-import type { AiConfig, ChatMessage } from './types'
+import { hasModule } from '@/lib/billing/subscription'
+import {
+  PAYMENT_LINK_TOOL,
+  executeCreatePaymentLink,
+} from './tools/payment-link'
+import type {
+  AiConfig,
+  ChatMessage,
+  ExecuteToolFn,
+  ToolDefinition,
+} from './types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -265,10 +275,38 @@ export async function dispatchInboundToAiReply(
       knowledge,
     })
 
+    // Collections tooling (T4.4): la tool create_payment_link solo se
+    // ofrece cuando la cuenta tiene el módulo 'collections' activo.
+    // Best-effort FAIL-CLOSED por doble vía: `hasModule` ya devuelve
+    // false ante cualquier error de DB, y el `.catch` cubre un reject
+    // imprevisto — sin certeza NO hay tool (el dispatch sigue idéntico
+    // al histórico). El gating de verdad se re-chequea server-side en
+    // cada ejecución dentro del executor (el modelo nunca lo ve).
+    let tools: ToolDefinition[] | undefined
+    let executeTool: ExecuteToolFn | undefined
+    const collectionsOn = await hasModule(accountId, 'collections').catch(
+      () => false,
+    )
+    if (collectionsOn) {
+      const toolDeps = {
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        senderUserId: configOwnerUserId,
+        inboundMessageId: inboundMessageId ?? null,
+      }
+      tools = [PAYMENT_LINK_TOOL]
+      executeTool = (name, args) =>
+        executeCreatePaymentLink(toolDeps, name, args)
+    }
+
     const { text, handoff, usage, modelUsed } = await generateReply({
       config,
       systemPrompt,
       messages,
+      tools,
+      executeTool,
     })
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
