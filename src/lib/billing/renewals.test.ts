@@ -435,6 +435,38 @@ describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
 });
 
 describe("runDailyBilling — dunning agotado NO renace (A1)", () => {
+  it("sub past_due + invoice PAID del período → reactiva idempotente, 0 cobros (MED-3)", async () => {
+    // Pago manual marcado paid por operador, o fallo transitorio del
+    // UPDATE de sub tras invoice→paid: el período está pagado pero la
+    // sub quedó past_due. A1 trataba paid igual que failed/void
+    // (continue) → la sub no se reactivaba NUNCA (el webhook
+    // early-returna en paid antes de activate). La corrida debe curar:
+    // status active + períodos de la invoice, sin cobrar.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "paid",
+          attempts: 1,
+          paid_at: "2027-01-09T18:00:00Z",
+          last_attempt_at: "2027-01-09T18:00:00Z",
+          gateway_transaction_id: "txn-manual",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+
+    await runDailyBilling(db, gw, NOW);
+
+    expect(calls).toHaveLength(0); // cero cobros
+    expect(state.invoices).toHaveLength(1); // cero invoices nuevas
+    expect(state.subscriptions[0]).toMatchObject({
+      status: "active",
+      current_period_start: "2027-01-09",
+      current_period_end: "2027-02-09",
+    });
+  });
+
   it("sub past_due + invoice failed del período → 0 cobros y 0 invoices nuevas", async () => {
     // El bug: el paso 4 buscaba SOLO invoices `open`. Una sub past_due
     // cuya invoice del período ya está `failed` (dunning agotado) no

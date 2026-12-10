@@ -249,9 +249,9 @@ export async function runDailyBilling(
       // matcheaba el filtro status='open' → el cron creaba una invoice
       // NUEVA con attempts=0 y reiniciaba el ciclo de 4 cobros por día
       // para siempre. Ahora: open → se reutiliza (el dunning sigue);
-      // failed/paid/void → el período está cerrado, cero cobros y cero
-      // invoices nuevas (la notificación de cierre ya se envió al
-      // agotar los intentos).
+      // paid → se cura la sub si quedó atrás (FIX MED-3); failed/void →
+      // el período está cerrado, cero cobros y cero invoices nuevas (la
+      // notificación de cierre ya se envió al agotar los intentos).
       const { data: periodRow } = await db
         .from("billing_invoices")
         .select("*")
@@ -262,6 +262,25 @@ export async function runDailyBilling(
         .maybeSingle();
       const periodInvoice = (periodRow as InvoiceRow | null) ?? null;
       if (periodInvoice && periodInvoice.status !== "open") {
+        if (periodInvoice.status === "paid") {
+          // FIX MED-3 (período paid sin reactivación): pago manual
+          // marcado paid por un operador, o fallo transitorio del
+          // UPDATE de la sub cuando la invoice pasó a paid. La sub
+          // quedó past_due con el período PAGADO y nada la reactivaba:
+          // el webhook early-returna en paid (capa 2 de idempotencia)
+          // antes de activateSubscription, y A1 hacía continue ciego.
+          // Curamos idempotentemente: active + períodos de la invoice,
+          // cero cobros. Al avanzar current_period_end la sub deja de
+          // estar vencida → esto corre una sola vez.
+          await db
+            .from("subscriptions")
+            .update({
+              status: "active",
+              current_period_start: periodInvoice.period_start,
+              current_period_end: periodInvoice.period_end,
+            })
+            .eq("id", sub.id);
+        }
         continue; // FIX A1: período cerrado, no se renace el ciclo
       }
       let invoice = periodInvoice;
