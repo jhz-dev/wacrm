@@ -3,12 +3,22 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildConversationContext } from './context'
 
 /** Minimal fake matching the query chain in buildConversationContext:
- *  from().select().eq().eq().order().limit() → { data, error }. */
-function fakeDb(rows: unknown[]): SupabaseClient {
+ *  from().select().eq().in().order().limit() → { data, error }. The
+ *  `record` out-param captures what `.in()` was actually asked for, so
+ *  a query that silently drops 'audio' (or 'text') turns tests red
+ *  instead of hiding behind an any-args stub. */
+function fakeDb(
+  rows: unknown[],
+  record: { inArgs?: [string, unknown[]] } = {},
+): SupabaseClient {
   const chain = {
     from: () => chain,
     select: () => chain,
     eq: () => chain,
+    in: (column: string, values: unknown[]) => {
+      record.inArgs = [column, values]
+      return chain
+    },
     order: () => chain,
     limit: () => Promise.resolve({ data: rows, error: null }),
   }
@@ -49,5 +59,45 @@ describe('buildConversationContext', () => {
       'conv-1',
     )
     expect(out).toEqual([{ role: 'user', content: 'real' }])
+  })
+
+  it('includes transcribed voice notes, marked as transcriptions', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        {
+          sender_type: 'customer',
+          content_type: 'audio',
+          content_text: 'hola, quiero precios',
+        },
+        { sender_type: 'customer', content_type: 'text', content_text: 'typo?' },
+      ]),
+      'conv-1',
+    )
+    expect(out).toEqual([
+      { role: 'user', content: 'typo?' },
+      {
+        role: 'user',
+        content: '[Voice note transcription] hola, quiero precios',
+      },
+    ])
+  })
+
+  it('excludes voice notes that were never transcribed', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        { sender_type: 'customer', content_type: 'audio', content_text: null },
+        { sender_type: 'customer', content_type: 'text', content_text: 'hi' },
+      ]),
+      'conv-1',
+    )
+    expect(out).toEqual([{ role: 'user', content: 'hi' }])
+  })
+
+  it('scopes the query to text rows AND transcribed audio rows', async () => {
+    const record: { inArgs?: [string, unknown[]] } = {}
+    await buildConversationContext(fakeDb([], record), 'conv-1')
+    // Removing 'audio' from the query starves follow-up turns of their
+    // transcripts; removing 'text' starves everything. Pin both.
+    expect(record.inArgs).toEqual(['content_type', ['text', 'audio']])
   })
 })

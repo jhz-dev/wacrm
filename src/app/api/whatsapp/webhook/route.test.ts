@@ -1183,6 +1183,98 @@ describe('inbound webhook: automation waiting for a reply', () => {
   })
 })
 
+describe('inbound webhook: voice-note AI dispatch (STT)', () => {
+  const VOICE_MESSAGE = {
+    id: 'wamid.VOICE1',
+    from: '15551230000',
+    timestamp: '1700000000',
+    type: 'audio',
+    audio: { id: 'media-voice-1', mime_type: 'audio/ogg; codecs=opus' },
+  }
+
+  it('dispatches the AI auto-reply for a voice note with the audio reference', async () => {
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        inboundMessageId: 'wamid.VOICE1',
+        inboundAudio: {
+          mediaId: 'media-voice-1',
+          mimeType: 'audio/ogg; codecs=opus',
+        },
+      }),
+    )
+  })
+
+  it('dispatches text inbounds without an audio reference', async () => {
+    await runWebhook()
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ inboundMessageId: 'wamid.TEST1' }),
+    )
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0].inboundAudio).toBeUndefined()
+  })
+
+  it('does not dispatch an audio message that carries no media id', async () => {
+    await runWebhook({ ...VOICE_MESSAGE, audio: { mime_type: 'audio/ogg' } })
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('leaves a voice note to a flow that consumed it', async () => {
+    h.dispatchInboundToFlows.mockResolvedValue({ consumed: true })
+
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('suppresses the voice-note dispatch when a waiting automation took it', async () => {
+    h.resumeAwaitingReply.mockResolvedValue(true)
+
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('answers Meta 200 BEFORE the voice pipeline runs, even with STT down', async () => {
+    // Promise gate (the billing-F4 pattern): dispatch stays parked until
+    // the test releases it, simulating an STT pipeline that is slow,
+    // failing, or degraded. If the voice work ever moves OUT of after()
+    // and into the request path, POST hangs on the gate and this test
+    // times out — red.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    h.dispatchInboundToAiReply.mockImplementation(async () => {
+      await gate
+      // Even a contract-violating rejection must be irrelevant: the
+      // response to Meta was already sent.
+      throw new Error('STT provider exploded')
+    })
+
+    const res = await POST(inboundRequest(VOICE_MESSAGE))
+
+    // Assert the status BEFORE draining after() — the whole point.
+    expect(
+      (res as unknown as { init?: { status?: number } }).init?.status,
+    ).toBe(200)
+
+    release()
+    // The degraded processing runs (and any throw dies) inside after(),
+    // exactly as the runtime drains it post-response.
+    for (const cb of h.state.afterCallbacks) {
+      await Promise.resolve(cb()).catch(() => {})
+    }
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledTimes(1)
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0]).toMatchObject({
+      inboundAudio: { mediaId: 'media-voice-1' },
+    })
+  })
+})
+
 describe('inbound webhook: oversized body cap', () => {
   it('answers 413 for a body over the cap and schedules no processing', async () => {
     const before = h.state.afterCallbacks.length

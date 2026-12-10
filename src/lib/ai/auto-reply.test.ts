@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { AiConfig } from './types'
 
 // Shared, hoisted mock state so the module mocks can close over it.
@@ -10,6 +10,9 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
+  getMediaUrl: vi.fn(),
+  downloadMedia: vi.fn(),
+  transcribeAudio: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -18,6 +21,11 @@ const h = vi.hoisted(() => ({
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
+    messageUpdates: [] as {
+      payload: Record<string, unknown>
+      filters: [string, unknown][]
+    }[],
+    messageUpdateError: null as { message: string } | null,
   },
 }))
 
@@ -25,12 +33,30 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+vi.mock('./transcribe', async (importOriginal) => {
+  // Keep the REAL constants, classes and env helpers (STT_MAX_AUDIO_BYTES,
+  // TranscribeError, sttTotalTimeoutMs, sttConfigured); only the provider
+  // call itself is faked.
+  const actual = await importOriginal<typeof import('./transcribe')>()
+  return { ...actual, transcribeAudio: h.transcribeAudio }
+})
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
 }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTypingIndicator: h.sendTypingIndicator,
+  getMediaUrl: h.getMediaUrl,
+  downloadMedia: h.downloadMedia,
+}))
+// The real limiter is in-memory and per-process: this file runs ~35
+// dispatches against one accountId inside the same 60 s window, past the
+// aiAutoReplyAccount cap of 30, so the real one would start silently
+// short-circuiting whichever tests happen to run last. The limiter's own
+// behaviour is covered in rate-limit's tests; here it's pure noise.
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: () => ({ success: true }),
+  RATE_LIMITS: { aiAutoReplyAccount: { limit: 30, windowMs: 60_000 } },
 }))
 vi.mock('./admin-client', () => ({
   supabaseAdmin: () => ({
@@ -53,6 +79,30 @@ vi.mock('./admin-client', () => ({
           order: () => chain,
           limit: () =>
             Promise.resolve({ data: h.state.latestInbound, error: null }),
+          // Voice-transcript persistence: .update(payload).eq()... — the
+          // fake records every filter so the tests can pin the exact
+          // scoping of the UPDATE (conversation + wamid + audio belt).
+          update: (payload: Record<string, unknown>) => {
+            const record = {
+              payload,
+              filters: [] as [string, unknown][],
+            }
+            h.state.messageUpdates.push(record)
+            type EqChain = PromiseLike<{
+              error: { message: string } | null
+            }> & { eq: (column: string, value: unknown) => EqChain }
+            const make = (): EqChain =>
+              Object.assign(
+                Promise.resolve({ error: h.state.messageUpdateError }),
+                {
+                  eq: (column: string, value: unknown) => {
+                    record.filters.push([column, value])
+                    return make()
+                  },
+                },
+              )
+            return make()
+          },
         }
         return chain
       }
@@ -87,6 +137,10 @@ vi.mock('./admin-client', () => ({
 }))
 
 import { dispatchInboundToAiReply } from './auto-reply'
+import { AUDIO_STT_FAILURE_REPLY } from './defaults'
+// The './transcribe' mock spreads the real module, so this is the real
+// class — `instanceof` in the dispatch's failure classifier sees it.
+import { TranscribeError } from './transcribe'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -94,6 +148,13 @@ const ARGS = {
   contactId: 'contact-1',
   configOwnerUserId: 'user-1',
   inboundMessageId: 'wamid.inbound-1',
+}
+
+/** A WhatsApp voice-note inbound: same args plus the audio reference the
+ *  webhook extracts from `message.audio`. */
+const AUDIO_ARGS = {
+  ...ARGS,
+  inboundAudio: { mediaId: 'media-voice-1', mimeType: 'audio/ogg; codecs=opus' },
 }
 
 function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
@@ -113,6 +174,9 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
 }
 
 beforeEach(() => {
+  // The dispatch short-circuits voice notes when STT isn't configured
+  // (a deployment failure); the voice tests exercise the configured path.
+  vi.stubEnv('STT_API_KEY', 'sk-stt-test')
   h.state.conv = {
     assigned_agent_id: null,
     ai_autoreply_disabled: false,
@@ -124,6 +188,8 @@ beforeEach(() => {
   h.state.updates = []
   h.state.rpcCalls = []
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
+  h.state.messageUpdates = []
+  h.state.messageUpdateError = null
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -134,6 +200,20 @@ beforeEach(() => {
     accessToken: 'tok',
   })
   h.sendTypingIndicator.mockResolvedValue(undefined)
+  h.getMediaUrl.mockResolvedValue({
+    url: 'https://lookaside.fbsbx.com/whatsapp/voice-1',
+    mimeType: 'audio/ogg; codecs=opus',
+    fileSize: 120_000,
+  })
+  h.downloadMedia.mockResolvedValue({
+    buffer: Buffer.from('fake-opus-bytes'),
+    contentType: 'audio/ogg',
+  })
+  h.transcribeAudio.mockResolvedValue({ text: 'hola, quiero precios' })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe('dispatchInboundToAiReply — eligibility gates', () => {
@@ -376,5 +456,296 @@ describe('dispatchInboundToAiReply — handoff', () => {
     expect(pause?.isNull).toEqual([])
     expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
     expect(assign?.isNull).toEqual(['assigned_agent_id'])
+  })
+})
+
+describe('dispatchInboundToAiReply — voice notes (STT)', () => {
+  it('feeds the transcript to generateReply as a marked customer turn', async () => {
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.getMediaUrl).toHaveBeenCalledWith({
+      mediaId: 'media-voice-1',
+      accessToken: 'tok',
+      // The whole voice operation rides one deadline signal — dropping
+      // it in transcribeVoiceNote turns this red.
+      signal: expect.any(AbortSignal),
+    })
+    expect(h.downloadMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        downloadUrl: 'https://lookaside.fbsbx.com/whatsapp/voice-1',
+        accessToken: 'tok',
+        signal: expect.any(AbortSignal),
+      }),
+    )
+    expect(h.transcribeAudio).toHaveBeenCalledWith({
+      audioBuffer: Buffer.from('fake-opus-bytes'),
+      mimeType: 'audio/ogg; codecs=opus',
+      signal: expect.any(AbortSignal),
+    })
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      {
+        role: 'user',
+        content: '[Voice note transcription] hola, quiero precios',
+      },
+    ])
+    // Knowledge retrieval keys off the transcript, not a stale turn.
+    expect(h.retrieveKnowledge.mock.calls[0][3]).toBe(
+      '[Voice note transcription] hola, quiero precios',
+    )
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
+  it('persists the transcript on the inbound message row, scoped by conversation, wamid and content_type', async () => {
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+    expect(h.state.messageUpdates).toHaveLength(1)
+    expect(h.state.messageUpdates[0].payload).toEqual({
+      content_text: 'hola, quiero precios',
+    })
+    // The UPDATE must never touch another row: conversation + wamid
+    // scope it to the inbound voice note, and the content_type belt
+    // keeps even a colliding wamid on a text row from being rewritten.
+    // Drop any of the three .eq()s in transcribeVoiceNote → red.
+    expect(h.state.messageUpdates[0].filters).toEqual([
+      ['conversation_id', 'conv-1'],
+      ['message_id', 'wamid.inbound-1'],
+      ['content_type', 'audio'],
+    ])
+  })
+
+  it('replies to a voice-note-only thread whose context is otherwise empty', async () => {
+    h.buildConversationContext.mockResolvedValue([])
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.generateReply.mock.calls[0][0].messages).toEqual([
+      {
+        role: 'user',
+        content: '[Voice note transcription] hola, quiero precios',
+      },
+    ])
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('never transcribes for plain-text inbounds', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+  })
+
+  it('degrades to the Spanish apology + handoff when STT fails', async () => {
+    h.transcribeAudio.mockRejectedValue(new Error('Speech-to-text request timed out'))
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    // No LLM call — the transcript never existed.
+    expect(h.generateReply).not.toHaveBeenCalled()
+    // The bot pauses and leaves the internal note, exactly like a
+    // model-initiated handoff.
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain(
+      'AI agent handed off',
+    )
+    // And the customer gets the Spanish "didn't understand the audio" reply.
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        text: AUDIO_STT_FAILURE_REPLY,
+        aiGenerated: true,
+      }),
+    )
+    expect(AUDIO_STT_FAILURE_REPLY).toContain('No entendí tu nota de voz')
+  })
+
+  it('degrades without downloading audio that Meta reports oversized', async () => {
+    h.getMediaUrl.mockResolvedValue({
+      url: 'https://lookaside.fbsbx.com/whatsapp/big',
+      mimeType: 'audio/mpeg',
+      fileSize: 25 * 1024 * 1024 + 1,
+    })
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.downloadMedia).not.toHaveBeenCalled()
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+  })
+
+  it('degrades when the Meta media download fails', async () => {
+    h.downloadMedia.mockRejectedValue(new Error('Media download failed: 404'))
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('degrades when the WhatsApp credentials cannot be loaded', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.loadAccountMetaCredentials.mockRejectedValue(
+      new Error('WhatsApp not configured for this account'),
+    )
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+    warn.mockRestore()
+  })
+
+  it('never throws when transcribeAudio rejects with a non-Error', async () => {
+    h.transcribeAudio.mockRejectedValue('kaboom')
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('routes the degraded thread to the configured handoff agent', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffAgentId: 'agent-7' }))
+    h.transcribeAudio.mockRejectedValue(new Error('stt down'))
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    const assign = h.state.updates.find((u) => 'assigned_agent_id' in u.payload)
+    expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
+    expect(assign?.isNull).toEqual(['assigned_agent_id'])
+  })
+
+  it('leaves the bot ENABLED when the apology loses the slot race', async () => {
+    h.state.claim = false
+    h.transcribeAudio.mockRejectedValue(new Error('stt down'))
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    // Claim-first ordering: losing the cap race means the bot never
+    // spoke on this thread, so it must NOT be paused and no summary
+    // written — otherwise the thread ends up bot-less AND apology-less.
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'claim_ai_reply_slot',
+    ])
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('skips the apology silently when a newer inbound already arrived', async () => {
+    h.state.latestInbound = [{ message_id: 'wamid.newer-text' }]
+    h.transcribeAudio.mockRejectedValue(new Error('stt down'))
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    // Same hasNewerInbound guard as the normal send path: the newer
+    // message's own dispatch owns the reply now. No apology out of
+    // order, no bot pause, no slot consumed — just the log line.
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(info).toHaveBeenCalledWith(
+      expect.stringContaining('wamid.inbound-1'),
+    )
+    info.mockRestore()
+  })
+
+  it('still degrades with the apology for per-message STT errors', async () => {
+    h.transcribeAudio.mockRejectedValue(
+      new TranscribeError('Speech-to-text request timed out', {
+        code: 'stt_timeout',
+        status: 504,
+      }),
+    )
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('still replies normally when persisting the transcript fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.state.messageUpdateError = { message: 'row is locked' }
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    // The in-memory transcript still feeds the reply; only the inbox
+    // persistence (best-effort) failed.
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not persist the voice transcript'),
+      'row is locked',
+    )
+    warn.mockRestore()
+  })
+})
+
+describe('dispatchInboundToAiReply — deployment vs per-message STT failures', () => {
+  it('skips silently when STT is not configured: no Meta calls, no customer message, no handoff, no slot', async () => {
+    vi.stubEnv('STT_API_KEY', '')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await expect(
+      dispatchInboundToAiReply(AUDIO_ARGS),
+    ).resolves.toBeUndefined()
+
+    // Not even the Meta download is paid for — the pre-check knows the
+    // transcription cannot possibly succeed.
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.state.rpcCalls).toHaveLength(0)
+    // ...but the operator gets a loud, identifiable breadcrumb.
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0][0]).toContain('acct-1')
+    expect(error.mock.calls[0][0]).toContain('wamid.inbound-1')
+    error.mockRestore()
+  })
+
+  it('classifies stt_not_configured from the provider call as a deployment failure', async () => {
+    h.transcribeAudio.mockRejectedValue(
+      new TranscribeError('Speech-to-text is not configured', {
+        code: 'stt_not_configured',
+        status: 503,
+      }),
+    )
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(error.mock.calls[0][0]).toContain('stt_not_configured')
+    error.mockRestore()
+  })
+
+  it('classifies stt_invalid_key as a deployment failure, not a customer-facing one', async () => {
+    h.transcribeAudio.mockRejectedValue(
+      new TranscribeError('Speech-to-text provider error (401): bad key', {
+        code: 'stt_invalid_key',
+        status: 401,
+      }),
+    )
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updates).toHaveLength(0)
+    expect(error.mock.calls[0][0]).toContain('stt_invalid_key')
+    error.mockRestore()
   })
 })
