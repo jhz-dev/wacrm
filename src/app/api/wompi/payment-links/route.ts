@@ -51,6 +51,12 @@ const tAuth = getT("LibErrors.auth");
 export const LINKS_PAGE_SIZE = 20;
 export const LINKS_PAGE_SIZE_MAX = 100;
 
+/** Tope superior del monto: `payment_links.amount_cents` es INTEGER
+ *  (065) y Wompi opera `amount_in_cents` entero — 2^31-1 centavos
+ *  (COP 21.474.836,47). Sobre el tope, 400 en claro antes de llegar
+ *  al insert (que fallaría por overflow de la columna). */
+export const MAX_AMOUNT_CENTS = 2_147_483_647;
+
 /** Prefijo del sku interno: permite reconocer links creados por
  *  partrio en el dashboard de Wompi del cliente. */
 const SKU_PREFIX = "PRT-";
@@ -172,6 +178,9 @@ export async function POST(request: Request) {
     }
     if (amountCents === null) {
       return NextResponse.json({ error: t("invalidAmount") }, { status: 400 });
+    }
+    if (amountCents > MAX_AMOUNT_CENTS) {
+      return NextResponse.json({ error: t("amountTooLarge") }, { status: 400 });
     }
     if (!name) {
       return NextResponse.json({ error: t("invalidName") }, { status: 400 });

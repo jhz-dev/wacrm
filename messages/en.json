@@ -3206,6 +3206,7 @@
     "api": {
       "invalidBody": "The request body is not valid JSON",
       "invalidAmount": "The amount must be a positive integer in Colombian peso cents (COP)",
+      "amountTooLarge": "The amount exceeds the maximum allowed (COP 21,474,836.47). Split the charge into multiple payment links",
       "invalidName": "Enter a name for the payment link",
       "notConfigured": "Connect your Wompi account in Settings → Payments to create payment links",
       "contactNotFound": "The contact does not exist or does not belong to your account",

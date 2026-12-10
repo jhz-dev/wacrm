@@ -104,7 +104,7 @@ vi.mock("@/lib/whatsapp/send-message", () => ({
   ),
 }));
 
-import { GET, POST, buildLinkSku, parseAmountCents } from "./route";
+import { GET, POST, MAX_AMOUNT_CENTS, buildLinkSku, parseAmountCents } from "./route";
 
 type Res = {
   status: number;
@@ -256,6 +256,18 @@ describe("POST /api/wompi/payment-links — validación y tenancy", () => {
   it("name vacío → 400", async () => {
     const res = await post({ ...VALID_BODY, name: "   " });
     expect(res.status).toBe(400);
+  });
+
+  it("monto sobre la cota INTEGER de la columna → 400 amountTooLarge", async () => {
+    const res = await post({ ...VALID_BODY, amountCents: MAX_AMOUNT_CENTS + 1 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(enMessages.Collections.api.amountTooLarge);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
+
+  it("monto exacto en la cota → pasa la validación", async () => {
+    const res = await post({ ...VALID_BODY, amountCents: MAX_AMOUNT_CENTS });
+    expect(res.status).toBe(201);
   });
 
   it("body no-JSON → 400", async () => {

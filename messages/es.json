@@ -3206,6 +3206,7 @@
     "api": {
       "invalidBody": "El cuerpo de la petición no es JSON válido",
       "invalidAmount": "El monto debe ser un entero positivo en centavos de peso (COP)",
+      "amountTooLarge": "El monto supera el máximo permitido (COP 21.474.836,47). Dividí el cobro en varios links de pago",
       "invalidName": "Escribí un nombre para el link de pago",
       "notConfigured": "Conectá tu cuenta de Wompi en Configuración → Pagos para crear links de cobro",
       "contactNotFound": "El contacto no existe o no pertenece a tu cuenta",

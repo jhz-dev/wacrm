@@ -3206,6 +3206,7 @@
     "api": {
       "invalidBody": "요청 본문이 올바른 JSON이 아닙니다",
       "invalidAmount": "금액은 콜롬비아 페소 센트(COP) 단위의 양의 정수여야 합니다",
+      "amountTooLarge": "금액이 허용된 최대액(COP 21,474,836.47)을 초과합니다. 결제를 여러 결제 링크로 나눠 주세요",
       "invalidName": "결제 링크 이름을 입력하세요",
       "notConfigured": "결제 링크를 만들려면 설정 → 결제에서 Wompi 계정을 연결하세요",
       "contactNotFound": "연락처가 없거나 계정에 속하지 않습니다",
