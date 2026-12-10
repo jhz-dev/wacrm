@@ -370,6 +370,22 @@ describe("listPaymentLinks", () => {
     expect(lastCall().url).toContain("limit=100");
   });
 
+  it("limit no finito (NaN/Infinity) → default 10, nunca basura en la URL", async () => {
+    h.body = { data: [] };
+    const client = new WompiClient(CONFIG);
+
+    await client.listPaymentLinks(Number.NaN);
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/payment_links?limit=10",
+    );
+
+    await client.listPaymentLinks(Number.POSITIVE_INFINITY);
+    expect(lastCall().url).toContain("limit=10");
+
+    await client.listPaymentLinks(Number.NEGATIVE_INFINITY);
+    expect(lastCall().url).toContain("limit=10");
+  });
+
   it("respuesta sin data → lista vacía (nunca undefined)", async () => {
     h.body = {};
     const client = new WompiClient(CONFIG);

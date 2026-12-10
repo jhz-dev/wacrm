@@ -312,7 +312,11 @@ export class WompiClient {
    *  mínimo autenticado con llave privada: verifica credenciales BYOA
    *  sin crear nada en la cuenta del cliente. */
   async listPaymentLinks(limit = 10): Promise<WompiPaymentLink[]> {
-    const bounded = Math.max(1, Math.min(100, Math.floor(limit)));
+    // No finito (NaN/±Infinity) → default; finito → clamp [1, 100].
+    // Nunca llega basura a la URL.
+    const bounded = Number.isFinite(limit)
+      ? Math.max(1, Math.min(100, Math.floor(limit)))
+      : 10;
     const payload = await this.request<{ data?: WompiPaymentLink[] }>(
       `/payment_links?limit=${bounded}`,
     );
