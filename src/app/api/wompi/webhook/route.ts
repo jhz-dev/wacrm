@@ -32,7 +32,9 @@
 // verifica con el `webhook_secret_enc` de ESA cuenta (claves del
 // cliente, 065), NO con WOMPI_WEBHOOK_SECRET. Sin secret guardado →
 // 401 fail-closed + log operatorio (el onboarding H4 instruye
-// configurarlo en Ajustes → Pagos); firma inválida → 401. Link
+// configurarlo en Ajustes → Pagos); firma inválida → 401. Los DOS
+// 401 devuelven el mismo body genérico (indistinguibles sin
+// autenticar); el detalle vive solo en el log server-side. Link
 // desconocido → cae al flujo de suscripción de abajo intacto. La
 // reconciliación vive en src/lib/wompi/reconcile.ts.
 //
@@ -130,8 +132,11 @@ export async function POST(request: Request) {
         console.error(
           `[wompi webhook][BYOA] cuenta ${link.account_id} sin webhook secret guardado — evento ${paymentLinkId} rechazado (fail-closed); configurar en Ajustes → Pagos (onboarding H4)`,
         );
+        // L3: body IDÉNTICO al de firma inválida — un 401 distinguible
+        // permitiría sondear existencia de links/secrets sin autenticar.
+        // El detalle (qué falló y de qué cuenta) vive solo en el log.
         return NextResponse.json(
-          { error: "Webhook de la cuenta no configurado" },
+          { error: "Firma inválida" },
           { status: 401 },
         );
       }
@@ -188,14 +193,15 @@ async function processEvent(
 ): Promise<void> {
   const db = supabaseAdmin();
 
-  // Capa 1 de idempotencia: el ledger (helper compartido con la rama
-  // BYOA — upsert + ignoreDuplicates, patrón del webhook de WhatsApp,
-  // issue #367). false significa "ya lo habíamos recibido" (o falló
-  // el insert): en ambos casos no se procesa.
-  const isNew = await recordEvent(db, event, eventId);
-  if (!isNew) return;
-
   try {
+    // Capa 1 de idempotencia: el ledger (helper compartido con la rama
+    // BYOA — upsert + ignoreDuplicates, patrón del webhook de WhatsApp,
+    // issue #367). false significa "ya lo habíamos recibido" (o falló
+    // el insert): en ambos casos no se procesa. DENTRO del try (T7):
+    // un throw del driver no puede escapar del callback de after().
+    const isNew = await recordEvent(db, event, eventId);
+    if (!isNew) return;
+
     if (event.event === "transaction.updated") {
       await processTransaction(event, db);
     }

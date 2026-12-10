@@ -28,7 +28,19 @@
 //      decide el reintento es el humano) con log estructurado.
 //      VOIDED sobre un link ya pagado → log CRÍTICO: `paid` no se
 //      pisa (espejo de la regla de invoice voidada del flujo de
-//      suscripciones); requiere revisión manual.
+//      suscripciones); requiere revisión manual. APPROVED sobre un
+//      estado terminal NO-paid (canceled/expired) → log CRÍTICO:
+//      plata entrando sobre un link que el negocio ya cerró.
+//
+// Runbook (T6.4) — dos marcas greppables para re-proceso manual:
+//   - `LEDGER_INSERT_FAILED`: el INSERT a wompi_events falló y el
+//     evento NO quedó registrado en NINGÚN lado; el log CRÍTICO
+//     lleva el payload mínimo (eventId, paymentLinkId, accountId,
+//     linkId, txnStatus) para re-procesarlo a mano.
+//   - processed_at NULL en wompi_events: el evento SÍ está en el
+//     ledger pero el procesamiento falló a mitad (p.ej. error de DB
+//     en el UPDATE open→paid — las re-entregas las bloquea la
+//     deduplicación del ledger, así que la única vía es el runbook).
 //
 // Decisiones:
 //   - Deal → 'won': es el estado terminal existente del pipeline
@@ -90,25 +102,35 @@ export function extractPaymentLinkId(event: WompiEventEnvelope): string | null {
 /**
  * Lookup GLOBAL por gateway_link_id (service role, sin filtro de
  * cuenta): la fila DEVUELVE la cuenta dueña. Error o sin fila →
- * null (el caller cae al flujo de suscripción existente).
+ * null (el caller cae al flujo de suscripción existente, donde la
+ * firma BYOA no valida → fail-closed). Un throw del driver tampoco
+ * puede reventar el POST: se loguea CRÍTICO y se devuelve null.
  */
 export async function findPaymentLinkByGatewayId(
   db: Db,
   gatewayLinkId: string
 ): Promise<ByoaLinkRow | null> {
-  const { data, error } = await db
-    .from('payment_links')
-    .select(LINK_COLUMNS)
-    .eq('gateway_link_id', gatewayLinkId)
-    .maybeSingle();
-  if (error) {
+  try {
+    const { data, error } = await db
+      .from('payment_links')
+      .select(LINK_COLUMNS)
+      .eq('gateway_link_id', gatewayLinkId)
+      .maybeSingle();
+    if (error) {
+      console.error(
+        `[wompi webhook][BYOA][CRÍTICO] lookup de payment_link falló (gateway_link_id=${gatewayLinkId}) — el evento cae al flujo de suscripción (fail-closed):`,
+        error
+      );
+      return null;
+    }
+    return (data as ByoaLinkRow | null) ?? null;
+  } catch (err) {
     console.error(
-      `[wompi webhook][BYOA] lookup de payment_link falló (gateway_link_id=${gatewayLinkId}):`,
-      error
+      `[wompi webhook][BYOA][CRÍTICO] lookup de payment_link lanzó (gateway_link_id=${gatewayLinkId}) — el evento cae al flujo de suscripción (fail-closed):`,
+      err
     );
     return null;
   }
-  return (data as ByoaLinkRow | null) ?? null;
 }
 
 /**
@@ -129,11 +151,17 @@ export function paymentConfirmationEs(
  * upsert al ledger `wompi_events` con ignoreDuplicates. true = el
  * evento es NUEVO y corresponde procesarlo; false = duplicado o
  * error de insert (en ambos casos NO se procesa).
+ *
+ * M1a (runbook T6.4): si el INSERT falla, el evento no queda
+ * registrado en NINGÚN lado — log CRÍTICO con flag greppable
+ * `LEDGER_INSERT_FAILED` y el contexto mínimo para re-proceso
+ * manual (event_id + ids de cuenta/link + status de la txn).
  */
 export async function recordEvent(
   db: Db,
   event: WompiEventEnvelope,
-  eventId: string
+  eventId: string,
+  context?: Record<string, unknown>
 ): Promise<boolean> {
   const { data: inserted, error } = await db
     .from('wompi_events')
@@ -150,7 +178,15 @@ export async function recordEvent(
     .select('event_id');
 
   if (error) {
-    console.error('[wompi webhook] ledger insert falló:', error);
+    console.error(
+      '[wompi webhook][CRÍTICO][LEDGER_INSERT_FAILED] evento NO registrado en wompi_events — re-proceso manual vía runbook T6.4:',
+      JSON.stringify({
+        eventId,
+        eventName: event.event,
+        error: String((error as { message?: unknown })?.message ?? error),
+        ...(context ?? {}),
+      })
+    );
     return false;
   }
   if (!Array.isArray(inserted) || inserted.length === 0) {
@@ -162,9 +198,11 @@ export async function recordEvent(
 
 /**
  * Entrada de la rama BYOA (corre en after(), firma YA verificada
- * con el secret de la cuenta dueña del link). Nunca lanza: el 200
- * ya salió y un fallo queda visible en el ledger (processed_at
- * NULL) para el runbook.
+ * con el secret de la cuenta dueña del link). NUNCA lanza: el 200
+ * ya salió y un throw escapado mataría el callback de after() —
+ * por eso el ledger (recordEvent) está DENTRO del try (T7): un
+ * driver que lanza en cualquier paso queda logueado y contenido.
+ * Un fallo a mitad deja processed_at NULL → runbook T6.4.
  */
 export async function processByoaEvent(
   event: WompiEventEnvelope,
@@ -173,10 +211,17 @@ export async function processByoaEvent(
 ): Promise<void> {
   const db = supabaseAdmin();
 
-  const isNew = await recordEvent(db, event, eventId);
-  if (!isNew) return;
-
   try {
+    const txn = (event.data as { transaction?: { status?: unknown } })
+      ?.transaction;
+    const isNew = await recordEvent(db, event, eventId, {
+      accountId: link.account_id,
+      linkId: link.id,
+      paymentLinkId: link.gateway_link_id,
+      txnStatus: typeof txn?.status === 'string' ? txn.status : null,
+    });
+    if (!isNew) return;
+
     if (event.event === 'transaction.updated') {
       await reconcileByoaTransaction(db, event, link);
     }
@@ -245,10 +290,21 @@ async function approveLink(
   txn: Record<string, unknown>
 ): Promise<void> {
   // Capa 2 de idempotencia (guarda de estado sobre la fila leída).
-  if (link.status === 'paid') {
-    console.log(
-      `[wompi webhook][BYOA] link ${link.id} ya está paid — no-op (sin doble notificación)`
-    );
+  if (link.status !== 'open') {
+    if (link.status === 'paid') {
+      // Re-entrega o carrera NORMAL: ya acreditado, info y no-op.
+      console.log(
+        `[wompi webhook][BYOA] link ${link.id} ya está paid — no-op (sin doble notificación)`
+      );
+    } else {
+      // L2: APPROVED sobre estado terminal NO-paid (canceled/expired):
+      // entró plata real sobre un link que el negocio ya cerró —
+      // espejo de la invoice voidada del flujo de suscripciones.
+      // NO se marca paid; revisión manual (reembolso o reapertura).
+      console.error(
+        `[wompi webhook][BYOA][CRÍTICO] APPROVED (txn ${String(txn.id)}) sobre link ${link.id} en estado TERMINAL '${link.status}' (cuenta ${link.account_id}) — no se marca paid; requiere revisión manual (reembolso o reapertura)`
+      );
+    }
     return;
   }
 
@@ -267,15 +323,22 @@ async function approveLink(
     .eq('status', 'open')
     .select('id');
   if (error) {
+    // M1b: error de DB (NO carrera de 0 filas) — el pago no se
+    // acreditó. Se relanza para que processByoaEvent NO marque
+    // processed_at: la fila del ledger con processed_at NULL es la
+    // marca que detecta el runbook T6.4 (las re-entregas del gateway
+    // las bloquea la deduplicación del ledger).
     console.error(
-      `[wompi webhook][BYOA] update paid falló (link ${link.id}):`,
+      `[wompi webhook][BYOA][CRÍTICO] update open→paid falló por error de DB (link ${link.id}, cuenta ${link.account_id}) — processed_at queda NULL para el runbook T6.4:`,
       error
     );
-    return;
+    throw error;
   }
   if (!Array.isArray(updated) || updated.length === 0) {
+    // Carrera legítima (otra entrega ya pagó entre el lookup y el
+    // UPDATE): info, sin efectos — el ganador ya los corrió.
     console.log(
-      `[wompi webhook][BYOA] link ${link.id} ya no está open — no se marca paid ni se notifica`
+      `[wompi webhook][BYOA] link ${link.id} dejó de estar open entre el lookup y el update (carrera) — no se marca paid ni se notifica`
     );
     return;
   }
@@ -284,8 +347,11 @@ async function approveLink(
   // YA está acreditado, nada de esto puede revertirlo ni bloquear
   // a los demás.
   await markDealWon(db, link);
-  // Best-effort por contrato (incrementUsage nunca lanza).
-  void incrementUsage(db, link.account_id, 'payment_links');
+  // L1: AWAIT (no fire-and-forget) — esto corre dentro de after() y
+  // una promesa sin asentar puede morir cuando el callback termina.
+  // incrementUsage nunca lanza por contrato, así que el await no
+  // compromete el aislamiento.
+  await incrementUsage(db, link.account_id, 'payment_links');
   const conversationId = await notifyPayer(db, link);
   await notifyBusiness(db, link, conversationId);
 }
