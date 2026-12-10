@@ -141,6 +141,14 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.state.rpcCalls).toEqual([
       {
+        name: 'increment_usage',
+        args: {
+          target_account_id: 'acct-1',
+          target_metric: 'ai_messages',
+          amount: 1,
+        },
+      },
+      {
         name: 'claim_ai_reply_slot',
         args: { conversation_id: 'conv-1', max_replies: 3 },
       },
@@ -148,6 +156,23 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
     )
+  })
+
+  it('counts the generated reply against the ai_messages monthly quota', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    const metered = h.state.rpcCalls.filter(
+      (c) => c.name === 'increment_usage',
+    )
+    expect(metered).toEqual([
+      {
+        name: 'increment_usage',
+        args: {
+          target_account_id: 'acct-1',
+          target_metric: 'ai_messages',
+          amount: 1,
+        },
+      },
+    ])
   })
 
   it('grounds the reply in retrieved knowledge', async () => {
@@ -169,8 +194,9 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
   it('does not send when the atomic slot claim loses the race', async () => {
     h.state.claim = false
     await dispatchInboundToAiReply(ARGS)
-    // It still attempts the claim, but the send is skipped.
-    expect(h.state.rpcCalls).toHaveLength(1)
+    // It still attempts the claim, but the send is skipped. The metering
+    // bump already happened — the provider call is a fact either way.
+    expect(h.state.rpcCalls).toHaveLength(2)
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
@@ -178,14 +204,16 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     h.state.claim = false
     await dispatchInboundToAiReply(ARGS)
     expect(h.generateReply).toHaveBeenCalledTimes(1)
-    expect(h.state.rpcCalls).toHaveLength(1)
+    expect(h.state.rpcCalls).toHaveLength(2)
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
   it('leaves the reply to the newer run when another inbound arrived', async () => {
     h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
     await dispatchInboundToAiReply(ARGS)
-    expect(h.state.rpcCalls).toHaveLength(0)
+    // No claim — but the AI message was generated, so it IS metered.
+    expect(h.state.rpcCalls).toHaveLength(1)
+    expect(h.state.rpcCalls[0].name).toBe('increment_usage')
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
@@ -317,7 +345,9 @@ describe('dispatchInboundToAiReply — handoff', () => {
     h.generateReply.mockResolvedValue({ text: '', handoff: true })
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
-    expect(h.state.rpcCalls).toHaveLength(0)
+    // No slot claim on handoff — but the provider call happened, so the
+    // ai_messages quota still counts it (same contract as logAiUsage).
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual(['increment_usage'])
     expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
     expect(h.state.updatePayload?.ai_handoff_summary).toContain(
       'AI agent handed off',

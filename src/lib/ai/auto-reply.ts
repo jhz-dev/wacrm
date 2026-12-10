@@ -6,6 +6,7 @@ import { generateReply } from './generate'
 import { buildSystemPrompt } from './defaults'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
+import { incrementUsage } from '@/lib/billing/usage'
 import { latestUserMessage } from './query'
 import {
   engineSendText,
@@ -155,6 +156,14 @@ export async function dispatchInboundToAiReply(
       model: config.model,
       usage,
     })
+
+    // Metering partrio (061/062): la respuesta generada cuenta contra la
+    // cuota mensual `ai_messages` del plan. Mismo contrato que logAiUsage:
+    // fire-and-forget, la RPC es un upsert atómico y `incrementUsage`
+    // jamás lanza — el conteo no puede costarle latencia ni fallos a la
+    // respuesta del cliente. Se cuenta aunque termine en handoff: la
+    // llamada al proveedor ya ocurrió.
+    void incrementUsage(db, accountId, 'ai_messages')
 
     if (handoff || !text) {
       // The model can't (or shouldn't) answer — stop auto-replying on

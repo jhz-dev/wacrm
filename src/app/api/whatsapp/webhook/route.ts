@@ -22,6 +22,7 @@ import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { incrementUsage } from '@/lib/billing/usage'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   applyBroadcastRecipientStatus,
@@ -646,6 +647,12 @@ async function processMessage(
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
     })
+    // Metering partrio (T2.5): la conversación nueva cuenta contra la
+    // cuota mensual `conversations` del plan. Best-effort estricto —
+    // `incrementUsage` jamás lanza, así el conteo nunca afecta el
+    // procesamiento del inbound ni el 200 a Meta. Fire-and-forget:
+    // ya estamos dentro del after(), no vale la pena esperarla.
+    void incrementUsage(supabaseAdmin(), accountId, 'conversations')
   }
 
   // Reactions short-circuit here — they aren't messages. We never insert

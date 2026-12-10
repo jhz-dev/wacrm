@@ -16,7 +16,11 @@ const h = vi.hoisted(() => ({
     firstInboundClaims: 0,
     /** Row `lookupInternalIdByMetaId` resolves for a `context.id`. */
     replyContextParent: null as { id: string } | null,
-    conversation: { id: 'conv-1', unread_count: 0, account_id: 'acc-1' },
+    conversation: { id: 'conv-1', unread_count: 0, account_id: 'acc-1' } as {
+      id: string
+      unread_count: number
+      account_id: string
+    } | null,
     upsertCalls: [] as { row: Record<string, unknown>; options: unknown }[],
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
     afterCallbacks: [] as (() => Promise<void> | void)[],
@@ -80,6 +84,8 @@ vi.mock('@supabase/supabase-js', () => ({
           }
         case 'conversations':
           // findOrCreateConversation: select().eq().eq().order().limit()
+          // `conversation: null` ⇒ el lookup no encuentra nada y el flujo
+          // crea la conversación (insert().select().single()).
           return {
             select: () => ({
               eq: () => ({
@@ -87,11 +93,25 @@ vi.mock('@supabase/supabase-js', () => ({
                   order: () => ({
                     limit: () =>
                       Promise.resolve({
-                        data: [h.state.conversation],
+                        data: h.state.conversation ? [h.state.conversation] : [],
                         error: null,
                       }),
                   }),
                 }),
+              }),
+            }),
+            insert: (row: Record<string, unknown>) => ({
+              select: () => ({
+                single: () =>
+                  Promise.resolve({
+                    data: {
+                      id: 'conv-new',
+                      unread_count: 0,
+                      account_id: 'acc-1',
+                      ...row,
+                    },
+                    error: null,
+                  }),
               }),
             }),
             update: () => ({
@@ -453,6 +473,35 @@ describe('inbound webhook: atomic unread bump (#369)', () => {
       name: 'bump_conversation_on_inbound',
       args: { p_conversation_id: 'conv-1' },
     })
+  })
+})
+
+describe('inbound webhook: billing metering (T2.5)', () => {
+  it('counts a freshly created conversation against the monthly quota', async () => {
+    h.state.conversation = null
+    await runWebhook()
+
+    const metered = h.state.rpcCalls.filter(
+      (c) => c.name === 'increment_usage',
+    )
+    expect(metered).toEqual([
+      {
+        name: 'increment_usage',
+        args: {
+          target_account_id: 'acc-1',
+          target_metric: 'conversations',
+          amount: 1,
+        },
+      },
+    ])
+  })
+
+  it('does NOT count when the conversation already existed', async () => {
+    await runWebhook()
+
+    expect(
+      h.state.rpcCalls.filter((c) => c.name === 'increment_usage'),
+    ).toEqual([])
   })
 })
 
