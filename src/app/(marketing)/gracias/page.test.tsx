@@ -17,7 +17,11 @@ import enMessages from "@app-messages";
 
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
-    createTranslator({ locale: "en", messages: enMessages, namespace }),
+    createTranslator({
+      locale: "en",
+      messages: enMessages,
+      namespace: namespace as never,
+    }),
 }));
 
 import GraciasPage, { generateMetadata } from "./page";
