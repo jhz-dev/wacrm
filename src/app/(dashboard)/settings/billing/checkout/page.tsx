@@ -42,6 +42,10 @@ import { getDateLocale } from "@/i18n/date-locale";
 import { formatCurrency } from "@/lib/currency";
 import { isPlanId, type PlanId } from "@/lib/billing/types";
 import type { PlanPayload } from "@/components/billing/types";
+import {
+  normalizeCheckoutResponse,
+  type CheckoutResponse,
+} from "./checkout-response";
 
 type Phase =
   | "loading"
@@ -66,15 +70,6 @@ interface CheckoutConfig {
     termsUrl: string;
     habeasDataUrl: string;
   } | null;
-}
-
-interface CheckoutResponse {
-  status?: string;
-  error?: string;
-  message?: string;
-  threeDsUrl?: string | null;
-  checkoutSessionId?: string;
-  invoice?: { number?: string; periodEnd?: string };
 }
 
 export default function CheckoutPage() {
@@ -180,7 +175,8 @@ function CheckoutPageInner() {
       body: JSON.stringify(body),
     });
     const payload = (await res.json().catch(() => null)) as CheckoutResponse | null;
-    return { ...(payload ?? {}), status: payload?.status ?? (res.ok ? "approved" : "error"), error: payload?.error ?? (res.ok ? undefined : String(res.status)) };
+    // FIX M5: body inválido/no-JSON → 'error', nunca approved implícito.
+    return normalizeCheckoutResponse(res, payload);
   }
 
   function handleResult(r: CheckoutResponse): "done" | "keep-polling" {

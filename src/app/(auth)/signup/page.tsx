@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { PLANS } from "@/lib/billing/plans";
 import type { PlanId } from "@/lib/billing/types";
 import { formatCurrency } from "@/lib/currency";
+import { buildSignupOptions } from "./signup-options";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
@@ -71,37 +72,21 @@ function SignupPageInner() {
 
     setLoading(true);
 
-    // Always name our own origin as the place the confirmation link
-    // returns to. Previously this was left unset unless an invite was
-    // involved, so Supabase fell back to its Site URL — which on a
-    // freshly-created or self-hosted project is `http://localhost:3000`
-    // (issue #595) — and even when the Site URL was right the link
-    // landed on `/` with an unexchanged `?code=`, so the user had to
-    // sign in again after verifying. /auth/callback exchanges the link
-    // for a session and forwards to `next` (issue #592). Supabase still
-    // has to allow this origin under Authentication → URL Configuration
-    // → Redirect URLs; see docs/auth-emails.md.
-    const next = inviteToken
-      ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
-    const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+    // FIX F6: la construcción de options vive en signup-options.ts
+    // (helper puro y testeado): el tier viaja en data.plan solo en
+    // signups sin invitación, y el redirect vuelve siempre a nuestro
+    // /auth/callback con el destino correcto.
+    const options = buildSignupOptions({
+      fullName,
+      inviteToken,
+      plan,
+      origin: window.location.origin,
+    });
 
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: {
-        data: {
-          full_name: fullName,
-          // El tier solo viaja en signups SIN invitación. Un signup
-          // invitado crea una cuenta personal transitoria que
-          // `redeem_invitation` borra al canjear; si esa cuenta
-          // tuviera un trial abierto, el data-guard de redeem (que
-          // desde 061 incluye `subscriptions`) bloquearía el canje
-          // para siempre. El invitado hereda el plan del invitador.
-          ...(inviteToken ? {} : { plan }),
-        },
-        emailRedirectTo,
-      },
+      options,
     });
 
     if (error) {

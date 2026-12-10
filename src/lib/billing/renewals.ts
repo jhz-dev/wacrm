@@ -243,18 +243,53 @@ export async function runDailyBilling(
       // 4) Invoice del ciclo: reutilizar la abierta del período que
       //    empieza al vencer el actual, o crearla.
       const periodStartDate = dateOnly(new Date(sub.current_period_end));
-      const { data: openRow } = await db
+      // FIX A1 (dunning infinito): la busca se hace por período en
+      // CUALQUIER estado, no solo `open`. Antes, una sub past_due cuya
+      // invoice del período ya estaba `failed` (dunning agotado) no
+      // matcheaba el filtro status='open' → el cron creaba una invoice
+      // NUEVA con attempts=0 y reiniciaba el ciclo de 4 cobros por día
+      // para siempre. Ahora: open → se reutiliza (el dunning sigue);
+      // paid → se cura la sub si quedó atrás (FIX MED-3); failed/void →
+      // el período está cerrado, cero cobros y cero invoices nuevas (la
+      // notificación de cierre ya se envió al agotar los intentos).
+      // FIX LOW-4: el filtro arranca por account_id para montar en el
+      // índice existente (idx_billing_invoices_account, 061); sin él,
+      // subscription_id+period_start harían seq scan por suscripción.
+      // La tenancy ya está garantizada (sub de la corrida), el filtro
+      // es redundante en resultado y no en costo.
+      const { data: periodRow } = await db
         .from("billing_invoices")
         .select("*")
+        .eq("account_id", sub.account_id)
         .eq("subscription_id", sub.id)
-        .eq("status", "open")
+        .eq("period_start", periodStartDate)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      let invoice =
-        openRow && (openRow as InvoiceRow).period_start === periodStartDate
-          ? (openRow as InvoiceRow)
-          : null;
+      const periodInvoice = (periodRow as InvoiceRow | null) ?? null;
+      if (periodInvoice && periodInvoice.status !== "open") {
+        if (periodInvoice.status === "paid") {
+          // FIX MED-3 (período paid sin reactivación): pago manual
+          // marcado paid por un operador, o fallo transitorio del
+          // UPDATE de la sub cuando la invoice pasó a paid. La sub
+          // quedó past_due con el período PAGADO y nada la reactivaba:
+          // el webhook early-returna en paid (capa 2 de idempotencia)
+          // antes de activateSubscription, y A1 hacía continue ciego.
+          // Curamos idempotentemente: active + períodos de la invoice,
+          // cero cobros. Al avanzar current_period_end la sub deja de
+          // estar vencida → esto corre una sola vez.
+          await db
+            .from("subscriptions")
+            .update({
+              status: "active",
+              current_period_start: periodInvoice.period_start,
+              current_period_end: periodInvoice.period_end,
+            })
+            .eq("id", sub.id);
+        }
+        continue; // FIX A1: período cerrado, no se renace el ciclo
+      }
+      let invoice = periodInvoice;
 
       if (!invoice) {
         const plan = await getPlanRow(db, sub.plan_id);

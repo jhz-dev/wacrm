@@ -61,6 +61,13 @@ interface State {
   /** Simula un ganador concurrente: el PRIMER insert de billing_invoices
    *  choca 23505 (y deja la fila del ganador) para forzar el reintento. */
   invoiceNumberConflictOnce: boolean;
+  /** F8: TODOS los numbers intentados en INSERTs de billing_invoices,
+   *  en orden — permite assertear que el reintento tras 23505 usa un
+   *  número distinto al primer intento. */
+  attemptedInvoiceNumbers: string[];
+  /** LOW-4: filtros de cada SELECT resuelto (then/maybeSingle), para
+   *  inspeccionar las queries que emite la corrida. */
+  queries: { table: string; filters: [string, unknown, string][] }[];
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -81,6 +88,8 @@ function makeDb(partial: Partial<State> = {}) {
     notifications: [],
     updates: [],
     invoiceNumberConflictOnce: false,
+    attemptedInvoiceNumbers: [],
+    queries: [],
     ...partial,
   };
   let idCounter = 0;
@@ -115,17 +124,27 @@ function makeDb(partial: Partial<State> = {}) {
         like: (c: string, v: unknown) => { filters.push([c, v, "like"]); return builder; },
         order: () => builder,
         limit: () => builder,
-        maybeSingle: async () => ({ data: matches(rows())[0] ?? null, error: null }),
+        maybeSingle: async () => {
+          // LOW-4: registrar los filtros de la query resuelta.
+          s.queries.push({ table, filters: filters.map((f) => [...f]) });
+          return { data: matches(rows())[0] ?? null, error: null };
+        },
         then: (
           resolve: (r: {
             data: Record<string, unknown>[];
             error: null;
           }) => unknown,
         ) =>
-          Promise.resolve().then(() =>
-            resolve({ data: matches(rows()), error: null }),
-          ),
+          Promise.resolve().then(() => {
+            s.queries.push({ table, filters: filters.map((f) => [...f]) });
+            return resolve({ data: matches(rows()), error: null });
+          }),
         insert: (row: Record<string, unknown>) => {
+          // F8: registrar cada number intentado (antes de decidir el
+          // resultado del INSERT).
+          if (table === "billing_invoices") {
+            s.attemptedInvoiceNumbers.push(String(row.number));
+          }
           // FIX M2 (test): primer insert de invoice choca 23505 y deja la
           // fila del "ganador concurrente" para que el re-escaneo suba el
           // número y el reintento use uno distinto.
@@ -314,6 +333,16 @@ describe("runDailyBilling — colisión de número de invoice (M2)", () => {
     // El reintento NO reusó el número que chocó (SUB-2027-000001 del ganador).
     expect(String(paid!.number)).not.toBe("SUB-2027-000001");
     expect(String(paid!.number)).toBe("SUB-2027-000002");
+    // F8: el fake registra los numbers intentados — tras el 23505, el
+    // intento 2 DEBE usar un número distinto al intento 1 (si el código
+    // reusara el número viejo, el segundo INSERT chocaría de nuevo en
+    // una DB real y la renovación se perdería).
+    expect(state.attemptedInvoiceNumbers).toHaveLength(2);
+    expect(state.attemptedInvoiceNumbers[0]).toBe("SUB-2027-000001");
+    expect(state.attemptedInvoiceNumbers[1]).not.toBe(
+      state.attemptedInvoiceNumbers[0],
+    );
+    expect(state.attemptedInvoiceNumbers[1]).toBe("SUB-2027-000002");
   });
 });
 
@@ -369,15 +398,29 @@ describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
     expect(calls[0].args.reference).toBe("SUB-2027-000001-R3");
   });
 
-  it("4.º cobro fallido → invoice failed + past_due + notificación", async () => {
+  it("agotar los 4 intentos → TRANSICIÓN active→past_due + invoice failed + notificación (F3)", async () => {
+    // FIX F3 (test): el fixture ANTERIOR nacía past_due y esperaba
+    // past_due — autoconfirmado, no probaba la transición. Ahora la sub
+    // nace `active` con el período vencido y se agotan los intentos.
     const { db, state } = makeDb({
-      subscriptions: [dueSub({ status: "past_due" })],
+      subscriptions: [dueSub()], // nace ACTIVE, período venció el 01-09
       invoices: [openInvoice({ attempts: 3, last_attempt_at: "2027-01-12T12:00:00Z" })],
     });
     const { gw, calls } = declinedGateway();
-    const report = await runDailyBilling(db, gw, new Date("2027-01-14T12:00:00Z")); // día +5
+
+    // Barrera negativa: día +4 (entre el 3.º y el 5.º día del schedule
+    // 0/1/3/5) NO se cobra.
+    await runDailyBilling(db, gw, new Date("2027-01-13T12:00:00Z"));
+    expect(calls).toHaveLength(0);
+    expect(state.subscriptions[0].status).toBe("active"); // todavía no penalizada
+    expect(state.invoices[0].status).toBe("open");
+
+    // Día +5: 4.º intento → agotado.
+    const report = await runDailyBilling(db, gw, new Date("2027-01-14T12:00:00Z"));
+    expect(calls).toHaveLength(1);
     expect(calls[0].args.reference).toBe("SUB-2027-000001-R4");
     expect(state.invoices[0].status).toBe("failed");
+    // La TRANSICIÓN es la prueba: active → past_due al agotar.
     expect(state.subscriptions[0].status).toBe("past_due");
     expect(
       state.notifications.some((n) => n.type === "billing_payment_failed"),
@@ -397,6 +440,111 @@ describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
       status: "active",
       current_period_end: "2027-02-09",
     });
+  });
+});
+
+describe("runDailyBilling — dunning agotado NO renace (A1)", () => {
+  it("sub past_due + invoice PAID del período → reactiva idempotente, 0 cobros (MED-3)", async () => {
+    // Pago manual marcado paid por operador, o fallo transitorio del
+    // UPDATE de sub tras invoice→paid: el período está pagado pero la
+    // sub quedó past_due. A1 trataba paid igual que failed/void
+    // (continue) → la sub no se reactivaba NUNCA (el webhook
+    // early-returna en paid antes de activate). La corrida debe curar:
+    // status active + períodos de la invoice, sin cobrar.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "paid",
+          attempts: 1,
+          paid_at: "2027-01-09T18:00:00Z",
+          last_attempt_at: "2027-01-09T18:00:00Z",
+          gateway_transaction_id: "txn-manual",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+
+    await runDailyBilling(db, gw, NOW);
+
+    expect(calls).toHaveLength(0); // cero cobros
+    expect(state.invoices).toHaveLength(1); // cero invoices nuevas
+    expect(state.subscriptions[0]).toMatchObject({
+      status: "active",
+      current_period_start: "2027-01-09",
+      current_period_end: "2027-02-09",
+    });
+  });
+
+  it("sub past_due + invoice failed del período → 0 cobros y 0 invoices nuevas", async () => {
+    // El bug: el paso 4 buscaba SOLO invoices `open`. Una sub past_due
+    // cuya invoice del período ya está `failed` (dunning agotado) no
+    // matcheaba → el cron creaba una invoice NUEVA con attempts=0 y
+    // reiniciaba el ciclo de 4 cobros… para siempre.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "failed",
+          attempts: 4,
+          last_attempt_at: "2027-01-14T12:00:00Z",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+
+    const report = await runDailyBilling(
+      db,
+      gw,
+      new Date("2027-01-15T12:00:00Z"), // día siguiente al agotamiento
+    );
+
+    expect(calls).toHaveLength(0); // cero cobros
+    expect(state.invoices).toHaveLength(1); // cero invoices nuevas
+    expect(state.invoices[0].status).toBe("failed"); // la failed intacta
+    expect(state.subscriptions[0].status).toBe("past_due");
+    expect(report.renewalsApproved).toBe(0);
+    expect(report.exhausted).toBe(0);
+    expect(report.retries).toBe(0);
+  });
+});
+
+describe("runDailyBilling — query del período (LOW-4)", () => {
+  it("la busca de la invoice del período filtra TAMBIÉN por account_id (monta en idx_billing_invoices_account)", async () => {
+    // Sin account_id, el filtro subscription_id+period_start no tiene
+    // índice (061 solo crea idx_billing_invoices_account) → seq scan
+    // por suscripción en la corrida diaria.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "failed",
+          attempts: 4,
+          last_attempt_at: "2027-01-14T12:00:00Z",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+    const { gw } = makeGateway();
+    await runDailyBilling(db, gw, new Date("2027-01-15T12:00:00Z"));
+
+    const periodQuery = state.queries.find(
+      (q) =>
+        q.table === "billing_invoices" &&
+        q.filters.some(([c]) => c === "period_start"),
+    );
+    expect(periodQuery).toBeTruthy();
+    expect(
+      periodQuery!.filters.some(
+        ([c, v]) => c === "account_id" && v === "acc-1",
+      ),
+    ).toBe(true);
+    expect(
+      periodQuery!.filters.some(
+        ([c, v]) => c === "subscription_id" && v === "sub-1",
+      ),
+    ).toBe(true);
   });
 });
 

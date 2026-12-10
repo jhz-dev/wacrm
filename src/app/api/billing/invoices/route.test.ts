@@ -12,6 +12,7 @@ import { createFakeDb } from "@/lib/flows/fake-db.test-helper";
 const h = vi.hoisted(() => ({
   ctx: null as unknown,
   throwUnauthorized: false,
+  throwForbidden: false,
 }));
 
 vi.mock("next/server", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/lib/auth/account", async (importOriginal) => {
     ...actual,
     getCurrentAccount: vi.fn(async () => {
       if (h.throwUnauthorized) throw new actual.UnauthorizedError();
+      if (h.throwForbidden) throw new actual.ForbiddenError();
       return h.ctx;
     }),
   };
@@ -48,6 +50,7 @@ type Res = {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.throwUnauthorized = false;
+  h.throwForbidden = false;
   const db = createFakeDb({
     billing_invoices: [
       {
@@ -111,5 +114,12 @@ describe("GET /api/billing/invoices", () => {
     h.throwUnauthorized = true;
     const res = (await GET()) as unknown as Res;
     expect(res.status).toBe(401);
+  });
+
+  it("sesión sin cuenta (ForbiddenError) → 403 vía toErrorResponse (F7)", async () => {
+    h.throwForbidden = true;
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBeTruthy();
   });
 });

@@ -133,6 +133,38 @@ describe("createWompiGateway — normalización", () => {
     expect(charge.statusMessage).toBe("Fondos insuficientes");
   });
 
+  it("charge mapea el contrato COMPLETO de createTransaction (F9)", async () => {
+    // Contrato de cobro del gateway: paymentSourceId = la fuente
+    // tokenizada (de la sesión en renovaciones/3DS), recurrent:true
+    // (COF que habilita los 3RI del cron), reference = número de la
+    // invoice con sufijo -R<n> por reintento, customer_email del
+    // perfil, amount_in_cents = precio del plan × 100.
+    const client = fakeWompiClient();
+    const gw = createWompiGateway(client as never);
+
+    await gw.charge({
+      reference: "SUB-2026-000001-R2",
+      amountInCents: 150_000 * 100, // precio del plan (COP) × 100
+      customerEmail: "owner@example.com",
+      sourceId: "3891",
+      acceptanceToken: "tok-terms",
+      acceptPersonalAuth: "tok-habeas",
+      recurrent: true,
+      description: "Suscripción Pro — partrio",
+    });
+
+    expect(client.createTransaction).toHaveBeenCalledWith({
+      reference: "SUB-2026-000001-R2",
+      amountInCents: 15_000_000,
+      customerEmail: "owner@example.com",
+      paymentSourceId: "3891",
+      acceptanceToken: "tok-terms",
+      acceptPersonalAuth: "tok-habeas",
+      recurrent: true,
+      paymentDescription: "Suscripción Pro — partrio",
+    });
+  });
+
   it("el provider declarado es 'wompi'", () => {
     const gw = createWompiGateway(fakeWompiClient() as never);
     expect(gw.provider).toBe("wompi");

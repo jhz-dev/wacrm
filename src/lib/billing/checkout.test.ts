@@ -98,6 +98,11 @@ interface DbState {
   invoicePaidUpdateError: { code: string; message: string } | null;
   insertedSubs: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
+  /** HIGH-1b: hook de concurrencia — se dispara UNA vez cuando un
+   *  SELECT listado (thenable) de billing_invoices ya computó sus filas
+   *  pero antes de resolverlas. Permite al test mutar el estado entre
+   *  el SELECT y el UPDATE siguiente (como haría un webhook concurrente). */
+  onInvoicesListSelect: (() => void) | null;
 }
 
 function makeDb(state: Partial<DbState> = {}) {
@@ -136,18 +141,22 @@ function makeDb(state: Partial<DbState> = {}) {
     invoicePaidUpdateError: null,
     insertedSubs: [],
     updates: [],
+    onInvoicesListSelect: null,
     ...state,
   };
   let idCounter = 0;
 
   const db = {
     from(table: string) {
-      const filters: [string, unknown][] = [];
+      const filters: [string, unknown, string][] = [];
       const matches = (rows: Record<string, unknown>[]) =>
         rows.filter((r) =>
-          filters.every(([c, v]) =>
-            Array.isArray(v) ? (v as unknown[]).includes(r[c]) : r[c] === v,
-          ),
+          filters.every(([c, v, op]) => {
+            if (op === "in") return (v as unknown[]).includes(r[c]);
+            if (op === "like")
+              return likeToRegex(String(v)).test(String(r[c] ?? ""));
+            return r[c] === v;
+          }),
         );
       const rowsOf = (): Record<string, unknown>[] => {
         switch (table) {
@@ -172,15 +181,41 @@ function makeDb(state: Partial<DbState> = {}) {
       const builder: Record<string, unknown> = {
         select: (_cols?: unknown, _opts?: unknown) => builder,
         eq: (c: string, v: unknown) => {
-          filters.push([c, v]);
+          filters.push([c, v, "eq"]);
           return builder;
         },
         in: (c: string, v: unknown) => {
-          filters.push([c, v]);
+          filters.push([c, v, "in"]);
+          return builder;
+        },
+        like: (c: string, p: unknown) => {
+          filters.push([c, p, "like"]);
           return builder;
         },
         order: () => builder,
         limit: () => builder,
+        // Los builders reales de Supabase son thenables: `await
+        // from().select().eq()` resuelve { data, error } con TODAS las
+        // filas matcheadas (el fake debe respetar ese contrato — M4 lo
+        // usa para listar invoices open previas).
+        then: (
+          resolve: (r: {
+            data: Record<string, unknown>[];
+            error: null;
+          }) => unknown,
+        ) =>
+          Promise.resolve().then(() => {
+            const data = matches(rowsOf()).map((r) => ({ ...r }));
+            // HIGH-1b: las filas YA se leyeron; el hook simula una
+            // escritura concurrente (webhook) que aterriza entre este
+            // SELECT y el UPDATE siguiente del caller.
+            if (table === "billing_invoices" && s.onInvoicesListSelect) {
+              const cb = s.onInvoicesListSelect;
+              s.onInvoicesListSelect = null;
+              cb();
+            }
+            resolve({ data, error: null });
+          }),
         maybeSingle: async () => ({
           data: snapshot(matches(rowsOf())[0]),
           error: null,
@@ -266,7 +301,12 @@ function makeDb(state: Partial<DbState> = {}) {
               return { matched: [], error: s.invoicePaidUpdateError };
             }
             const matched = matches(rowsOf());
-            s.updates.push({ table, id: filters[0]?.[1], patch });
+            // Fiel a SQL: un UPDATE cuyo WHERE no matchea filas no
+            // escribe nada — no se registra (HIGH-1b: el void
+            // condicional que perdió la carrera no cuenta como update).
+            if (matched.length > 0) {
+              s.updates.push({ table, id: filters[0]?.[1], patch });
+            }
             for (const row of matched) {
               Object.assign(row, patch);
             }
@@ -274,7 +314,7 @@ function makeDb(state: Partial<DbState> = {}) {
           };
           const chain: Record<string, unknown> = {
             eq: (c: string, v: unknown) => {
-              filters.push([c, v]);
+              filters.push([c, v, "eq"]);
               return chain;
             },
             // RETURNING: filas matcheadas (copias) tras aplicar el patch.
@@ -954,6 +994,229 @@ describe("runCheckout — claim atómico del período (A2)", () => {
 
     expect((err as CheckoutError).status).toBe(500);
     expect(state.invoices[0].status).toBe("void");
+  });
+});
+
+describe("runCheckout — invoices open huérfanas (M4)", () => {
+  it("3 intentos fallidos con tarjetas distintas + 1 aprobado → 1 paid y 3 void, cero open huérfanas", async () => {
+    // Cada reintento en un día distinto genera un período (y número)
+    // nuevos: sin el fix, cada día dejaba una invoice `open` que el
+    // dunning jamás toma (su condición period_start ===
+    // dateOnly(current_period_end) no matchea invoices nacidas en
+    // checkout) → huérfanas visibles para siempre en /settings/billing.
+    let cardN = 0;
+    let chargeN = 0;
+    const gw = makeGateway({
+      createSource: () => {
+        cardN += 1;
+        return { id: `src-${cardN}`, type: "CARD", status: "available" };
+      },
+      charge: () => {
+        chargeN += 1;
+        return chargeN < 4
+          ? {
+              id: `txn-${chargeN}`,
+              reference: "x",
+              status: "declined",
+              statusMessage: "Fondos insuficientes",
+              amountInCents: 15_000_000,
+              currency: "COP",
+            }
+          : {
+              id: "txn-4",
+              reference: "x",
+              status: "approved",
+              statusMessage: null,
+              amountInCents: 15_000_000,
+              currency: "COP",
+            };
+      },
+    });
+    const { db, state } = makeDb();
+
+    for (const day of ["11", "12", "13", "14"]) {
+      await runCheckout({
+        ...BASE,
+        cardToken: `tok_card_${day}`,
+        now: new Date(`2026-12-${day}T12:00:00Z`),
+        db: db as never,
+        gateway: gw as unknown as PaymentGateway,
+      });
+    }
+
+    expect(state.invoices).toHaveLength(4);
+    const byStatus = (s: string) =>
+      state.invoices.filter((i) => i.status === s);
+    expect(byStatus("paid")).toHaveLength(1);
+    expect(byStatus("void")).toHaveLength(3);
+    // Cero huérfanas: ninguna open sobrevive al checkout successivo.
+    expect(byStatus("open")).toHaveLength(0);
+    // La única no-void es la del último intento (el aprobado).
+    expect(byStatus("paid")[0].period_start).toBe("2026-12-14");
+  });
+
+  it("el void NO toca invoices de dunning SUB-<año>-<seq> — solo las nacidas en checkout (HIGH-2)", async () => {
+    // Escenario del hallazgo: sub past_due con dunning en curso
+    // (intento 1/4, invoice SUB-2026-000007 open). El usuario hace un
+    // checkout con otra tarjeta → el void sin filtro mataba la invoice
+    // de dunning; si la tarjeta nueva declinaba, A1 veía void y la sub
+    // quedaba en stall PARA SIEMPRE (el cron ya no la tocaba).
+    const dunning = openInvoiceThisPeriod({
+      id: "inv-dunning",
+      number: "SUB-2026-000007",
+      period_start: "2026-12-01",
+      period_end: "2027-01-01",
+      attempts: 1,
+      last_attempt_at: "2026-12-02T12:00:00Z",
+      failure_code: "DECLINED: Fondos insuficientes",
+      subscription_id: "sub-1",
+    });
+    const staleCheckout = openInvoiceThisPeriod({
+      id: "inv-checkout-vieja",
+      number: checkoutInvoiceNumber("acc-1", "2026-12-10"),
+      period_start: "2026-12-10",
+      period_end: "2027-01-10",
+    });
+    const gw = makeGateway({
+      charge: () => ({
+        id: "txn-d",
+        reference: "x",
+        status: "declined",
+        statusMessage: "Fondos insuficientes",
+        amountInCents: 15_000_000,
+        currency: "COP",
+      }),
+    });
+    const { db, state } = makeDb({ invoices: [dunning, staleCheckout] });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("declined");
+    // La invoice de dunning SOBREVIVE abierta e intacta: el cron sigue
+    // su curso (día 3 reintenta con -R3 sobre ella).
+    const d = state.invoices.find((i) => i.id === "inv-dunning")!;
+    expect(d.status).toBe("open");
+    expect(d.failure_code).toBe("DECLINED: Fondos insuficientes");
+    expect(d.attempts).toBe(1);
+    // La checkout vieja sí se voidea (M4 sigue valiendo para SUB-ACC-*).
+    const old = state.invoices.find((i) => i.id === "inv-checkout-vieja")!;
+    expect(old.status).toBe("void");
+  });
+
+  it("webhook marca paid entre el SELECT y el UPDATE del void → la invoice queda PAID, no void (HIGH-1b)", async () => {
+    // Escenario B: la invoice PSE del día anterior está open cuando el
+    // checkout la lista para voidar; entre el SELECT y el UPDATE el
+    // webhook de Wompi la marca paid (el PSE se acreditó). El UPDATE
+    // del void DEBE ser condicional (status='open'): si es por solo id,
+    // pisa el paid y el cliente paga dos veces.
+    const stale = openInvoiceThisPeriod({
+      id: "inv-pse",
+      number: checkoutInvoiceNumber("acc-1", "2026-12-10"),
+      period_start: "2026-12-10",
+      period_end: "2027-01-10",
+      gateway_transaction_id: "txn-pse",
+      failure_code: null,
+    });
+    const gw = makeGateway();
+    const { db, state } = makeDb({ invoices: [stale] });
+    state.onInvoicesListSelect = () => {
+      // El webhook concurrente acredita el PSE justo después del SELECT.
+      const row = state.invoices.find((i) => i.id === "inv-pse")!;
+      row.status = "paid";
+      row.paid_at = "2026-12-11T11:59:59Z";
+    };
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    const pse = state.invoices.find((i) => i.id === "inv-pse")!;
+    // La carrera la gana el paid: el void no la pisa.
+    expect(pse.status).toBe("paid");
+    expect(pse.failure_code ?? null).toBeNull();
+    // Y ningún update la volvió void.
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
+  });
+
+  it("la invoice reutilizada por un reintento same-day NO se voidea a sí misma", async () => {
+    // Camino retryable (23505 + failure_code): reusa la MISMA invoice
+    // con referencia -R2; no hay insert fresco, así que nada se voidea.
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0].status).toBe("paid");
+    // GAP-1: NINGÚN update sobre la invoice reutilizada lleva void —
+    // el reintento no pasa por voidStaleOpenInvoices (no inserta).
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
+  });
+
+  it("reintento same-day DECLINED → la invoice reutilizada permanece open, ningún void (GAP-1)", async () => {
+    const gw = makeGateway({
+      charge: () => ({
+        id: "txn-d2",
+        reference: "x",
+        status: "declined",
+        statusMessage: "Fondos insuficientes",
+        amountInCents: 15_000_000,
+        currency: "COP",
+      }),
+    });
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("declined");
+    expect(state.invoices).toHaveLength(1);
+    // Sigue open y reintentable por el dunning del cron: el ciclo no se
+    // cierra en falso con un void.
+    expect(state.invoices[0].status).toBe("open");
+    expect(state.invoices[0].attempts).toBe(2);
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
   });
 });
 

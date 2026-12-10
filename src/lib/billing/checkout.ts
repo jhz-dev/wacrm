@@ -185,6 +185,60 @@ export function isUniqueViolation(error: unknown): boolean {
 // runCheckout
 // ------------------------------------------------------------
 
+/** FIX M4: anula las invoices `open` previas de la cuenta (cualquiera
+ *  salvo `keepInvoiceId`) cuando un checkout crea una invoice fresca.
+ *  FIX HIGH-2: solo las nacidas en CHECKOUT (`SUB-ACC-…` de
+ *  checkoutInvoiceNumber). Las secuenciales `SUB-<año>-<seq>` del cron
+ *  quedan fuera: si la sub está past_due con dunning en curso y el
+ *  usuario prueba otra tarjeta, voidar la invoice de dunning la
+ *  mata — y si el intento nuevo declina, el cron (A1) ve el período
+ *  cerrado y la suscripción queda en stall para siempre. */
+async function voidStaleOpenInvoices(
+  db: SupabaseClient,
+  accountId: string,
+  keepInvoiceId: string,
+): Promise<void> {
+  const { data: staleRows, error } = await db
+    .from("billing_invoices")
+    .select("id")
+    .eq("account_id", accountId)
+    .eq("status", "open")
+    .like("number", "SUB-ACC-%");
+  if (error) {
+    console.error("[checkout] no se pudieron listar invoices open previas:", error);
+    return;
+  }
+  for (const row of (staleRows ?? []) as { id: unknown }[]) {
+    const staleId = String(row.id);
+    if (staleId === keepInvoiceId) continue;
+    // FIX HIGH-1(b): UPDATE condicional (status='open' en el WHERE, no
+    // read-then-act por id solo). Entre el SELECT de arriba y este
+    // UPDATE, el webhook de Wompi puede acreditar un PSE pendiente y
+    // marcar la invoice `paid`; el void incondicional la pisaba y el
+    // cliente quedaba cobrado dos veces. Si 0 filas matchean, la
+    // carrera la ganó el paid — no se toca.
+    const { data: voided, error: voidError } = await db
+      .from("billing_invoices")
+      .update({
+        status: "void",
+        failure_code: "VOIDED: reemplazada por un checkout más reciente",
+      })
+      .eq("id", staleId)
+      .eq("status", "open")
+      .select("id");
+    if (voidError) {
+      console.error(
+        `[checkout] no se pudo voidar la invoice huérfana ${staleId}:`,
+        voidError,
+      );
+    } else if (!voided || voided.length === 0) {
+      console.warn(
+        `[checkout] la invoice ${staleId} cambió de estado antes del void (cobro acreditado en vuelo) — se deja intacta`,
+      );
+    }
+  }
+}
+
 export async function runCheckout(
   args: RunCheckoutArgs,
 ): Promise<CheckoutResult> {
@@ -362,6 +416,17 @@ export async function runCheckout(
 
     if (!insertError) {
       invoice = inserted as Record<string, unknown>;
+      // FIX M4 (invoices open huérfanas): cada reintento con otra
+      // tarjeta en un día distinto genera un período (y número) nuevos
+      // → una invoice `open` fresca. Las anteriores quedan huérfanas
+      // para siempre: el dunning del cron solo toma invoices con
+      // period_start === dateOnly(current_period_end) y las nacidas en
+      // checkout no matchean. Al crear la nueva, las `open` previas de
+      // la cuenta se anulan (void): exactamente una invoice viva por
+      // ciclo en /settings/billing. El retry same-day NO pasa por acá
+      // (reusa la invoice existente con referencia -R<n>, nada que
+      // voidar).
+      await voidStaleOpenInvoices(db, accountId, String(invoice.id));
     } else if (!isUniqueViolation(insertError)) {
       console.error("[checkout] invoice insert falló:", insertError);
       throw new CheckoutError(500, t("gatewayError"));
