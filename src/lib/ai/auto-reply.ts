@@ -58,10 +58,14 @@ interface DispatchArgs {
    *  "didn't understand the audio" apology plus a handoff to a human.
    *  Never throws; the webhook's 200 to Meta is untouchable. */
   inboundAudio?: { mediaId: string; mimeType?: string | null }
-  /** Set when the inbound is a WhatsApp IMAGE. The photo is downloaded
-   *  from Meta and inlined as a base64 data URL on the customer's turn
-   *  (`vision.ts` decides size caps; `generateReply` routes the call to
-   *  a vision-capable model when the account's one is text-only). ANY
+  /** Set when the inbound is a WhatsApp IMAGE. Happy path (FIX 4b): the
+   *  webhook already mirrored the photo to the durable public `chat-media`
+   *  bucket during persistence, so `mediaUrl` (when it's an absolute
+   *  http(s) URL) is handed straight to the provider — no second Meta
+   *  download, no base64 inflation. Otherwise the photo is downloaded
+   *  from Meta and inlined as a data URL (capped by
+   *  VISION_MAX_IMAGE_BYTES); `generateReply` routes the call to a
+   *  vision-capable model when the account's one can't see images. ANY
    *  failure — oversize, download, credentials, non-image MIME —
    *  degrades to a "[Imagen adjunta] (el modelo no pudo ver la imagen)"
    *  text turn so the reply still goes out. Never throws. */
@@ -69,6 +73,10 @@ interface DispatchArgs {
     mediaId: string
     mimeType?: string | null
     caption?: string | null
+    /** Persisted `messages.media_url`: the public chat-media mirror URL,
+     *  the expiring relative proxy path, or null. Only absolute http(s)
+     *  URLs are provider-fetchable and skip the download leg. */
+    mediaUrl?: string | null
   }
 }
 
@@ -257,7 +265,7 @@ export async function dispatchInboundToAiReply(
       knowledge,
     })
 
-    const { text, handoff, usage } = await generateReply({
+    const { text, handoff, usage, modelUsed } = await generateReply({
       config,
       systemPrompt,
       messages,
@@ -267,13 +275,15 @@ export async function dispatchInboundToAiReply(
     // never adds latency to the customer-facing send: `logAiUsage`
     // swallows its own errors, so the floating promise can't reject.
     // Logged regardless of handoff — the provider call happened either
-    // way.
+    // way. FIX 3: `modelUsed`, not `config.model` — an image turn may
+    // have been routed to the vision fallback, and the log must name the
+    // model that actually burned the tokens.
     void logAiUsage(db, {
       accountId,
       conversationId,
       mode: 'auto_reply',
       provider: config.provider,
-      model: config.model,
+      model: modelUsed,
       usage,
     })
 
@@ -536,23 +546,40 @@ async function transcribeVoiceNote(
 }
 
 /**
- * Turn an inbound WhatsApp image into the customer's context turn:
- * getMediaUrl → size guard → downloadMedia → base64 data URL on an
- * `image_url` part, with the "[Imagen adjunta: …]" marker + caption as
- * the accompanying text part (same convention as voice transcripts).
+ * Turn an inbound WhatsApp image into the customer's context turn, with
+ * the "[Imagen adjunta: …]" marker + caption as the accompanying text
+ * part (same convention as voice transcripts).
  *
- * NEVER throws — every failure class (oversize per Meta's file_size or
- * the downloaded byte count, download/credentials error, non-image
- * MIME) returns a degraded TEXT turn carrying `IMAGE_UNSEEN_NOTE`, so
- * the model at least knows a photo arrived and the dispatch keeps its
- * contract with the webhook. One deadline (`visionTotalTimeoutMs`)
- * covers both Meta legs; they have no timeout of their own and this
- * runs inside the after() block's 60 s budget.
+ * Source preference (FIX 4b):
+ *  1. The durable PUBLIC mirror URL persisted by the webhook
+ *     (`messages.media_url` → `chat-media` bucket) — handed straight to
+ *     the provider as an http(s) `image_url`. Zero Meta calls, zero
+ *     base64, zero heap spike: the photo was already downloaded once
+ *     during persistence. OpenAI/OpenAI-compatible accept an http URL in
+ *     `image_url.url`; the Anthropic adapter maps it to its `url` image
+ *     source (both verified 2026-12-10). A RELATIVE proxy path
+ *     (`/api/whatsapp/media/<id>`) is not provider-fetchable — it falls
+ *     through to leg 2.
+ *  2. Download from Meta (getMediaUrl → transfer cap → downloadMedia)
+ *     and inline as a base64 data URL, capped by VISION_MAX_IMAGE_BYTES.
+ *
+ * NEVER throws — every failure class (oversize per Meta's file_size, per
+ * Content-Length, or per downloaded byte count; download/credentials
+ * error; non-image MIME) returns a degraded TEXT turn carrying
+ * `IMAGE_UNSEEN_NOTE`, so the model at least knows a photo arrived and
+ * the dispatch keeps its contract with the webhook. One deadline
+ * (`visionTotalTimeoutMs`) covers both Meta legs; they have no timeout
+ * of their own and this runs inside the after() block's 60 s budget.
  */
 async function buildImageTurn(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
-  image: { mediaId: string; mimeType?: string | null; caption?: string | null },
+  image: {
+    mediaId: string
+    mimeType?: string | null
+    caption?: string | null
+    mediaUrl?: string | null
+  },
 ): Promise<ChatMessage> {
   const caption = image.caption?.trim() || null
   const degrade = (mimeType?: string | null): ChatMessage => ({
@@ -560,6 +587,36 @@ async function buildImageTurn(
     content: formatImageTurn({ mimeType, caption, imageAttached: false }),
   })
 
+  // Leg 1 — the mirrored public URL (happy path; see the doc above).
+  const mirrorUrl = image.mediaUrl?.trim() ?? ''
+  if (/^https?:\/\//i.test(mirrorUrl)) {
+    const mirrorMime = (image.mimeType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    if (mirrorMime && !mirrorMime.startsWith('image/')) {
+      console.warn(
+        `[ai auto-reply] media ${image.mediaId} is ${mirrorMime}, not an image — degrading to text.`,
+      )
+      return degrade(mirrorMime)
+    }
+    return {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: formatImageTurn({
+            mimeType: mirrorMime || null,
+            caption,
+            imageAttached: true,
+          }),
+        },
+        { type: 'image_url', image_url: { url: mirrorUrl } },
+      ],
+    }
+  }
+
+  // Leg 2 — download from Meta and inline as a data URL.
   try {
     const { accessToken } = await loadAccountMetaCredentials(db, accountId)
     const deadline = AbortSignal.timeout(visionTotalTimeoutMs())

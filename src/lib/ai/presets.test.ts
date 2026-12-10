@@ -133,6 +133,28 @@ describe('buildPresetAiConfig', () => {
     expect(() => buildPresetAiConfig('   ')).toThrow(/api key/i)
   })
 
+  it('wires the preset visionModel into the config (FIX 2)', () => {
+    const config = buildPresetAiConfig('sk-or-v1-test')
+    expect(config.visionModel).toBe(PRESET_PARTRIO.visionModel)
+  })
+
+  it('drops the OpenRouter visionModel when the baseUrl is overridden to another gateway', () => {
+    // An OpenRouter model ID on a Groq/Together/vLLM gateway is a
+    // guaranteed 400 — the preset must not smuggle it across hosts.
+    const config = buildPresetAiConfig('sk-groq', {
+      baseUrl: 'https://api.groq.com/openai/v1',
+    })
+    expect(config.visionModel).toBeNull()
+  })
+
+  it('keeps an explicit visionModel override regardless of host', () => {
+    const config = buildPresetAiConfig('sk-groq', {
+      baseUrl: 'https://api.groq.com/openai/v1',
+      visionModel: 'meta-llama/llama-4-scout',
+    })
+    expect(config.visionModel).toBe('meta-llama/llama-4-scout')
+  })
+
   it('never persists an unresolved placeholder in the default systemPrompt', () => {
     const config = buildPresetAiConfig('sk-test')
     expect(config.systemPrompt).not.toContain('{{')
@@ -198,6 +220,7 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
       text: '¡Hola! Con gusto te ayudo.',
       handoff: false,
       usage: { promptTokens: 120, completionTokens: 10, totalTokens: 130 },
+      modelUsed: 'deepseek/deepseek-v4-flash',
     })
     expect(fetchMock).toHaveBeenCalledOnce()
 
@@ -246,6 +269,33 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
 
     expect(result.handoff).toBe(true)
     expect(result.text).toBe('')
+  })
+
+  it('routes a preset image turn through the preset visionModel (FIX 2 E2E)', async () => {
+    const { config, systemPrompt } = autoReplyPath('Gimnasio La Colina')
+
+    const result = await generateReply({
+      config,
+      systemPrompt,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '[Imagen adjunta: image/jpeg] el comprobante' },
+            {
+              type: 'image_url',
+              image_url: { url: 'data:image/jpeg;base64,/9j/fake' },
+            },
+          ],
+        },
+      ],
+    })
+
+    // The preset's own visionModel — not dead config anymore.
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.model).toBe(PRESET_PARTRIO.visionModel)
+    expect(result.modelUsed).toBe(PRESET_PARTRIO.visionModel)
+    expect(JSON.stringify(body.messages)).toContain('image_url')
   })
 
   it('gives Colombian Spanish explicit precedence in the composed prompt', () => {

@@ -107,7 +107,7 @@ export async function POST(request: Request) {
       knowledge,
     })
 
-    const { text, usage } = await generateReply({ config, systemPrompt, messages })
+    const { text, usage, modelUsed } = await generateReply({ config, systemPrompt, messages })
 
     // Record spend on the account's BYO key. Best-effort + via the
     // service role (the log has no `authenticated` INSERT policy). This
@@ -116,13 +116,15 @@ export async function POST(request: Request) {
     //    if the service-role key is unset — that must not 500 the draft);
     //  - it's fire-and-forget (`void`), not awaited, so the response
     //    isn't held for a DB round-trip.
+    // `modelUsed`, not `config.model`: an image turn may have routed to
+    // the vision fallback (FIX 3).
     try {
       void logAiUsage(supabaseAdmin(), {
         accountId,
         conversationId,
         mode: 'draft',
         provider: config.provider,
-        model: config.model,
+        model: modelUsed,
         usage,
       })
     } catch (logErr) {

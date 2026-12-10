@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
     updates: [] as { payload: Record<string, unknown> }[],
+    usageInserts: [] as Record<string, unknown>[],
   },
 }))
 
@@ -56,6 +57,14 @@ vi.mock('./admin-client', () => ({
             Promise.resolve({ data: h.state.autoResponders, error: null }),
         }
         return chain
+      }
+      if (table === 'ai_usage_log') {
+        return {
+          insert: (row: Record<string, unknown>) => {
+            h.state.usageInserts.push(row)
+            return Promise.resolve({ error: null })
+          },
+        }
       }
       if (table === 'messages') {
         const chain = {
@@ -148,6 +157,7 @@ beforeEach(() => {
   h.state.claim = true
   h.state.rpcCalls = []
   h.state.updates = []
+  h.state.usageInserts = []
   h.state.latestInbound = [{ message_id: 'wamid.img-1' }]
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([
@@ -380,5 +390,84 @@ describe('dispatchInboundToAiReply — image transfer cap', () => {
     await expect(dispatchInboundToAiReply(IMAGE_ARGS)).resolves.toBeUndefined()
     expect(h.generateReply).toHaveBeenCalledOnce()
     expect(lastTurn().content).toContain(IMAGE_UNSEEN_NOTE)
+  })
+})
+
+describe('dispatchInboundToAiReply — usage log honesty (FIX 3)', () => {
+  it('logs the model that ACTUALLY served the call, not config.model', async () => {
+    // config.model is deepseek; generateReply reports it routed the image
+    // turn to the vision fallback. ai_usage_log must record the truth or
+    // cost attribution lies.
+    h.generateReply.mockResolvedValue({
+      text: '¡Recibimos tu comprobante!',
+      handoff: false,
+      usage: { promptTokens: 900, completionTokens: 30, totalTokens: 930 },
+      modelUsed: 'google/gemini-3.5-flash',
+    })
+
+    await dispatchInboundToAiReply(IMAGE_ARGS)
+
+    expect(h.state.usageInserts).toHaveLength(1)
+    expect(h.state.usageInserts[0].model).toBe('google/gemini-3.5-flash')
+    expect(h.state.usageInserts[0].model).not.toBe('deepseek/deepseek-v4-flash')
+  })
+})
+
+describe('dispatchInboundToAiReply — mirrored image URL (FIX 4)', () => {
+  const MIRROR_URL =
+    'https://cdn.test/chat-media/account-acc-1/inbound/media-img-1-image-1700000000.jpg'
+  const MIRROR_ARGS = {
+    ...ARGS,
+    inboundImage: {
+      mediaId: 'media-img-1',
+      mimeType: 'image/jpeg',
+      caption: 'el comprobante de pago',
+      mediaUrl: MIRROR_URL,
+    },
+  }
+
+  it('uses the durable mirror URL directly — zero Meta media calls, zero base64', async () => {
+    await dispatchInboundToAiReply(MIRROR_ARGS)
+
+    // The mirror already downloaded the bytes during persistence; going
+    // back to Meta would be a second download for the same photo.
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+    expect(h.downloadMedia).not.toHaveBeenCalled()
+
+    const parts = lastTurn().content as any[]
+    expect(parts[0]).toEqual({
+      type: 'text',
+      text: '[Imagen adjunta: image/jpeg] el comprobante de pago',
+    })
+    expect(parts[1]).toEqual({ type: 'image_url', image_url: { url: MIRROR_URL } })
+    expect(h.engineSendText).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to the Meta download when the persisted URL is the expiring proxy path', async () => {
+    await dispatchInboundToAiReply({
+      ...MIRROR_ARGS,
+      inboundImage: {
+        ...MIRROR_ARGS.inboundImage,
+        mediaUrl: '/api/whatsapp/media/media-img-1',
+      },
+    })
+
+    // A relative proxy path is not fetchable by a provider — the bytes
+    // must be inlined instead.
+    expect(h.getMediaUrl).toHaveBeenCalledOnce()
+    expect(h.downloadMedia).toHaveBeenCalledOnce()
+    const parts = lastTurn().content as any[]
+    expect(parts[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/)
+  })
+
+  it('falls back to the Meta download when there is no mirror at all', async () => {
+    await dispatchInboundToAiReply({
+      ...MIRROR_ARGS,
+      inboundImage: { ...MIRROR_ARGS.inboundImage, mediaUrl: null },
+    })
+
+    expect(h.downloadMedia).toHaveBeenCalledOnce()
+    const parts = lastTurn().content as any[]
+    expect(parts[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/)
   })
 })

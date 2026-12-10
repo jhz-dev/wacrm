@@ -10,7 +10,14 @@ import type { AiConfig, ChatMessage } from './types'
 // "a URL of the image or the base64 encoded image data") and the
 // Anthropic Messages SDK types (`ImageBlockParam` with a
 // `Base64ImageSource` — media_type restricted to jpeg/png/gif/webp —
-// or a URL source).
+// or a `URLImageSource`).
+
+// The openai-compatible adapter runs every request through the SSRF
+// guard, which does a real DNS lookup. Pin the lookup to a public IP so
+// the routing tests below exercise the full guard without network.
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async () => [{ address: '104.18.11.2', family: 4 }]),
+}))
 
 function config(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
@@ -108,13 +115,13 @@ describe('generateReply — openai-compatible part serialization + routing', () 
     ])
   })
 
-  it('routes an image turn away from the text-only preset model to the vision default', async () => {
+  it('routes an image turn away from the text-only preset model to the vision default (OpenRouter only)', async () => {
     fetchMock.mockResolvedValue(openAiOk())
-    await generateReply({
+    const res = await generateReply({
       config: config({
         provider: 'openai_compatible',
         model: 'deepseek/deepseek-v4-flash',
-        baseUrl: 'https://8.8.8.8/v1',
+        baseUrl: 'https://openrouter.ai/api/v1',
       }),
       systemPrompt: 'sys',
       messages: [IMAGE_TURN],
@@ -124,6 +131,63 @@ describe('generateReply — openai-compatible part serialization + routing', () 
     expect(body.model).toBe('google/gemini-3.5-flash')
     // The image survives the routing.
     expect(JSON.stringify(body.messages)).toContain('image_url')
+    // FIX 3: the result reports the model that ACTUALLY served the call.
+    expect(res.modelUsed).toBe('google/gemini-3.5-flash')
+  })
+
+  it('reports modelUsed = config.model when nothing was routed', async () => {
+    fetchMock.mockResolvedValue(openAiOk())
+    const res = await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        baseUrl: 'https://8.8.8.8/v1',
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'hola' }],
+    })
+    expect(res.modelUsed).toBe('deepseek/deepseek-v4-flash')
+  })
+
+  it('prefers config.visionModel over env and the built-in default (FIX 2)', async () => {
+    vi.stubEnv('AI_VISION_MODEL', 'env/should-lose')
+    fetchMock.mockResolvedValue(openAiOk())
+    await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        visionModel: 'account/custom-vision-model',
+      }),
+      systemPrompt: 'sys',
+      messages: [IMAGE_TURN],
+    })
+    expect(sentBody().model).toBe('account/custom-vision-model')
+  })
+
+  it('NEVER sends an OpenRouter model ID to a BYOK gateway (FIX 1)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockResolvedValue(openAiOk())
+    await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        baseUrl: 'https://api.groq.com/openai/v1',
+      }),
+      systemPrompt: 'sys',
+      messages: [IMAGE_TURN],
+    })
+    // The call went to the account's OWN gateway...
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toContain('api.groq.com')
+    const body = JSON.parse(opts.body)
+    // ...with the account's OWN model — no phantom gemini swap — and the
+    // image degraded to the annotated text turn instead.
+    expect(body.model).toBe('deepseek/deepseek-v4-flash')
+    expect(JSON.stringify(body)).not.toContain('gemini')
+    expect(JSON.stringify(body)).not.toContain('image_url')
+    expect(body.messages[1].content).toContain('el modelo no pudo ver la imagen')
+    expect(warn).toHaveBeenCalled()
   })
 
   it('honours the AI_VISION_MODEL override', async () => {
@@ -167,10 +231,26 @@ describe('generateReply — vision-less model without a fallback', () => {
       messages: [IMAGE_TURN],
     })
     expect(res.text).toBe('ok')
+    expect(res.modelUsed).toBe('deepseek/deepseek-chat')
     const body = sentBody()
     expect(JSON.stringify(body)).not.toContain('image_url')
     expect(body.messages[1].content).toContain('el modelo no pudo ver la imagen')
     expect(body.messages[1].content).toContain('vea el comprobante')
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('treats an UNKNOWN model as vision-less and strips (L3 bias)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockResolvedValue(openAiOk())
+    await generateReply({
+      config: config({ provider: 'openai', model: 'llama-3.3-70b' }),
+      systemPrompt: 'sys',
+      messages: [IMAGE_TURN],
+    })
+    const body = sentBody()
+    expect(body.model).toBe('llama-3.3-70b')
+    expect(JSON.stringify(body)).not.toContain('image_url')
+    expect(body.messages[1].content).toContain('el modelo no pudo ver la imagen')
     expect(warn).toHaveBeenCalled()
   })
 
@@ -218,7 +298,7 @@ describe('generateReply — anthropic part serialization', () => {
   it('passes an http(s) image URL through as an anthropic url source', async () => {
     fetchMock.mockResolvedValue(anthropicOk())
     await generateReply({
-      config: config({ provider: 'anthropic' }),
+      config: config({ provider: 'anthropic', model: 'claude-haiku-4-5-20251001' }),
       systemPrompt: 'sys',
       messages: [
         {
@@ -243,7 +323,7 @@ describe('generateReply — anthropic part serialization', () => {
   it('degrades a mime Anthropic cannot accept to a text note instead of crashing', async () => {
     fetchMock.mockResolvedValue(anthropicOk())
     await generateReply({
-      config: config({ provider: 'anthropic' }),
+      config: config({ provider: 'anthropic', model: 'claude-haiku-4-5-20251001' }),
       systemPrompt: 'sys',
       messages: [
         {

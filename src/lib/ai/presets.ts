@@ -1,5 +1,5 @@
 import type { AiConfig, AiProvider } from './types'
-import { DEFAULT_VISION_MODEL } from './vision'
+import { DEFAULT_VISION_MODEL, isOpenRouterBaseUrl } from './vision'
 
 // ============================================================
 // partrio product presets (decision D7).
@@ -121,10 +121,22 @@ export function buildPresetAiConfig(
       'buildPresetAiConfig requires the account API key — the preset deliberately ships no secret.',
     )
   }
+  // The preset's visionModel is an OpenRouter model ID (FIX 2): it only
+  // makes sense while the account actually talks to OpenRouter. When the
+  // caller overrides baseUrl to another gateway, drop it (routing then
+  // degrades to env/strip instead of sending a phantom model ID) unless
+  // the caller supplies a visionModel that exists on THEIR host.
+  const baseUrl = overrides.baseUrl ?? PRESET_PARTRIO.baseUrl
+  const visionModel =
+    overrides.visionModel !== undefined
+      ? overrides.visionModel
+      : isOpenRouterBaseUrl(baseUrl)
+        ? PRESET_PARTRIO.visionModel
+        : null
   return {
     provider: PRESET_PARTRIO.provider,
     model: PRESET_PARTRIO.model,
-    baseUrl: PRESET_PARTRIO.baseUrl,
+    baseUrl,
     apiKey,
     systemPrompt: buildPartrioSystemPrompt(),
     isActive: true,
@@ -132,6 +144,7 @@ export function buildPresetAiConfig(
     autoReplyMaxPerConversation: 3,
     handoffAgentId: null,
     embeddingsApiKey: null,
+    visionModel,
     ...overrides,
   }
 }

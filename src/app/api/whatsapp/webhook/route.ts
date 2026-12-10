@@ -971,6 +971,11 @@ async function processMessage(
             mediaId: message.image!.id,
             mimeType: message.image!.mime_type,
             caption: message.image!.caption ?? null,
+            // The persisted mirror URL: the durable public chat-media URL
+            // when mirroring succeeded, else the expiring relative proxy
+            // path. buildImageTurn uses only absolute http(s) URLs and
+            // falls back to a Meta download for anything else.
+            mediaUrl: mediaUrl ?? null,
           }
         : undefined,
     })

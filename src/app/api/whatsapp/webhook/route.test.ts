@@ -1295,9 +1295,23 @@ describe('inbound webhook: photo AI dispatch (vision)', () => {
           mediaId: 'media-img-9',
           mimeType: 'image/jpeg',
           caption: 'el comprobante',
+          // The durable chat-media mirror URL rides along so the vision
+          // leg can skip re-downloading from Meta (FIX 4b).
+          mediaUrl: expect.stringContaining('https://cdn.test/chat-media/'),
         }),
       }),
     )
+  })
+
+  it('passes the expiring proxy path when mirroring is off — the vision leg falls back to Meta', async () => {
+    h.state.mirrorInboundMedia = false
+
+    await runWebhook(PHOTO_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0].inboundImage).toMatchObject({
+      mediaId: 'media-img-9',
+      mediaUrl: '/api/whatsapp/media/media-img-9',
+    })
   })
 
   it('dispatches a caption-less photo — no text, still vision fuel', async () => {

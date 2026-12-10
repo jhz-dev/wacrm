@@ -3,6 +3,7 @@ import {
   DEFAULT_VISION_MODEL,
   VISION_DEFAULT_MAX_IMAGE_BYTES,
   imageDataUrl,
+  isOpenRouterBaseUrl,
   modelSupportsVision,
   resolveVisionModel,
   stripImageParts,
@@ -68,10 +69,12 @@ describe('formatImageTurn (defaults.ts)', () => {
 })
 
 describe('visionMaxImageBytes', () => {
-  it('defaults to 4 MB', () => {
+  it('defaults to 2 MB', () => {
+    // WhatsApp recompresses inbound photos (typical 100–500 KB), so 2 MB
+    // is ample headroom while halving the RAM/base64 footprint vs 4 MB.
     delete process.env.VISION_MAX_IMAGE_BYTES
-    expect(VISION_DEFAULT_MAX_IMAGE_BYTES).toBe(4 * 1024 * 1024)
-    expect(visionMaxImageBytes()).toBe(4 * 1024 * 1024)
+    expect(VISION_DEFAULT_MAX_IMAGE_BYTES).toBe(2 * 1024 * 1024)
+    expect(visionMaxImageBytes()).toBe(2 * 1024 * 1024)
   })
 
   it('honours VISION_MAX_IMAGE_BYTES and rejects junk', () => {
@@ -108,38 +111,79 @@ describe('modelSupportsVision', () => {
     )
   })
 
-  it('assumes vision for everything else (modern chat defaults)', () => {
+  it('recognises the known vision-capable families', () => {
     expect(modelSupportsVision('gpt-5.4-mini')).toBe(true)
+    expect(modelSupportsVision('gpt-4o-mini')).toBe(true)
     expect(modelSupportsVision('claude-haiku-4-5-20251001')).toBe(true)
     expect(modelSupportsVision('google/gemini-3.5-flash')).toBe(true)
+    expect(modelSupportsVision('meta-llama/llama-4-scout')).toBe(true)
+  })
+
+  it('treats UNKNOWN models as vision-less — degrade, never assume (L3)', () => {
+    // An unknown model that secretly supports images costs a routed
+    // fallback call; an unknown text-only model fed image parts costs a
+    // provider 400 and a silent thread. The asymmetry decides the bias.
+    expect(modelSupportsVision('llama-3.3-70b')).toBe(false)
+    expect(modelSupportsVision('my-local-model')).toBe(false)
+    expect(modelSupportsVision('mistral-small-3.1')).toBe(false)
+    expect(modelSupportsVision('')).toBe(false)
+  })
+})
+
+describe('isOpenRouterBaseUrl', () => {
+  it('recognises openrouter.ai and its subdomains', () => {
+    expect(isOpenRouterBaseUrl('https://openrouter.ai/api/v1')).toBe(true)
+    expect(isOpenRouterBaseUrl('https://openrouter.ai')).toBe(true)
+    expect(isOpenRouterBaseUrl('https://eu.openrouter.ai/api/v1')).toBe(true)
+  })
+
+  it('rejects other hosts, junk and nullish values', () => {
+    expect(isOpenRouterBaseUrl('https://api.groq.com/openai/v1')).toBe(false)
+    expect(isOpenRouterBaseUrl('https://notopenrouter.ai')).toBe(false)
+    expect(isOpenRouterBaseUrl('https://openrouter.ai.evil.example')).toBe(false)
+    expect(isOpenRouterBaseUrl('not a url')).toBe(false)
+    expect(isOpenRouterBaseUrl(null)).toBe(false)
+    expect(isOpenRouterBaseUrl(undefined)).toBe(false)
   })
 })
 
 describe('resolveVisionModel', () => {
-  it('returns the OpenRouter multimodal default for openai_compatible', () => {
+  const OPENROUTER = { provider: 'openai_compatible' as const, baseUrl: 'https://openrouter.ai/api/v1' }
+  const GROQ = { provider: 'openai_compatible' as const, baseUrl: 'https://api.groq.com/openai/v1' }
+
+  it('returns the multimodal default ONLY on an OpenRouter base URL (FIX 1a)', () => {
     delete process.env.AI_VISION_MODEL
     expect(DEFAULT_VISION_MODEL).toBe('google/gemini-3.5-flash')
-    expect(resolveVisionModel({ provider: 'openai_compatible' })).toBe(
-      'google/gemini-3.5-flash',
-    )
+    expect(resolveVisionModel(OPENROUTER)).toBe('google/gemini-3.5-flash')
+    // A BYOK account on somebody else's gateway must never receive an
+    // OpenRouter model ID — it doesn't exist there and would 400.
+    expect(resolveVisionModel(GROQ)).toBeNull()
   })
 
   it('returns null for native providers (their defaults already see images)', () => {
     delete process.env.AI_VISION_MODEL
-    expect(resolveVisionModel({ provider: 'openai' })).toBeNull()
-    expect(resolveVisionModel({ provider: 'anthropic' })).toBeNull()
+    expect(resolveVisionModel({ provider: 'openai', baseUrl: null })).toBeNull()
+    expect(resolveVisionModel({ provider: 'anthropic', baseUrl: null })).toBeNull()
   })
 
-  it('honours the AI_VISION_MODEL override', () => {
-    vi.stubEnv('AI_VISION_MODEL', 'openai/gpt-5.4-mini')
-    expect(resolveVisionModel({ provider: 'openai_compatible' })).toBe(
-      'openai/gpt-5.4-mini',
-    )
+  it('prefers config.visionModel over everything (FIX 2)', () => {
+    vi.stubEnv('AI_VISION_MODEL', 'env/model')
+    expect(
+      resolveVisionModel({ ...OPENROUTER, visionModel: 'account/custom-vision' }),
+    ).toBe('account/custom-vision')
+  })
+
+  it('honours the AI_VISION_MODEL override on any host', () => {
+    vi.stubEnv('AI_VISION_MODEL', 'meta-llama/llama-4-scout')
+    expect(resolveVisionModel(OPENROUTER)).toBe('meta-llama/llama-4-scout')
+    // The env is the operator's explicit choice — it names a model that
+    // exists on THEIR gateway, so it is not host-gated.
+    expect(resolveVisionModel(GROQ)).toBe('meta-llama/llama-4-scout')
   })
 
   it('treats AI_VISION_MODEL=none as an explicit opt-out', () => {
     vi.stubEnv('AI_VISION_MODEL', 'none')
-    expect(resolveVisionModel({ provider: 'openai_compatible' })).toBeNull()
+    expect(resolveVisionModel(OPENROUTER)).toBeNull()
   })
 })
 

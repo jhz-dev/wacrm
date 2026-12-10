@@ -31,6 +31,12 @@ export interface AiConfig {
    *  knowledge base is embedded and semantic retrieval turns on; when
    *  null, retrieval falls back to lexical full-text search. */
   embeddingsApiKey: string | null
+  /** Optional vision-capable model for image-bearing turns (chain F2,
+   *  FIX 2). NO DB column: it is set by the preset builder
+   *  (`buildPresetAiConfig`) or in-memory overrides, never loaded from
+   *  `ai_configs`. Takes precedence over `AI_VISION_MODEL` and the
+   *  host-gated OpenRouter default — see `resolveVisionModel`. */
+  visionModel?: string | null
 }
 
 /**
@@ -115,6 +121,11 @@ export interface GenerateResult {
   handoff: boolean
   /** Provider token usage for this call, or null when unavailable. */
   usage: AiUsage | null
+  /** The model that ACTUALLY served this call (FIX 3). Equals
+    *  `config.model` except when an image turn was routed to a
+    *  vision-capable fallback. Usage logging must record THIS, or cost
+    *  attribution lies about which model burned the tokens. */
+  modelUsed: string
 }
 
 /**

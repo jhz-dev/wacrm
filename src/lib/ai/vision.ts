@@ -34,13 +34,15 @@ import {
 } from './types'
 
 /**
- * Hard cap on image bytes inlined into a turn. 4 MB of raw bytes become
- * ~5.3 MB of base64 in the request body — big enough for any WhatsApp
- * photo (Meta already recompresses uploads) and small enough to stay
- * inside provider request limits and the webhook's after() budget.
- * Override with `VISION_MAX_IMAGE_BYTES` (STT-style deployment env).
+ * Hard cap on image bytes inlined into a turn. 2 MB of raw bytes become
+ * ~2.7 MB of base64 in the request body. WhatsApp already recompresses
+ * inbound photos (typical 100–500 KB), so 2 MB is ample headroom while
+ * halving the RAM/base64 footprint of the previous 4 MB default — this
+ * runs inside a serverless webhook where every concurrent photo is a
+ * heap spike. Override with `VISION_MAX_IMAGE_BYTES` (STT-style
+ * deployment env).
  */
-export const VISION_DEFAULT_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+export const VISION_DEFAULT_MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 export function visionMaxImageBytes(): number {
   const raw = Number(process.env.VISION_MAX_IMAGE_BYTES)
@@ -62,24 +64,54 @@ export function visionTotalTimeoutMs(): number {
 }
 
 /**
- * Cheap, conservative vision-capability check by model ID.
- *
- * The known text-only list is the deepseek pure-chat line (verified
- * text-only on OpenRouter — see the header). IDs containing "vision"
- * (deepseek/deepseek-v4-flash-vision-exp) are exempt. Note the bias:
- * a deepseek model that DOES accept images (v4.1-flash) is still
- * classified text-only and its image turns route to the vision
- * fallback — the safe mistake (the image is still seen, no provider
- * 400). Everything else is assumed vision-capable: modern default chat
- * models (gpt-5.4-mini, claude-haiku-4-5, gemini) all see images, and
- * an unknown text-only model still can't crash the dispatch — the
- * provider error degrades through the normal AiError path.
+ * Documented vision-capable model patterns (OpenRouter slug style).
+ * Families verified as image-input on the OpenRouter models API or the
+ * vendor docs: gemini-*, claude-* (all Claude 3+), gpt-4o*, gpt-4.1*,
+ * gpt-5*, gpt-4-turbo, OpenAI o1/o3/o4 reasoning line, llama-3.2-vision
+ * and llama-4 (multimodal), qwen*-vl, pixtral, and anything explicitly
+ * named "*vision*" (deepseek-v4-flash-vision-exp).
+ */
+const VISION_CAPABLE_PATTERNS: readonly RegExp[] = [
+  /vision/,
+  /gemini/,
+  /claude/,
+  /gpt-4o/,
+  /gpt-4\.1/,
+  /gpt-4-turbo/,
+  /gpt-5/,
+  /(^|\/)o[134](-|$)/,
+  /llama-?(3\.2|4)/,
+  /qwen.*vl/,
+  /pixtral/,
+]
+
+/**
+ * Documented text-only patterns. The deepseek pure-chat line is
+ * verified text-only (OpenRouter `input_modalities: ["text"]` for
+ * deepseek/deepseek-v4-flash, 2026-12-10); IDs containing "vision" are
+ * exempt via the capable list taking precedence below.
+ */
+const KNOWN_TEXT_ONLY_PATTERNS: readonly RegExp[] = [
+  /^~?deepseek\//,
+  /^~?deepseek-/,
+]
+
+/**
+ * Vision-capability check by model ID, with a DELIBERATE conservative
+ * bias: an UNKNOWN model (neither capable-list nor text-only-list) is
+ * treated as vision-LESS. Rationale — an unknown model that secretly
+ * accepts images costs one rerouted/stripped turn; an unknown text-only
+ * model fed image parts costs a provider 400 that silently kills the
+ * customer's reply. Degrading with the "el modelo no pudo ver la imagen"
+ * note is always the cheaper mistake.
  */
 export function modelSupportsVision(model: string): boolean {
   const id = model.trim().toLowerCase()
   if (!id) return false
-  if (id.includes('vision')) return true
-  return !/^~?deepseek\//.test(id) && !/^~?deepseek-/.test(id)
+  if (VISION_CAPABLE_PATTERNS.some((re) => re.test(id))) return true
+  if (KNOWN_TEXT_ONLY_PATTERNS.some((re) => re.test(id))) return false
+  // Unknown → assume text-only (see the bias note above).
+  return false
 }
 
 /**
@@ -90,23 +122,51 @@ export function modelSupportsVision(model: string): boolean {
  */
 export const DEFAULT_VISION_MODEL = 'google/gemini-3.5-flash'
 
+/** True when the base URL points at openrouter.ai (or a subdomain).
+ *  The built-in vision default is an OpenRouter model ID — it only
+ *  exists there, so it must never be sent to another gateway. */
+export function isOpenRouterBaseUrl(baseUrl?: string | null): boolean {
+  if (!baseUrl) return false
+  try {
+    const host = new URL(baseUrl.trim()).hostname.toLowerCase()
+    return host === 'openrouter.ai' || host.endsWith('.openrouter.ai')
+  } catch {
+    return false
+  }
+}
+
 /**
  * The model image-bearing turns route to when `config.model` is
- * text-only, or null when there is no sensible fallback (→ the caller
+ * vision-less, or null when there is no sensible fallback (→ the caller
  * strips images with a warning instead).
  *
- * Resolution: `AI_VISION_MODEL` env (deployment override; the literal
- * `none` opts out explicitly) → the OpenRouter multimodal default for
- * `openai_compatible` accounts (the partrio preset's world) → null for
- * native providers (their preset defaults already see images, and we
- * don't guess model IDs for an account's own openai/anthropic key).
+ * Resolution order (FIX 2):
+ *  1. `config.visionModel` — the account's own choice (set by the preset
+ *     builder or an in-memory override; there is no DB column). An
+ *     explicit selection is trusted on any host.
+ *  2. `AI_VISION_MODEL` env — the operator's deployment-level choice
+ *     (the literal `none` opts out). Names a model that exists on THEIR
+ *     gateway, so it is not host-gated either.
+ *  3. The built-in OpenRouter default — an OpenRouter model ID, so it
+ *     applies ONLY when the account actually talks to openrouter.ai
+ *     (FIX 1a). A BYOK account on Groq/Together/vLLM gets null and
+ *     degrades to strip+note instead of a guaranteed 400 swap.
  */
 export function resolveVisionModel(config: {
   provider: AiProvider
+  baseUrl?: string | null
+  visionModel?: string | null
 }): string | null {
+  const own = config.visionModel?.trim()
+  if (own) return own
+
   const env = (process.env.AI_VISION_MODEL ?? '').trim()
   if (env) return env.toLowerCase() === 'none' ? null : env
-  return config.provider === 'openai_compatible' ? DEFAULT_VISION_MODEL : null
+
+  return config.provider === 'openai_compatible' &&
+    isOpenRouterBaseUrl(config.baseUrl)
+    ? DEFAULT_VISION_MODEL
+    : null
 }
 
 /**

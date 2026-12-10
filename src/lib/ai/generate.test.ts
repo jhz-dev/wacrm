@@ -91,6 +91,7 @@ describe('generateReply — OpenAI', () => {
       text: 'Sure — happy to help!',
       handoff: false,
       usage: { promptTokens: 42, completionTokens: 8, totalTokens: 50 },
+      modelUsed: 'gpt-test',
     })
     const [url, opts] = fetchMock.mock.calls[0]
     expect(url).toContain('api.openai.com')
@@ -150,6 +151,7 @@ describe('generateReply — Anthropic', () => {
       text: 'Hi there!',
       handoff: false,
       usage: { promptTokens: 30, completionTokens: 6, totalTokens: 36 },
+      modelUsed: 'gpt-test',
     })
     const [url, opts] = fetchMock.mock.calls[0]
     expect(url).toContain('api.anthropic.com')
@@ -222,6 +224,7 @@ describe('generateReply — OpenAI-compatible', () => {
       text: 'Gateway reply',
       handoff: false,
       usage: { promptTokens: 12, completionTokens: 4, totalTokens: 16 },
+      modelUsed: 'llama-3.3-70b',
     })
     const [url, opts] = fetchMock.mock.calls[0]
     expect(url).toBe('https://8.8.8.8/v1/chat/completions')
