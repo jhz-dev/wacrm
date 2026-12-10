@@ -64,6 +64,15 @@ export const LIVE_SUBSCRIPTION_STATUSES = [
   "past_due",
 ] as const satisfies readonly SubscriptionStatus[];
 
+/** D9: política de dunning — intento inicial (día 0 = vencimiento) +
+ *  reintentos días 1/3/5. Compartida por el cron de renovaciones y por
+ *  el tope de reintentos manuales del checkout (fix L4): el mismo ciclo
+ *  de cobro no puede intentar más de MAX_CHARGE_ATTEMPTS veces. Viven
+ *  en types (no en renewals) porque checkout las reusa y renewals ya
+ *  depende de checkout — así no se crea un ciclo de imports. */
+export const DUNNING_OFFSET_DAYS = [0, 1, 3, 5] as const;
+export const MAX_CHARGE_ATTEMPTS = DUNNING_OFFSET_DAYS.length;
+
 /** Fila de `plans` en clave de dominio (camelCase). */
 export interface Plan {
   id: PlanId;

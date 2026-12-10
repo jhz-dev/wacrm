@@ -3070,7 +3070,8 @@
       "emailMissing": "We couldn't find your email address; set it in your profile and try again.",
       "sessionNotFound": "The checkout session doesn't exist or has expired. Please start the payment again.",
       "sourceEmailMismatch": "The payment source email doesn't match your profile email.",
-      "checkoutInProgress": "A payment for this period is already in progress. Wait a few minutes and try again."
+      "checkoutInProgress": "A payment for this period is already in progress. Wait a few minutes and try again.",
+      "retryLimitReached": "You've reached the payment retry limit for this period. Try again later or contact support."
     },
     "checkout": {
       "pageTitle": "Checkout",

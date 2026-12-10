@@ -26,6 +26,7 @@ import {
   runCheckout,
 } from "./checkout";
 import type { PaymentGateway } from "./gateway";
+import { MAX_CHARGE_ATTEMPTS } from "./types";
 
 function makeGateway(overrides: Partial<Record<string, unknown>> = {}) {
   const calls: { name: string; args: unknown }[] = [];
@@ -1045,6 +1046,36 @@ describe("runCheckout — UPDATEs que ignoraban error (M3)", () => {
     expect(loggedSevere).toBe(true);
     // La sub sí se activa (ese UPDATE no falla en este escenario).
     expect(state.subscriptions[0].status).toBe("active");
+  });
+});
+
+describe("runCheckout — tope de reintentos same-day (L4)", () => {
+  it("attempts >= MAX_CHARGE_ATTEMPTS → 409 con mensaje claro, sin cobrar de nuevo", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          attempts: MAX_CHARGE_ATTEMPTS, // ciclo agotado: 1 inicial + 3 reintentos
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(409);
+    // getT resuelve al catálogo en en tests; el copy ES ("Alcanzaste el
+    // límite de reintentos…") vive en es.json para los usuarios.
+    expect((err as CheckoutError).message).toContain("retry limit");
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+    // El tope cierra del todo: no se incrementa attempts ni se reclama nada.
+    expect(state.invoices[0].attempts).toBe(MAX_CHARGE_ATTEMPTS);
   });
 });
 

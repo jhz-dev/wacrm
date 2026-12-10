@@ -33,12 +33,15 @@ import {
   plusDays,
   plusOneMonth,
 } from "./checkout";
+import { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.notifications");
 
-/** D9: intento inicial (día 0 = vencimiento) + reintentos días 1/3/5. */
-export const DUNNING_OFFSET_DAYS = [0, 1, 3, 5] as const;
-export const MAX_CHARGE_ATTEMPTS = DUNNING_OFFSET_DAYS.length;
+// D9 (intento inicial + reintentos 1/3/5) y MAX_CHARGE_ATTEMPTS ahora
+// viven en types.ts (fix L4: checkout los reusa para el tope de
+// reintentos same-day). Se re-exportan acá para no romper los imports
+// existentes desde renewals.
+export { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS };
 
 const LIVE_FOR_RENEWAL = ["active", "past_due"] as const;
 

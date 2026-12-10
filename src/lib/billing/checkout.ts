@@ -30,7 +30,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getT } from "@/lib/i18n/translate";
 import { WompiApiError, WompiNotConfiguredError } from "@/lib/wompi/client";
 import type { GatewayCharge, PaymentGateway } from "./gateway";
-import { LIVE_SUBSCRIPTION_STATUSES } from "./types";
+import { LIVE_SUBSCRIPTION_STATUSES, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.checkoutErrors");
 
@@ -389,6 +389,14 @@ export async function runCheckout(
         throw new CheckoutError(409, t("checkoutInProgress"));
       }
       const attempts = Number(existing.attempts ?? 1);
+      // FIX L4: tope de reintentos del mismo ciclo. Reutiliza el tope del
+      // cron de renovaciones (intento inicial + 3 reintentos = 4 cobros):
+      // el checkout manual no puede gastar más intentos que el dunning
+      // automático. Con el tope alcanzado se rechaza con un mensaje claro
+      // en vez de cobrar de nuevo.
+      if (attempts >= MAX_CHARGE_ATTEMPTS) {
+        throw new CheckoutError(409, t("retryLimitReached"));
+      }
       reference = `${number}-R${attempts + 1}`;
       // Claim atómico del reintento (fix R1b-2): el SELECT de arriba es
       // read-then-act — dos reintentos concurrentes leen el mismo estado
