@@ -49,10 +49,19 @@ vi.mock("@/lib/billing/admin-client", () => ({
     from(table: string) {
       if (table === "wompi_events") {
         return {
-          upsert: (row: Record<string, unknown>) => ({
+          // F5: fake FIEL — la deduplicación del ledger solo existe si
+          // el caller pasa `ignoreDuplicates: true` en el upsert (como
+          // Postgres real con ON CONFLICT DO NOTHING). Si el código de
+          // producción dejara de pasarla, el duplicado se inserta y el
+          // test de idempotencia falla.
+          upsert: (
+            row: Record<string, unknown>,
+            opts?: { onConflict?: string; ignoreDuplicates?: boolean },
+          ) => ({
             select: async () => {
               if (h.gate) await h.gate; // F4: bloquea el procesamiento, no la respuesta
-              if (h.eventIds.has(String(row.event_id))) {
+              const duplicate = h.eventIds.has(String(row.event_id));
+              if (duplicate && opts?.ignoreDuplicates) {
                 return { data: [], error: null };
               }
               h.eventIds.add(String(row.event_id));
