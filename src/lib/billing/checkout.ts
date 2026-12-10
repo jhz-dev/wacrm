@@ -206,17 +206,29 @@ async function voidStaleOpenInvoices(
   for (const row of (staleRows ?? []) as { id: unknown }[]) {
     const staleId = String(row.id);
     if (staleId === keepInvoiceId) continue;
-    const { error: voidError } = await db
+    // FIX HIGH-1(b): UPDATE condicional (status='open' en el WHERE, no
+    // read-then-act por id solo). Entre el SELECT de arriba y este
+    // UPDATE, el webhook de Wompi puede acreditar un PSE pendiente y
+    // marcar la invoice `paid`; el void incondicional la pisaba y el
+    // cliente quedaba cobrado dos veces. Si 0 filas matchean, la
+    // carrera la ganó el paid — no se toca.
+    const { data: voided, error: voidError } = await db
       .from("billing_invoices")
       .update({
         status: "void",
         failure_code: "VOIDED: reemplazada por un checkout más reciente",
       })
-      .eq("id", staleId);
+      .eq("id", staleId)
+      .eq("status", "open")
+      .select("id");
     if (voidError) {
       console.error(
         `[checkout] no se pudo voidar la invoice huérfana ${staleId}:`,
         voidError,
+      );
+    } else if (!voided || voided.length === 0) {
+      console.warn(
+        `[checkout] la invoice ${staleId} cambió de estado antes del void (cobro acreditado en vuelo) — se deja intacta`,
       );
     }
   }

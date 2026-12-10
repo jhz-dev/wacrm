@@ -345,6 +345,36 @@ describe("POST /api/wompi/webhook", () => {
     expect(h.invoiceUpdates[0].patch).toMatchObject({ status: "paid" });
   });
 
+  it("APPROVED sobre invoice VOID → no paid, no activa, alerta severa (HIGH-1a)", async () => {
+    // Escenario A: invoice PSE open con gateway_transaction_id; un
+    // checkout con tarjeta la voidea (M4); después llega el APPROVED
+    // del PSE. La invoice voidada es TERMINAL: el dinero entró sobre
+    // una invoice anulada → NO se resucita a paid ni se activa la sub;
+    // alerta de alta severidad para reembolso manual.
+    h.invoices[0].status = "void";
+    h.invoices[0].gateway_transaction_id = "txn-pse";
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const ev = signedEvent(approvedTxn({ id: "txn-pse" }));
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200); // el acuse al gateway no cambia
+    expect(h.invoiceUpdates).toHaveLength(0); // nunca paid
+    expect(h.subscriptionUpdates).toHaveLength(0); // nunca activate
+    expect(h.invoices[0].status).toBe("void"); // sigue void
+    const alerted = errSpy.mock.calls.some((c) =>
+      c.some(
+        (arg) =>
+          String(arg).includes("VOIDADA") ||
+          String(arg).includes("reembolso"),
+      ),
+    );
+    expect(alerted).toBe(true);
+    // El ledger igual se procesa (el evento ocurrió).
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0].processed_at).toBeTruthy();
+  });
+
   it("la respuesta 2xx sale ANTES de drenar after() — procesamiento no bloqueante (F4)", async () => {
     // Gate de promesa: el upsert del ledger (primer write del
     // procesamiento) queda bloqueado hasta que el test lo libere. Si la

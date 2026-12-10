@@ -191,6 +191,19 @@ async function processTransaction(
 
   if (status === "APPROVED") {
     if (inv.status === "paid") return; // capa 2 de idempotencia
+    if (inv.status === "void") {
+      // FIX HIGH-1(a): `void` es TERMINAL. Un checkout posterior voideó
+      // esta invoice (M4: reemplazada por un intento nuevo) pero el
+      // cobro del gateway igual existía — p.ej. un PSE pendiente que se
+      // acreditó después del void. NO se resucita a paid ni se activa
+      // la suscripción: entró dinero sobre una invoice anulada, lo que
+      // exige decisión humana (reembolso o re-aplicación manual).
+      // Alerta de ALTA severidad para el runbook de soporte.
+      console.error(
+        `[wompi webhook][CRÍTICO] cobro APPROVED (txn ${txn.id}) sobre invoice ${inv.id} VOIDADA — no se marca paid ni se activa; requiere reembolso manual`,
+      );
+      return;
+    }
     await db
       .from("billing_invoices")
       .update({

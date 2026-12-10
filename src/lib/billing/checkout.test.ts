@@ -98,6 +98,11 @@ interface DbState {
   invoicePaidUpdateError: { code: string; message: string } | null;
   insertedSubs: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
+  /** HIGH-1b: hook de concurrencia — se dispara UNA vez cuando un
+   *  SELECT listado (thenable) de billing_invoices ya computó sus filas
+   *  pero antes de resolverlas. Permite al test mutar el estado entre
+   *  el SELECT y el UPDATE siguiente (como haría un webhook concurrente). */
+  onInvoicesListSelect: (() => void) | null;
 }
 
 function makeDb(state: Partial<DbState> = {}) {
@@ -136,6 +141,7 @@ function makeDb(state: Partial<DbState> = {}) {
     invoicePaidUpdateError: null,
     insertedSubs: [],
     updates: [],
+    onInvoicesListSelect: null,
     ...state,
   };
   let idCounter = 0;
@@ -191,12 +197,18 @@ function makeDb(state: Partial<DbState> = {}) {
             error: null;
           }) => unknown,
         ) =>
-          Promise.resolve().then(() =>
-            resolve({
-              data: matches(rowsOf()).map((r) => ({ ...r })),
-              error: null,
-            }),
-          ),
+          Promise.resolve().then(() => {
+            const data = matches(rowsOf()).map((r) => ({ ...r }));
+            // HIGH-1b: las filas YA se leyeron; el hook simula una
+            // escritura concurrente (webhook) que aterriza entre este
+            // SELECT y el UPDATE siguiente del caller.
+            if (table === "billing_invoices" && s.onInvoicesListSelect) {
+              const cb = s.onInvoicesListSelect;
+              s.onInvoicesListSelect = null;
+              cb();
+            }
+            resolve({ data, error: null });
+          }),
         maybeSingle: async () => ({
           data: snapshot(matches(rowsOf())[0]),
           error: null,
@@ -282,7 +294,12 @@ function makeDb(state: Partial<DbState> = {}) {
               return { matched: [], error: s.invoicePaidUpdateError };
             }
             const matched = matches(rowsOf());
-            s.updates.push({ table, id: filters[0]?.[1], patch });
+            // Fiel a SQL: un UPDATE cuyo WHERE no matchea filas no
+            // escribe nada — no se registra (HIGH-1b: el void
+            // condicional que perdió la carrera no cuenta como update).
+            if (matched.length > 0) {
+              s.updates.push({ table, id: filters[0]?.[1], patch });
+            }
             for (const row of matched) {
               Object.assign(row, patch);
             }
@@ -1029,6 +1046,48 @@ describe("runCheckout — invoices open huérfanas (M4)", () => {
     expect(byStatus("open")).toHaveLength(0);
     // La única no-void es la del último intento (el aprobado).
     expect(byStatus("paid")[0].period_start).toBe("2026-12-14");
+  });
+
+  it("webhook marca paid entre el SELECT y el UPDATE del void → la invoice queda PAID, no void (HIGH-1b)", async () => {
+    // Escenario B: la invoice PSE del día anterior está open cuando el
+    // checkout la lista para voidar; entre el SELECT y el UPDATE el
+    // webhook de Wompi la marca paid (el PSE se acreditó). El UPDATE
+    // del void DEBE ser condicional (status='open'): si es por solo id,
+    // pisa el paid y el cliente paga dos veces.
+    const stale = openInvoiceThisPeriod({
+      id: "inv-pse",
+      number: checkoutInvoiceNumber("acc-1", "2026-12-10"),
+      period_start: "2026-12-10",
+      period_end: "2027-01-10",
+      gateway_transaction_id: "txn-pse",
+      failure_code: null,
+    });
+    const gw = makeGateway();
+    const { db, state } = makeDb({ invoices: [stale] });
+    state.onInvoicesListSelect = () => {
+      // El webhook concurrente acredita el PSE justo después del SELECT.
+      const row = state.invoices.find((i) => i.id === "inv-pse")!;
+      row.status = "paid";
+      row.paid_at = "2026-12-11T11:59:59Z";
+    };
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    const pse = state.invoices.find((i) => i.id === "inv-pse")!;
+    // La carrera la gana el paid: el void no la pisa.
+    expect(pse.status).toBe("paid");
+    expect(pse.failure_code ?? null).toBeNull();
+    // Y ningún update la volvió void.
+    expect(
+      state.updates.some(
+        (u) => u.table === "billing_invoices" && u.patch.status === "void",
+      ),
+    ).toBe(false);
   });
 
   it("la invoice reutilizada por un reintento same-day NO se voidea a sí misma", async () => {
