@@ -177,6 +177,16 @@ describe("POST /api/wompi/config", () => {
     expect(res.body.config).toMatchObject({ status: "connected" });
   });
 
+  it("accountId hostil en el body → se ignora, manda el de la sesión", async () => {
+    h.role = "admin";
+    const res = await post({ ...fullBody, accountId: "acc-atacante" });
+    expect(res.status).toBe(200);
+    expect(h.setCalls).toHaveLength(1);
+    // Si la ruta hiciera `body.accountId ?? accountId`, un admin
+    // escribiría las claves de OTRA cuenta (cross-tenant).
+    expect(h.setCalls[0].accountId).toBe("acc-sesion");
+  });
+
   it("webhookSecret ausente → undefined (preserva el guardado)", async () => {
     h.role = "admin";
     const res = await post({
