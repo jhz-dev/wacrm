@@ -592,6 +592,28 @@ describe("scheduleCollectionReminders", () => {
     expect(res).toEqual({ scheduled: [], skipped: [{ reason: "deal_not_found" }] });
   });
 
+  it("FIX 5(f): throw interno del driver → NO lanza, resultado internal_error", async () => {
+    // Un driver cuyo from() explota de forma inesperada (no un {error}
+    // de supabase): el contrato best-effort debe absorberlo.
+    const db = {
+      from: () => {
+        throw new Error("driver boom");
+      },
+    } as unknown as SupabaseClient;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(res).toEqual({ scheduled: [], skipped: [{ reason: "internal_error" }] });
+    errorSpy.mockRestore();
+  });
+
   it("MUTACIÓN que ignora la ventana → ROJO: el pre-recordatorio NUNCA cae en domingo", async () => {
     // Vencimiento martes: due-2d crudo = domingo 13-dic 14:00Z (ilegal).
     // Si alguien cambiara el scheduler por `due ± N días` sin pasar por

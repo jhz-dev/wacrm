@@ -74,7 +74,7 @@ describe("collections_reminder template", () => {
     expect(errors).toEqual([]);
   });
 
-  it("stop si deal won: guardas condition(var deal_status equals won) → nodo end antes de cada etapa de envío", () => {
+  it("stop si deal won: EXACTAMENTE tres guardas condition(var deal_status equals won) → end, una por etapa", () => {
     const nodes = nodesOf(SLUG);
     const wonGates = nodes.filter(
       (n) =>
@@ -84,13 +84,27 @@ describe("collections_reminder template", () => {
         n.config.operator === "equals" &&
         n.config.value === "won",
     );
-    // Una guarda antes del recordatorio pre-vencimiento y otra antes de
-    // los follow-ups post-vencimiento.
-    expect(wonGates.length).toBeGreaterThanOrEqual(2);
+    // FIX 5(e): no basta length>=2 — las tres guardas, con keys exactos.
+    expect(wonGates.map((g) => g.node_key).sort()).toEqual([
+      "check_won_final",
+      "check_won_followups",
+      "check_won_pre",
+    ]);
+    // Transición exacta por guarda: won → end_won; no-won → el envío de
+    // su etapa (pre-vencimiento, follow-up +1, follow-up +3).
+    const expectedFalseNext: Record<string, string> = {
+      check_won_pre: "reminder_pre",
+      check_won_followups: "follow_up_1",
+      check_won_final: "follow_up_3",
+    };
     for (const gate of wonGates) {
-      const trueTarget = nodes.find((n) => n.node_key === gate.config.true_next);
-      expect(trueTarget?.node_type, `true_next de ${gate.node_key}`).toBe("end");
+      expect(gate.config.true_next, `true_next de ${gate.node_key}`).toBe("end_won");
+      expect(gate.config.false_next, `false_next de ${gate.node_key}`).toBe(
+        expectedFalseNext[gate.node_key]!,
+      );
     }
+    const endWon = nodes.find((n) => n.node_key === "end_won");
+    expect(endWon?.node_type).toBe("end");
   });
 
   it("secuencia del brief: pre-vencimiento → link O instrucciones → follow-ups +1 y +3", () => {
