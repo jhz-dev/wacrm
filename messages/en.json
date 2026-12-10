@@ -3282,6 +3282,10 @@
       "linkDescription": "Payment for {name}",
       "chatMessage": "Here is your payment link: {url}"
     },
+    "webhook": {
+      "paidTitle": "Payment received",
+      "paidBody": "Payment link {name} was paid: {amount}."
+    },
     "panel": {
       "title": "Collect",
       "open": "Collect",

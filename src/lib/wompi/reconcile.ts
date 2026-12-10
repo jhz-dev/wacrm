@@ -1,0 +1,413 @@
+// ============================================================
+// reconcile — rama BYOA del webhook de Wompi (T3B.4, M4 cobranza).
+//
+// Los links de pago se crean con las claves DEL CLIENTE
+// (/api/wompi/payment-links, 065/067), así que sus eventos se
+// firman con el `webhook_secret_enc` de ESA cuenta, no con el
+// WOMPI_WEBHOOK_SECRET de partrio. El flujo (la verificación de
+// firma vive en la ruta, ANTES de cualquier efecto):
+//
+//   1. `extractPaymentLinkId` + `findPaymentLinkByGatewayId`:
+//      lookup GLOBAL (service role, sin filtro de cuenta inicial)
+//      por `gateway_link_id` — la fila identifica la cuenta dueña.
+//      `gateway_link_id` es UNIQUE por cuenta (066); si aparecieran
+//      dos filas (imposible entre merchants distintos de Wompi),
+//      maybeSingle devuelve error y el evento cae al flujo de
+//      suscripción, donde falla la firma → fail-closed.
+//   2. `processByoaEvent`: idempotencia con el MISMO ledger
+//      `wompi_events` del flujo de suscripción (event_id derivado,
+//      upsert ignoreDuplicates) y procesamiento con try/catch —
+//      un evento roto de una cuenta NUNCA afecta a otros.
+//   3. APPROVED → transición condicional `open → paid` (UPDATE con
+//      .eq('status','open'): `paid` es TERMINAL, espejo de las
+//      invoices) y recién sobre la transición ganadora corren los
+//      efectos: deal → 'won', metering, WhatsApp al pagador y
+//      alerta in-app al negocio. Cada efecto es best-effort y
+//      aislado: ninguno revierte el pago ya acreditado.
+//   4. DECLINED/VOIDED/ERROR/FAILED → el link SIGUE open (quien
+//      decide el reintento es el humano) con log estructurado.
+//      VOIDED sobre un link ya pagado → log CRÍTICO: `paid` no se
+//      pisa (espejo de la regla de invoice voidada del flujo de
+//      suscripciones); requiere revisión manual.
+//
+// Decisiones:
+//   - Deal → 'won': es el estado terminal existente del pipeline
+//     (DealStatus 'open'|'won'|'lost', deal-form.tsx); si entró
+//     plata real, el negocio se ganó — se pisa cualquier estado
+//     previo y NO se toca stage_id (la etapa es organización
+//     visual del tablero, el status es la verdad del dinero).
+//   - Confirmación al pagador: texto ES hardcodeado (precedente
+//     AUDIO_STT_FAILURE_REPLY en src/lib/ai/defaults.ts) — es un
+//     mensaje saliente al cliente final colombiano (COP-only),
+//     independiente del locale de build del panel.
+//   - Alerta al negocio: in-app vía `notifications` (tipo
+//     'payment_link_paid', migración 068) al owner, molde
+//     notifyOwner de renewals.ts. El WhatsApp "al negocio" NO se
+//     implementa: las conversaciones son con contactos y no existe
+//     un número destino del negocio configurado — skip silencioso
+//     por diseño, la alerta in-app cubre el aviso.
+// ============================================================
+
+import { supabaseAdmin } from '@/lib/billing/admin-client';
+import { incrementUsage } from '@/lib/billing/usage';
+import { formatCop } from '@/lib/currency';
+import { getT } from '@/lib/i18n/translate';
+import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
+
+import type { WompiEventEnvelope } from './types';
+
+type Db = ReturnType<typeof supabaseAdmin>;
+
+const t = getT('Collections.webhook');
+
+/** Fila del ledger BYOA (065/066/067) con lo que necesita la
+ *  reconciliación: cuenta dueña, anclas CRM y estado terminal. */
+export interface ByoaLinkRow {
+  id: string;
+  account_id: string;
+  contact_id: string | null;
+  deal_id: string | null;
+  gateway_link_id: string;
+  name: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+}
+
+const LINK_COLUMNS =
+  'id, account_id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status';
+
+/** `event.data.transaction.payment_link_id` cuando existe (los
+ *  eventos de suscripción no lo traen). */
+export function extractPaymentLinkId(event: WompiEventEnvelope): string | null {
+  const txn = (
+    event.data as { transaction?: { payment_link_id?: unknown } } | undefined
+  )?.transaction;
+  const id = txn?.payment_link_id;
+  return typeof id === 'string' && id.trim() ? id : null;
+}
+
+/**
+ * Lookup GLOBAL por gateway_link_id (service role, sin filtro de
+ * cuenta): la fila DEVUELVE la cuenta dueña. Error o sin fila →
+ * null (el caller cae al flujo de suscripción existente).
+ */
+export async function findPaymentLinkByGatewayId(
+  db: Db,
+  gatewayLinkId: string
+): Promise<ByoaLinkRow | null> {
+  const { data, error } = await db
+    .from('payment_links')
+    .select(LINK_COLUMNS)
+    .eq('gateway_link_id', gatewayLinkId)
+    .maybeSingle();
+  if (error) {
+    console.error(
+      `[wompi webhook][BYOA] lookup de payment_link falló (gateway_link_id=${gatewayLinkId}):`,
+      error
+    );
+    return null;
+  }
+  return (data as ByoaLinkRow | null) ?? null;
+}
+
+/**
+ * Mensaje de confirmación al pagador. SIEMPRE en español: va al
+ * cliente final del negocio colombiano (COP-only), no al usuario
+ * del panel — mismo criterio que AUDIO_STT_FAILURE_REPLY (las
+ * respuestas del bot a clientes no siguen el locale de build).
+ */
+export function paymentConfirmationEs(
+  link: Pick<ByoaLinkRow, 'name' | 'amount_cents'>
+): string {
+  const amount = formatCop(link.amount_cents / 100);
+  return `¡Confirmamos tu pago! Recibimos ${amount} por "${link.name}". ¡Gracias por tu compra.`;
+}
+
+/**
+ * Capa 1 de idempotencia (compartida con el flujo de suscripción):
+ * upsert al ledger `wompi_events` con ignoreDuplicates. true = el
+ * evento es NUEVO y corresponde procesarlo; false = duplicado o
+ * error de insert (en ambos casos NO se procesa).
+ */
+export async function recordEvent(
+  db: Db,
+  event: WompiEventEnvelope,
+  eventId: string
+): Promise<boolean> {
+  const { data: inserted, error } = await db
+    .from('wompi_events')
+    .upsert(
+      {
+        event_id: eventId,
+        event: event.event,
+        environment: event.environment ?? null,
+        payload: event as unknown as Record<string, unknown>,
+        received_at: new Date().toISOString(),
+      },
+      { onConflict: 'event_id', ignoreDuplicates: true }
+    )
+    .select('event_id');
+
+  if (error) {
+    console.error('[wompi webhook] ledger insert falló:', error);
+    return false;
+  }
+  if (!Array.isArray(inserted) || inserted.length === 0) {
+    console.log(`[wompi webhook] evento duplicado ignorado: ${eventId}`);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Entrada de la rama BYOA (corre en after(), firma YA verificada
+ * con el secret de la cuenta dueña del link). Nunca lanza: el 200
+ * ya salió y un fallo queda visible en el ledger (processed_at
+ * NULL) para el runbook.
+ */
+export async function processByoaEvent(
+  event: WompiEventEnvelope,
+  eventId: string,
+  link: ByoaLinkRow
+): Promise<void> {
+  const db = supabaseAdmin();
+
+  const isNew = await recordEvent(db, event, eventId);
+  if (!isNew) return;
+
+  try {
+    if (event.event === 'transaction.updated') {
+      await reconcileByoaTransaction(db, event, link);
+    }
+    // Otros eventos del merchant del cliente quedan en el ledger.
+    await db
+      .from('wompi_events')
+      .update({ processed_at: new Date().toISOString() })
+      .eq('event_id', eventId);
+  } catch (err) {
+    // processed_at queda NULL → el runbook detecta el evento. El
+    // aislamiento por try/catch garantiza que un fallo de ESTA
+    // cuenta no toca eventos de otras.
+    console.error(
+      `[wompi webhook][BYOA] procesamiento falló (link ${link.id}, cuenta ${link.account_id}):`,
+      err
+    );
+  }
+}
+
+async function reconcileByoaTransaction(
+  db: Db,
+  event: WompiEventEnvelope,
+  link: ByoaLinkRow
+): Promise<void> {
+  const txn = (event.data as { transaction?: Record<string, unknown> })
+    ?.transaction;
+  if (!txn) return;
+  const status = typeof txn.status === 'string' ? txn.status : '';
+  if (!status) return;
+
+  if (status === 'APPROVED') {
+    await approveLink(db, link, txn);
+    return;
+  }
+
+  if (status === 'PENDING') return; // transitorio: el evento final llega después
+
+  if (status === 'VOIDED' && link.status === 'paid') {
+    // `paid` es TERMINAL (espejo de la invoice voidada del flujo de
+    // suscripciones): entró un VOID sobre dinero ya acreditado — no
+    // se pisa, requiere decisión humana (reembolso/verificación).
+    console.error(
+      `[wompi webhook][BYOA][CRÍTICO] VOIDED (txn ${String(txn.id)}) sobre link ${link.id} YA PAGADO (cuenta ${link.account_id}) — paid es terminal, no se modifica; requiere revisión manual`
+    );
+    return;
+  }
+
+  // DECLINED / VOIDED (sobre open) / ERROR / FAILED: el link SIGUE
+  // open — log estructurado con la razón para soporte/runbook.
+  console.warn(
+    '[wompi webhook][BYOA] transacción no aprobada; el link sigue open:',
+    JSON.stringify({
+      linkId: link.id,
+      accountId: link.account_id,
+      gatewayLinkId: link.gateway_link_id,
+      status,
+      reason:
+        typeof txn.status_message === 'string' ? txn.status_message : null,
+    })
+  );
+}
+
+async function approveLink(
+  db: Db,
+  link: ByoaLinkRow,
+  txn: Record<string, unknown>
+): Promise<void> {
+  // Capa 2 de idempotencia (guarda de estado sobre la fila leída).
+  if (link.status === 'paid') {
+    console.log(
+      `[wompi webhook][BYOA] link ${link.id} ya está paid — no-op (sin doble notificación)`
+    );
+    return;
+  }
+
+  const paidAt =
+    typeof txn.finalized_at === 'string'
+      ? txn.finalized_at
+      : new Date().toISOString();
+
+  // Transición condicional open → paid: si la fila ya no está open
+  // (otra entrega ganó la carrera o un humano la cerró), el UPDATE
+  // no matchea NINGUNA fila y los efectos de abajo NO corren.
+  const { data: updated, error } = await db
+    .from('payment_links')
+    .update({ status: 'paid', paid_at: paidAt })
+    .eq('id', link.id)
+    .eq('status', 'open')
+    .select('id');
+  if (error) {
+    console.error(
+      `[wompi webhook][BYOA] update paid falló (link ${link.id}):`,
+      error
+    );
+    return;
+  }
+  if (!Array.isArray(updated) || updated.length === 0) {
+    console.log(
+      `[wompi webhook][BYOA] link ${link.id} ya no está open — no se marca paid ni se notifica`
+    );
+    return;
+  }
+
+  // Efectos post-pago: cada uno aislado y best-effort — el dinero
+  // YA está acreditado, nada de esto puede revertirlo ni bloquear
+  // a los demás.
+  await markDealWon(db, link);
+  // Best-effort por contrato (incrementUsage nunca lanza).
+  void incrementUsage(db, link.account_id, 'payment_links');
+  const conversationId = await notifyPayer(db, link);
+  await notifyBusiness(db, link, conversationId);
+}
+
+async function markDealWon(db: Db, link: ByoaLinkRow): Promise<void> {
+  if (!link.deal_id) return;
+  try {
+    const { error } = await db
+      .from('deals')
+      .update({ status: 'won' })
+      .eq('id', link.deal_id)
+      .eq('account_id', link.account_id);
+    if (error) {
+      console.error(
+        `[wompi webhook][BYOA] deal won falló (deal ${link.deal_id}, link ${link.id}):`,
+        error
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[wompi webhook][BYOA] deal won lanzó (deal ${link.deal_id}):`,
+      err
+    );
+  }
+}
+
+/**
+ * Confirmación por WhatsApp al cliente pagador hacia la conversación
+ * del contacto (el mismo core saliente del composer). Sin contacto
+ * o sin conversación → skip con log (no creamos chats a espaldas
+ * del agente, misma regla que el envío del link). Devuelve el
+ * conversation_id usado para que la alerta in-app pueda linkear al
+ * inbox; null si no se envió.
+ */
+async function notifyPayer(db: Db, link: ByoaLinkRow): Promise<string | null> {
+  if (!link.contact_id) {
+    console.log(
+      `[wompi webhook][BYOA] link ${link.id} sin contacto — confirmación al pagador omitida`
+    );
+    return null;
+  }
+  let conversationId: string | null = null;
+  try {
+    const { data: conv } = await db
+      .from('conversations')
+      .select('id')
+      .eq('contact_id', link.contact_id)
+      .eq('account_id', link.account_id)
+      .maybeSingle();
+    conversationId = (conv?.id as string | undefined) ?? null;
+    if (!conversationId) {
+      console.log(
+        `[wompi webhook][BYOA] contacto ${link.contact_id} sin conversación — confirmación al pagador omitida (link ${link.id})`
+      );
+      return null;
+    }
+    await sendMessageToConversation(db, link.account_id, {
+      conversationId,
+      messageType: 'text',
+      contentText: paymentConfirmationEs(link),
+      // Sistema, no un agente: sender_id NULL (como el bot).
+      senderId: null,
+    });
+    return conversationId;
+  } catch (err) {
+    // Meta caído no revierte un pago acreditado ni frena la alerta
+    // al negocio; log rastreable con ids (L2).
+    console.error(
+      `[wompi webhook][BYOA] confirmación al pagador falló:`,
+      JSON.stringify({
+        linkId: link.id,
+        accountId: link.account_id,
+        conversationId,
+        error: (err as Error)?.message,
+      })
+    );
+    return conversationId;
+  }
+}
+
+/** Alerta in-app al owner del negocio (notifications, mecanismo 027;
+ *  molde notifyOwner de renewals.ts). Best-effort. */
+async function notifyBusiness(
+  db: Db,
+  link: ByoaLinkRow,
+  conversationId: string | null
+): Promise<void> {
+  try {
+    const { data: account } = await db
+      .from('accounts')
+      .select('owner_user_id')
+      .eq('id', link.account_id)
+      .maybeSingle();
+    const ownerId = (account as { owner_user_id?: string } | null)
+      ?.owner_user_id;
+    if (!ownerId) {
+      console.log(
+        `[wompi webhook][BYOA] cuenta ${link.account_id} sin owner — alerta in-app omitida (link ${link.id})`
+      );
+      return;
+    }
+    const amount = formatCop(link.amount_cents / 100);
+    const { error } = await db.from('notifications').insert({
+      account_id: link.account_id,
+      user_id: ownerId,
+      type: 'payment_link_paid',
+      title: t('paidTitle'),
+      body: t('paidBody', { name: link.name, amount }),
+      contact_id: link.contact_id,
+      // Deep-link al chat del pagador desde la campana (si existe).
+      conversation_id: conversationId,
+    });
+    if (error) {
+      console.error(
+        `[wompi webhook][BYOA] alerta in-app falló (link ${link.id}):`,
+        error
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[wompi webhook][BYOA] alerta in-app lanzó (link ${link.id}):`,
+      err
+    );
+  }
+}
