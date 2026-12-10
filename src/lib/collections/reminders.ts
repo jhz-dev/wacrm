@@ -200,6 +200,11 @@ export async function scheduleCollectionReminders(
 ): Promise<ScheduleCollectionRemindersResult> {
   const scheduled: ScheduledReminder[] = [];
   const skipped: SkippedReminder[] = [];
+  // FIX 3: automation en construcción dentro del loop. Si un throw
+  // inesperado corta la iteración a mitad, el catch externo la borra —
+  // nunca quedan automations huérfanas (steps sin pending = mensajes
+  // que no se envían pero ensucian la UI y la tabla).
+  let inFlightAutomationId: string | null = null;
   try {
     const { db, accountId, dealId } = input;
     // FIX 4: nunca `new Date(string)` crudo — date-only se ancla al día
@@ -241,23 +246,38 @@ export async function scheduleCollectionReminders(
       return { scheduled, skipped: [{ reason: "no_owner" }] };
     }
 
-    // 3) Idempotencia: ya existen automations de cobranza del deal →
-    //    no duplicar. deal_id viaja en trigger_config (JSONB) para que
-    //    el filtro `trigger_config->>deal_id` funcione en Supabase y en
-    //    el fake-db de tests.
+    // 3) Idempotencia (FIX 3, pending-aware): SOLO bloquean los
+    //    recordatorios realmente en cola. Automations del deal sin
+    //    pendings 'pending' (escritura parcial cuyo cleanup falló,
+    //    cancelación previa por won/lost, drenaje completado) son
+    //    re-programables — un early-return ciego a las automations
+    //    dejaba el deal lockeado sin recordatorios activos.
     const { data: existing, error: existingErr } = await db
       .from("automations")
       .select("id")
       .eq("account_id", accountId)
       .filter("trigger_config->>deal_id", "eq", dealId)
-      .limit(1);
+      .limit(100);
     if (existingErr) {
       // Ante la duda, NO programar: duplicar recordatorios de cobranza
       // es peor (ilegal-adjunto) que no enviarlos.
       return { scheduled, skipped: [{ reason: "idempotency_check_failed" }] };
     }
     if (existing && existing.length > 0) {
-      return { scheduled, skipped: [{ reason: "already_scheduled" }] };
+      const existingIds = existing.map((a) => (a as { id: string }).id);
+      const { data: queued, error: queuedErr } = await db
+        .from("automation_pending_executions")
+        .select("id")
+        .eq("account_id", accountId)
+        .in("automation_id", existingIds)
+        .eq("status", "pending")
+        .limit(1);
+      if (queuedErr) {
+        return { scheduled, skipped: [{ reason: "idempotency_check_failed" }] };
+      }
+      if (queued && queued.length > 0) {
+        return { scheduled, skipped: [{ reason: "already_scheduled" }] };
+      }
     }
 
     // 4) Payment link abierto más reciente del deal (ledger M4). La
@@ -278,6 +298,27 @@ export async function scheduleCollectionReminders(
     }
 
     const dueLabel = formatDueDate(due);
+
+    // FIX 3: limpieza de la escritura parcial. Si step o pending fallan
+    // tras crear la automation, se borra lo creado en ESTA llamada
+    // (steps por FK cascade en la DB real; en fake-db se borran
+    // explícitamente). Best-effort: si el cleanup también falla, la
+    // idempotencia pending-aware igual permite reprogramar.
+    const cleanupOrphan = async (automationId: string): Promise<void> => {
+      try {
+        await db.from("automation_steps").delete().eq("automation_id", automationId);
+        await db
+          .from("automations")
+          .delete()
+          .eq("id", automationId)
+          .eq("account_id", accountId);
+      } catch (cleanupErr) {
+        console.error(
+          "[collections] orphan automation cleanup failed:",
+          cleanupErr,
+        );
+      }
+    };
 
     // 5) Un trío automation + step + pending_execution por recordatorio.
     for (const { kind, days } of REMINDER_OFFSETS) {
@@ -326,6 +367,7 @@ export async function scheduleCollectionReminders(
         continue;
       }
       const automationId = (autoRow as { id: string }).id;
+      inFlightAutomationId = automationId;
 
       const { error: stepErr } = await db.from("automation_steps").insert({
         automation_id: automationId,
@@ -336,6 +378,9 @@ export async function scheduleCollectionReminders(
         position: 0,
       });
       if (stepErr) {
+        // FIX 3: la automation sin step nunca enviaría nada — huérfana.
+        await cleanupOrphan(automationId);
+        inFlightAutomationId = null;
         skipped.push({ kind, reason: "step_insert_failed" });
         continue;
       }
@@ -373,6 +418,9 @@ export async function scheduleCollectionReminders(
         .select("id")
         .maybeSingle();
       if (pendErr || !pendRow) {
+        // FIX 3: automation + step sin pending = nada los ejecuta jamás.
+        await cleanupOrphan(automationId);
+        inFlightAutomationId = null;
         skipped.push({ kind, reason: "pending_insert_failed" });
         continue;
       }
@@ -383,6 +431,7 @@ export async function scheduleCollectionReminders(
         automationId,
         pendingId: (pendRow as { id: string }).id,
       });
+      inFlightAutomationId = null;
     }
 
     return { scheduled, skipped };
@@ -390,6 +439,22 @@ export async function scheduleCollectionReminders(
     // Best-effort: nunca lanza hacia el caller (patrón fire-and-forget
     // de runAutomationsForTrigger).
     console.error("[collections] scheduleCollectionReminders failed:", err);
+    // FIX 3: si el throw sorprendió a mitad de una iteración, borrar la
+    // automation en vuelo (los scheduled previos son tríos completos y
+    // se conservan — no son huérfanos).
+    if (inFlightAutomationId !== null) {
+      const orphanId = inFlightAutomationId;
+      try {
+        await input.db.from("automation_steps").delete().eq("automation_id", orphanId);
+        await input.db
+          .from("automations")
+          .delete()
+          .eq("id", orphanId)
+          .eq("account_id", input.accountId);
+      } catch (cleanupErr) {
+        console.error("[collections] orphan cleanup (catch) failed:", cleanupErr);
+      }
+    }
     return { scheduled, skipped: [...skipped, { reason: "internal_error" }] };
   }
 }

@@ -553,7 +553,7 @@ describe("scheduleCollectionReminders", () => {
     expect(rows(tables, "automations")).toHaveLength(0);
   });
 
-  it("best-effort: falla automation_pending_executions → no lanza, skipped por recordatorio", async () => {
+  it("best-effort: falla automation_pending_executions → no lanza, skipped por recordatorio Y limpia las automations huérfanas (FIX 3)", async () => {
     const tables: FakeTables = { deals: [dealRow()] as never[], payment_links: [linkRow()] as never[] };
     const db = createFakeDb(tables, new Set(["automation_pending_executions"])) as unknown as SupabaseClient;
 
@@ -571,6 +571,10 @@ describe("scheduleCollectionReminders", () => {
       { kind: "post_due_1", reason: "pending_insert_failed" },
       { kind: "post_due_3", reason: "pending_insert_failed" },
     ]);
+    // FIX 3: sin cleanup quedarían 3 automations + 3 steps huérfanos
+    // (nunca se ejecutan, ensucian la UI y traban la idempotencia).
+    expect(rows(tables, "automations")).toHaveLength(0);
+    expect(rows(tables, "automation_steps")).toHaveLength(0);
   });
 
   it("best-effort: falla la lectura del deal → deal_not_found, no lanza", async () => {
@@ -609,5 +613,144 @@ describe("scheduleCollectionReminders", () => {
     for (const p of rows(tables, "automation_pending_executions")) {
       expect(isWithinLegalWindow(new Date(p.run_at as string))).toBe(true);
     }
+  });
+});
+
+describe("FIX 3: escrituras parciales + idempotencia pending-aware", () => {
+  it("fallo en pending → la SEGUNDA llamada (db sana) programa completo", async () => {
+    const tables: FakeTables = {
+      deals: [dealRow()] as never[],
+      payment_links: [linkRow()] as never[],
+    };
+    const dbBroken = createFakeDb(
+      tables,
+      new Set(["automation_pending_executions"]),
+    ) as unknown as SupabaseClient;
+
+    const first = await scheduleCollectionReminders({
+      db: dbBroken,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+    expect(first.scheduled).toEqual([]);
+
+    // Mismas tablas, db sin fallo (el cleanup ya no aplica: no quedaron
+    // huérfanos; igual la idempotencia pending-aware permitiría reprogramar).
+    const dbOk = createFakeDb(tables) as unknown as SupabaseClient;
+    const second = await scheduleCollectionReminders({
+      db: dbOk,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(second.skipped).toEqual([]);
+    expect(second.scheduled).toHaveLength(3);
+    expect(rows(tables, "automations")).toHaveLength(3);
+    expect(rows(tables, "automation_steps")).toHaveLength(3);
+    expect(rows(tables, "automation_pending_executions")).toHaveLength(3);
+  });
+
+  it("fallo en automation_steps → limpia la automation huérfana de esa iteración", async () => {
+    const tables: FakeTables = {
+      deals: [dealRow()] as never[],
+      payment_links: [linkRow()] as never[],
+    };
+    const db = createFakeDb(tables, new Set(["automation_steps"])) as unknown as SupabaseClient;
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(res.scheduled).toEqual([]);
+    expect(res.skipped.map((s) => s.reason)).toEqual([
+      "step_insert_failed",
+      "step_insert_failed",
+      "step_insert_failed",
+    ]);
+    // La automation creada antes del step fallido NO queda huérfana.
+    expect(rows(tables, "automations")).toHaveLength(0);
+  });
+
+  it("MUTACIÓN idempotencia ciega → ROJO: automation existente SIN pendings es re-programable (no already_scheduled)", async () => {
+    // Escenario real: escritura parcial cuyo cleanup falló, o cancel
+    // previo (pendings 'expired'). Si el early-return de idempotencia
+    // volviera a mirar SOLO automations, este test se pone rojo: el
+    // deal quedaría lockeado sin recordatorios activos.
+    const tables: FakeTables = {
+      deals: [dealRow()] as never[],
+      payment_links: [linkRow()] as never[],
+      automations: [
+        {
+          id: "auto-huerfana",
+          account_id: ACCOUNT,
+          is_active: true,
+          trigger_type: "time_based",
+          trigger_config: { deal_id: "deal-1" },
+        },
+      ] as never[],
+      automation_pending_executions: [
+        // pending NO activo de la escritura parcial anterior:
+        { id: "p-viejo", automation_id: "auto-huerfana", account_id: ACCOUNT, status: "failed", run_at: "2026-12-14T14:00:00.000Z" },
+      ] as never[],
+    };
+    const db = createFakeDb(tables) as unknown as SupabaseClient;
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(res.skipped).toEqual([]);
+    expect(res.scheduled).toHaveLength(3);
+    const active = rows(tables, "automation_pending_executions").filter(
+      (p) => p.status === "pending",
+    );
+    expect(active).toHaveLength(3);
+  });
+
+  it("con pendings 'pending' vivos la idempotencia SÍ bloquea (no-regresión)", async () => {
+    const { db, tables } = setup([dealRow()], { payment_links: [linkRow()] });
+    const input = { db, accountId: ACCOUNT, dealId: "deal-1", dueDate: DUE, now: NOW };
+
+    await scheduleCollectionReminders(input);
+    const second = await scheduleCollectionReminders(input);
+
+    expect(second).toEqual({ scheduled: [], skipped: [{ reason: "already_scheduled" }] });
+    expect(rows(tables, "automation_pending_executions")).toHaveLength(3);
+  });
+
+  it("end-to-end: schedule → cancel (won) → re-schedule (deal reabierto)", async () => {
+    const { db, tables } = setup([dealRow()], { payment_links: [linkRow()] });
+
+    const first = await scheduleCollectionReminders({
+      db, accountId: ACCOUNT, dealId: "deal-1", dueDate: DUE, now: NOW,
+    });
+    expect(first.scheduled).toHaveLength(3);
+
+    const cancel = await cancelCollectionReminders({
+      db, accountId: ACCOUNT, dealId: "deal-1", reason: "deal_won", now: NOW,
+    });
+    expect(cancel).toEqual({ canceledAutomations: 3, canceledPendings: 3 });
+
+    // Canceladas = automations sin pendings activos → re-programable.
+    const again = await scheduleCollectionReminders({
+      db, accountId: ACCOUNT, dealId: "deal-1", dueDate: DUE, now: NOW,
+    });
+    expect(again.scheduled).toHaveLength(3);
+    const active = rows(tables, "automation_pending_executions").filter(
+      (p) => p.status === "pending",
+    );
+    expect(active).toHaveLength(3);
   });
 });
