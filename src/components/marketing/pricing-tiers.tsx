@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { Check } from 'lucide-react';
 
-import { formatCurrency } from '@/lib/currency';
+import { formatCop } from '@/lib/currency';
 import type { PricingTier } from '@/lib/marketing/pricing';
 
 // ============================================================
@@ -40,7 +40,7 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
               {tier.name}
             </h3>
             <p className="mt-3 text-3xl font-extrabold tracking-tight text-[#065F46]">
-              {formatCurrency(tier.priceCopMonthly, 'COP')}
+              {formatCop(tier.priceCopMonthly)}
               <span className="text-sm font-medium text-[#92400E]">
                 {t('pricing.perMonth')}
               </span>
@@ -48,7 +48,7 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
             {tier.priceCopYearly != null ? (
               <p className="mt-1 text-xs text-[#92400E]">
                 {t('pricing.yearlyNote', {
-                  price: formatCurrency(tier.priceCopYearly, 'COP'),
+                  price: formatCop(tier.priceCopYearly),
                 })}
               </p>
             ) : null}
