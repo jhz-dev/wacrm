@@ -430,6 +430,19 @@ describe("getWompiSecrets (server-side only)", () => {
     };
     await expect(getWompiSecrets("acc-1")).rejects.toThrow();
   });
+
+  it("surfaces a corrupt webhook_secret_enc instead of degrading to null", async () => {
+    // Contrato: un ciphertext basura NO puede pasar por "cuenta sin
+    // webhooks" (null) — cobrar/verificar eventos con un secret
+    // corrupto debe estallar en claro, igual que la llave privada.
+    h.row = {
+      status: "connected",
+      public_key: PUBLIC_KEY,
+      private_key_enc: encrypt(PRIVATE_KEY),
+      webhook_secret_enc: "basura:no:gcm",
+    };
+    await expect(getWompiSecrets("acc-1")).rejects.toThrow();
+  });
 });
 
 describe("maskPublicKey", () => {
