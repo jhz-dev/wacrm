@@ -984,25 +984,108 @@ describe("runCheckout — gateway.charge que LANZA (M1)", () => {
   });
 });
 
-describe("nextInvoiceNumber — convive con números determinísticos (A2)", () => {
+/** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
+function likeToRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\*]/g, "\\$&");
+  return new RegExp(`^${escaped.replace(/%/g, ".*").replace(/_/g, ".")}$`);
+}
+
+/** Fake fiel para nextInvoiceNumber: aplica like/order/limit de verdad,
+ *  soporta tanto la query vieja (order+limit, await directo) como la nueva
+ *  (like+order+limit+maybeSingle). */
+function seqDb(rows: Record<string, unknown>[]) {
+  return {
+    from: () => {
+      let like: { col: string; re: RegExp } | null = null;
+      let orderCol: string | null = null;
+      let desc = false;
+      let limitN: number | null = null;
+      const run = () => {
+        let out = rows.slice();
+        if (like) {
+          const { col, re } = like;
+          out = out.filter((r) => re.test(String(r[col] ?? "")));
+        }
+        if (orderCol) {
+          const c = orderCol;
+          out.sort((a, b) => {
+            const av = String(a[c] ?? "");
+            const bv = String(b[c] ?? "");
+            if (av === bv) return 0;
+            return (av < bv ? -1 : 1) * (desc ? -1 : 1);
+          });
+        }
+        if (limitN != null) out = out.slice(0, limitN);
+        return out;
+      };
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        like: (c: string, p: string) => {
+          like = { col: c, re: likeToRegex(p) };
+          return builder;
+        },
+        order: (c: string, opts?: { ascending?: boolean }) => {
+          orderCol = c;
+          desc = opts?.ascending === false;
+          return builder;
+        },
+        limit: (n: number) => {
+          limitN = n;
+          return builder;
+        },
+        maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+        then: (
+          resolve: (r: {
+            data: Record<string, unknown>[];
+            error: null;
+          }) => unknown,
+        ) => Promise.resolve().then(() => resolve({ data: run(), error: null })),
+      };
+      return builder;
+    },
+  };
+}
+
+describe("nextInvoiceNumber — escaneo determinístico sin ventana truncada (M2)", () => {
+  it("1000+ SUB-ACC-* recientes y una SUB-2026-000042 vieja → 000043, NO 000001", async () => {
+    const rows: Record<string, unknown>[] = [];
+    // 1001 invoices de checkout (SUB-ACC-*), todas más recientes que la
+    // secuencial. La versión anterior (order created_at desc + limit 1000)
+    // llenaba la ventana con estas y perdía la 000042 → reiniciaba en 000001.
+    for (let i = 0; i < 1001; i++) {
+      rows.push({
+        number: `SUB-ACC-acc-${i}-20261231`,
+        created_at: `2026-12-31T${String(i % 24).padStart(2, "0")}:00:00Z`,
+      });
+    }
+    rows.push({ number: "SUB-2026-000042", created_at: "2026-01-01T00:00:00Z" });
+
+    const db = seqDb(rows);
+    await expect(
+      nextInvoiceNumber(db as never, new Date("2026-06-01T12:00:00Z")),
+    ).resolves.toBe("SUB-2026-000043");
+  });
+
   it("toma el máx secuencial del año ignorando invoices de checkout (SUB-ACC-…)", async () => {
     const rows = [
-      { number: "SUB-ACC-acc-9-20270110" }, // la más reciente: no secuencial
-      { number: "SUB-2027-000005" },
-      { number: "SUB-2026-000999" }, // otro año: no cuenta
-      { number: "SUB-2027-000004" },
+      { number: "SUB-ACC-acc-9-20270110", created_at: "2027-01-10T00:00:00Z" },
+      { number: "SUB-2027-000005", created_at: "2027-01-01T00:00:00Z" },
+      { number: "SUB-2026-000999", created_at: "2026-12-31T00:00:00Z" },
+      { number: "SUB-2027-000004", created_at: "2026-12-30T00:00:00Z" },
     ];
-    const db = {
-      from: () => ({
-        select: () => ({
-          order: () => ({
-            limit: () => Promise.resolve({ data: rows, error: null }),
-          }),
-        }),
-      }),
-    };
+    const db = seqDb(rows);
     await expect(
       nextInvoiceNumber(db as never, new Date("2027-01-10T12:00:00Z")),
     ).resolves.toBe("SUB-2027-000006");
+  });
+
+  it("sin facturas secuenciales del año → arranca en 000001", async () => {
+    const rows = [
+      { number: "SUB-ACC-acc-1-20270110", created_at: "2027-01-10T00:00:00Z" },
+    ];
+    const db = seqDb(rows);
+    await expect(
+      nextInvoiceNumber(db as never, new Date("2027-01-10T12:00:00Z")),
+    ).resolves.toBe("SUB-2027-000001");
   });
 });

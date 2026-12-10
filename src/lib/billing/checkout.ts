@@ -146,9 +146,16 @@ export function checkoutInvoiceNumber(
   return `SUB-ACC-${accountId}-${periodStart.replace(/-/g, "")}`;
 }
 
-/** Próximo número secuencial del año para renovaciones: máx de las
- *  facturas recientes con formato secuencial (ignora las de checkout,
- *  que son `SUB-ACC-…`). */
+/** Próximo número secuencial del año para renovaciones (fix M2).
+ *
+ *  Determinístico y sin ventana truncada: filtra por prefijo
+ *  `SUB-<año>-` (LIKE) y toma el MÁX por orden lexográfico de `number`
+ *  — el padStart(6) garantiza que orden lexográfico == numérico. La
+ *  versión anterior leía las 1000 más recientes por `created_at` y las
+ *  parseaba: si un volumen alto de invoices de checkout (`SUB-ACC-…`,
+ *  que no matchean el prefijo) llenaba la ventana, la renovación
+ *  secuencial quedaba fuera y el número reiniciaba en 000001,
+ *  colisionando con renovaciones históricas. */
 export async function nextInvoiceNumber(
   db: SupabaseClient,
   now: Date,
@@ -157,19 +164,17 @@ export async function nextInvoiceNumber(
   const { data } = await db
     .from("billing_invoices")
     .select("number")
-    .order("created_at", { ascending: false })
-    .limit(1000);
-  let seq = 0;
-  for (const row of (data ?? []) as { number?: string | null }[]) {
-    const match = /^SUB-(\d{4})-(\d{6})$/.exec(row.number ?? "");
-    if (match && Number(match[1]) === year) {
-      seq = Math.max(seq, Number(match[2]));
-    }
-  }
+    .like("number", `SUB-${year}-%`)
+    .order("number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const last = (data as { number?: string | null } | null)?.number ?? null;
+  const match = last ? /^SUB-(\d{4})-(\d{6})$/.exec(last) : null;
+  const seq = match ? Number(match[2]) : 0;
   return invoiceNumber(year, seq + 1);
 }
 
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   const e = error as { code?: string; message?: string } | null;
   return (
     e?.code === "23505" || /duplicate|unique/i.test(String(e?.message ?? ""))
