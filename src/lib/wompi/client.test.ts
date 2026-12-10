@@ -29,7 +29,9 @@ import {
   WompiApiError,
   WompiClient,
   WompiNotConfiguredError,
+  createWompiClient,
   isWompiConfigured,
+  paymentLinkUrl,
   splitAcceptanceTokens,
   wompiConfigFromEnv,
 } from "./client";
@@ -337,5 +339,58 @@ describe("createPaymentLink (superficie para E3B)", () => {
       }),
     ).rejects.toThrow(/entero/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// ------------------------------------------------------------
+// createWompiClient — factoría BYOA (M4/E3B): el cliente se arma
+// con las claves DESCIFRADAS de la cuenta (getWompiSecrets), no con
+// variables de entorno. `integrityKey` es opcional porque los links
+// de pago no llevan firma de integridad (solo /transactions la usa).
+// ------------------------------------------------------------
+
+describe("createWompiClient (BYOA)", () => {
+  const KEYS = { publicKey: "pub_test_cliente", privateKey: "prv_test_cliente" };
+
+  it("arma el cliente con las claves inyectadas y base sandbox por default", async () => {
+    h.body = { data: { id: "link-1" } };
+    const client = createWompiClient(KEYS, { env: {} });
+    await client.createPaymentLink({
+      name: "Cobro",
+      description: "d",
+      singleUse: true,
+      amountInCents: 1000,
+    });
+    const call = lastCall();
+    expect(call.url).toBe("https://sandbox.wompi.co/v1/payment_links");
+    expect((call.init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer prv_test_cliente",
+    );
+  });
+
+  it("WOMPI_ENV=production elige la base de producción; WOMPI_BASE_URL gana", () => {
+    const prod = createWompiClient(KEYS, { env: { WOMPI_ENV: "production" } });
+    expect((prod as unknown as { cfg: { baseUrl: string } }).cfg.baseUrl).toBe(
+      "https://production.wompi.co/v1",
+    );
+    const custom = createWompiClient(KEYS, {
+      env: { WOMPI_BASE_URL: "https://proxy.test/v1/" },
+    });
+    expect((custom as unknown as { cfg: { baseUrl: string } }).cfg.baseUrl).toBe(
+      "https://proxy.test/v1",
+    );
+  });
+
+  it("integrityKey opcional: default vacío no rompe la construcción", () => {
+    const client = createWompiClient(KEYS, { env: {} });
+    expect((client as unknown as { cfg: { integrityKey: string } }).cfg.integrityKey).toBe("");
+    const withKey = createWompiClient({ ...KEYS, integrityKey: "ik" }, { env: {} });
+    expect((withKey as unknown as { cfg: { integrityKey: string } }).cfg.integrityKey).toBe("ik");
+  });
+});
+
+describe("paymentLinkUrl", () => {
+  it("construye la URL compartible del link (Paso 2, docs Wompi)", () => {
+    expect(paymentLinkUrl("abc-123")).toBe("https://checkout.wompi.co/l/abc-123");
   });
 });
