@@ -3306,6 +3306,28 @@
       "createFailed": "We could not create the payment link",
       "cancel": "Cancel",
       "invalidAmount": "Enter a valid amount greater than zero"
+    },
+    "reminders": {
+      "names": {
+        "pre_due": "Collections: {title} — pre-due reminder",
+        "post_due_1": "Collections: {title} — follow-up day +1",
+        "post_due_3": "Collections: {title} — follow-up day +3"
+      },
+      "description": "Reminder scheduled by partrio inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
+      "messages": {
+        "pre_due": {
+          "link": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. You can pay securely here: {url}. Already paid? Thank you! You can ignore this message.",
+          "noLink": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. If you need the payment link or have any questions, reply to this message and we will gladly help."
+        },
+        "post_due_1": {
+          "link": "Hi again 👋 Payment for \"{title}\" is past due and we have not seen it yet. You can pay here: {url}. Need another option? Reply to this message and we will help.",
+          "noLink": "Hi again 👋 Payment for \"{title}\" is past due and we have not seen it yet. Reply to this message and we will send you the payment link or find another option together."
+        },
+        "post_due_3": {
+          "link": "Hi 👋 A few days have passed since \"{title}\" was due. We want to help you resolve this stress-free: you can pay here: {url}, or reply to this message and we will talk it through.",
+          "noLink": "Hi 👋 A few days have passed since \"{title}\" was due. We want to help you resolve this stress-free: reply to this message and we will find the best option together."
+        }
+      }
     }
   }
 }

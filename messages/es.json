@@ -3306,6 +3306,28 @@
       "createFailed": "No pudimos crear el link de pago",
       "cancel": "Cancelar",
       "invalidAmount": "Escribí un monto válido mayor que cero"
+    },
+    "reminders": {
+      "names": {
+        "pre_due": "Cobranza: {title} — recordatorio previo",
+        "post_due_1": "Cobranza: {title} — seguimiento día +1",
+        "post_due_3": "Cobranza: {title} — seguimiento día +3"
+      },
+      "description": "Recordatorio programado por partrio dentro de la ventana legal de cobranza (Ley 2300 de 2023, arts. 3 y 5).",
+      "messages": {
+        "pre_due": {
+          "link": "Hola 👋 Te recordamos que el pago de «{title}» vence el {due}. Puedes pagarlo de forma segura aquí: {url}. Si ya pagaste, ¡gracias! Ignora este mensaje.",
+          "noLink": "Hola 👋 Te recordamos que el pago de «{title}» vence el {due}. Si necesitas el enlace de pago o tienes alguna duda, responde este mensaje y con gusto te ayudamos."
+        },
+        "post_due_1": {
+          "link": "Hola de nuevo 👋 El pago de «{title}» venció y aún no lo vemos reflejado. Puedes pagarlo aquí: {url}. ¿Necesitas otra opción? Responde este mensaje y te ayudamos.",
+          "noLink": "Hola de nuevo 👋 El pago de «{title}» venció y aún no lo vemos reflejado. Responde este mensaje y te enviamos el enlace de pago o buscamos otra opción juntos."
+        },
+        "post_due_3": {
+          "link": "Hola 👋 Han pasado unos días desde el vencimiento de «{title}». Queremos ayudarte a resolverlo sin estrés: puedes pagar aquí: {url}, o responder este mensaje y lo conversamos.",
+          "noLink": "Hola 👋 Han pasado unos días desde el vencimiento de «{title}». Queremos ayudarte a resolverlo sin estrés: responde este mensaje y buscamos juntos la mejor opción."
+        }
+      }
     }
   }
 }

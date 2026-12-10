@@ -3306,6 +3306,28 @@
       "createFailed": "Não foi possível criar o link de pagamento",
       "cancel": "Cancelar",
       "invalidAmount": "Informe um valor válido maior que zero"
+    },
+    "reminders": {
+      "names": {
+        "pre_due": "Cobrança: {title} — lembrete pré-vencimento",
+        "post_due_1": "Cobrança: {title} — acompanhamento dia +1",
+        "post_due_3": "Cobrança: {title} — acompanhamento dia +3"
+      },
+      "description": "Lembrete agendado pelo partrio dentro da janela legal de cobrança (Lei 2300 de 2023, arts. 3 e 5, Colômbia).",
+      "messages": {
+        "pre_due": {
+          "link": "Olá 👋 Lembramos que o pagamento de \"{title}\" vence em {due}. Você pode pagar com segurança aqui: {url}. Já pagou? Obrigado! Ignore esta mensagem.",
+          "noLink": "Olá 👋 Lembramos que o pagamento de \"{title}\" vence em {due}. Se precisar do link de pagamento ou tiver dúvidas, responda esta mensagem e teremos prazer em ajudar."
+        },
+        "post_due_1": {
+          "link": "Olá de novo 👋 O pagamento de \"{title}\" venceu e ainda não o vimos confirmado. Você pode pagar aqui: {url}. Precisa de outra opção? Responda esta mensagem e ajudaremos.",
+          "noLink": "Olá de novo 👋 O pagamento de \"{title}\" venceu e ainda não o vimos confirmado. Responda esta mensagem e enviaremos o link de pagamento ou encontraremos outra opção juntos."
+        },
+        "post_due_3": {
+          "link": "Olá 👋 Já se passaram alguns dias desde o vencimento de \"{title}\". Queremos ajudar a resolver sem estresse: você pode pagar aqui: {url}, ou responder esta mensagem e conversamos.",
+          "noLink": "Olá 👋 Já se passaram alguns dias desde o vencimento de \"{title}\". Queremos ajudar a resolver sem estresse: responda esta mensagem e encontraremos juntos a melhor opção."
+        }
+      }
     }
   }
 }
