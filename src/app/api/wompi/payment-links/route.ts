@@ -303,6 +303,8 @@ export async function POST(request: Request) {
         amount_cents: amountCents,
         currency: "COP",
         status: "open",
+        // created ≠ delivered (067): se marca recién tras el envío OK.
+        sent_at: null,
       })
       .select("id")
       .maybeSingle();
@@ -345,10 +347,31 @@ export async function POST(request: Request) {
           senderId: ctx.userId,
         });
         sent = true;
+        const { error: sentErr } = await ctx.supabase
+          .from("payment_links")
+          .update({ sent_at: new Date().toISOString() })
+          .eq("id", localId)
+          .eq("account_id", ctx.accountId);
+        if (sentErr) {
+          // No fatal: el link existe y el mensaje salió; sin sent_at la
+          // fila se ve como "creado pero no enviado" (peor dato que pérdida).
+          console.error(
+            "[POST /api/wompi/payment-links] sent_at update failed:",
+            sentErr.message,
+          );
+        }
       } catch (err) {
+        // Log rastreable (L2): ids suficientes para investigar el fallo
+        // sin levantar la DB a mano.
         console.error(
           "[POST /api/wompi/payment-links] chat send failed:",
-          (err as Error)?.message,
+          JSON.stringify({
+            linkId: localId,
+            gatewayLinkId,
+            conversationId: conversation,
+            accountId: ctx.accountId,
+            error: (err as Error)?.message,
+          }),
         );
       }
     }
@@ -382,7 +405,7 @@ export async function GET(request: Request) {
     const { data, error } = await ctx.supabase
       .from("payment_links")
       .select(
-        "id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status, paid_at, created_at",
+        "id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status, paid_at, sent_at, created_at",
       )
       .eq("account_id", ctx.accountId)
       .order("created_at", { ascending: false })

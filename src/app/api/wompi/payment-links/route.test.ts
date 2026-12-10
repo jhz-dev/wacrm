@@ -474,6 +474,41 @@ describe("POST /api/wompi/payment-links — idempotencia (requestId)", () => {
   });
 });
 
+describe("POST /api/wompi/payment-links — sent_at y logs (L2)", () => {
+  it("envío exitoso → sent_at persistido en la fila", async () => {
+    await post(VALID_BODY);
+    expect(tables.payment_links[0].sent_at).toBeTruthy();
+  });
+
+  it("envío fallido → sent_at queda null (created ≠ delivered)", async () => {
+    h.throwSend = new Error("Meta down");
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    expect(res.body.sent).toBe(false);
+    expect(tables.payment_links[0].sent_at).toBeNull();
+  });
+
+  it("replay idempotente lee sent_at → sent:true", async () => {
+    const body = { ...VALID_BODY, requestId: "11111111-2222-4333-8444-555555555555" };
+    await post(body);
+    const second = await post(body);
+    expect(second.status).toBe(200);
+    expect(second.body.sent).toBe(true);
+  });
+
+  it("fallo de envío → console.error con linkId, conversationId y accountId", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.throwSend = new Error("Meta down");
+    await post(VALID_BODY);
+    const logged = errSpy.mock.calls
+      .map((call) => call.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "))
+      .join("\n");
+    expect(logged).toContain("wlink-1");
+    expect(logged).toContain("conv-1");
+    expect(logged).toContain("acc-1");
+  });
+});
+
 describe("GET /api/wompi/payment-links", () => {
   const link = (id: string, account = "acc-1", createdAt = "2026-12-01") => ({
     id,
