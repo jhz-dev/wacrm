@@ -18,6 +18,11 @@
  *  - webhookSecret ausente = patch parcial: preserva el secret ya
  *    guardado; string vacío o null = limpiar explícitamente.
  *  - El upsert es idempotente: onConflict 'account_id'.
+ *  - Scoping multi-tenant: TODA lectura de wompi_configs pasa por
+ *    eq('account_id', <el pedido>) — el fake inspecciona los
+ *    argumentos y falla ante cualquier lectura no scopeada.
+ *  - Un webhook_secret_enc corrupto NO degrada a null: el fallo de
+ *    decrypt se propaga (consistente con la llave privada).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,18 +37,32 @@ const h = vi.hoisted(() => ({
     row: Record<string, unknown>;
     options: Record<string, unknown>;
   }[],
+  /** Cada .eq() con sus argumentos reales — el fake INSPECCIONA el
+   *  scoping multi-tenant, no lo deja pasar a ciegas. */
+  eqCalls: [] as { table: string; column: string; value: unknown }[],
+  /** Tablas leídas (maybeSingle) sin ningún eq('account_id', …) en la
+   *  cadena: una lectura así cruza tenants y debe valer el test. */
+  unscopedReads: [] as string[],
 }));
 
 vi.mock("./admin-client", () => ({
   supabaseAdmin: () => ({
     from(table: string) {
+      let scopedToAccount = false;
       const chain: Record<string, unknown> = {
         select: (columns?: string) => {
           h.selectCalls.push({ table, columns: columns ?? null });
           return chain;
         },
-        eq: () => chain,
-        maybeSingle: async () => ({ data: h.row, error: h.rowError }),
+        eq: (column: string, value: unknown) => {
+          h.eqCalls.push({ table, column, value });
+          if (column === "account_id") scopedToAccount = true;
+          return chain;
+        },
+        maybeSingle: async () => {
+          if (!scopedToAccount) h.unscopedReads.push(table);
+          return { data: h.row, error: h.rowError };
+        },
         upsert: async (
           row: Record<string, unknown>,
           options: Record<string, unknown>,
@@ -73,6 +92,85 @@ beforeEach(() => {
   h.rowError = null;
   h.selectCalls = [];
   h.upsertCalls = [];
+  h.eqCalls = [];
+  h.unscopedReads = [];
+});
+
+// ------------------------------------------------------------
+// Scoping multi-tenant: wompi_configs guarda UNA fila por cuenta y
+// el service role bypasea RLS, así que el único muro entre la cuenta
+// A y los secretos de la cuenta B es el .eq('account_id', …) de cada
+// lectura. El fake registra los argumentos reales de .eq() y marca
+// toda lectura single-row que termine sin ese filtro.
+// ------------------------------------------------------------
+const TENANT = "acc-tenant-42";
+
+function connectedRow(webhookSecretEnc: string | null = null) {
+  return {
+    status: "connected" as const,
+    public_key: PUBLIC_KEY,
+    private_key_enc: encrypt(PRIVATE_KEY),
+    webhook_secret_enc: webhookSecretEnc,
+  };
+}
+
+describe("multi-tenant scoping — eq('account_id', <requested>) siempre", () => {
+  it("getWompiConfig reads the row filtered by the requested account_id", async () => {
+    h.row = connectedRow();
+    await getWompiConfig(TENANT);
+
+    expect(h.unscopedReads).toEqual([]);
+    expect(h.eqCalls).toEqual([
+      { table: "wompi_configs", column: "account_id", value: TENANT },
+    ]);
+  });
+
+  it("getWompiSecrets reads the row filtered by the requested account_id", async () => {
+    h.row = connectedRow(encrypt(WEBHOOK_SECRET));
+    await getWompiSecrets(TENANT);
+
+    expect(h.unscopedReads).toEqual([]);
+    expect(h.eqCalls).toEqual([
+      { table: "wompi_configs", column: "account_id", value: TENANT },
+    ]);
+  });
+
+  it("getWompiSecrets follows the account it was asked for, not a fixed one", async () => {
+    h.row = connectedRow();
+    await getWompiSecrets("acc-other-99");
+
+    expect(h.eqCalls).toEqual([
+      { table: "wompi_configs", column: "account_id", value: "acc-other-99" },
+    ]);
+  });
+
+  it("setWompiConfig partial patch reads the existing row scoped to the requested account_id", async () => {
+    h.row = connectedRow(encrypt(WEBHOOK_SECRET));
+    await setWompiConfig(TENANT, {
+      privateKey: PRIVATE_KEY,
+      publicKey: PUBLIC_KEY,
+    });
+
+    expect(h.unscopedReads).toEqual([]);
+    expect(h.eqCalls).toEqual([
+      { table: "wompi_configs", column: "account_id", value: TENANT },
+    ]);
+    expect(h.upsertCalls[0].row.account_id).toBe(TENANT);
+  });
+
+  it("setWompiConfig full save binds the upsert to the requested account_id", async () => {
+    await setWompiConfig(TENANT, {
+      privateKey: PRIVATE_KEY,
+      publicKey: PUBLIC_KEY,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+
+    expect(h.unscopedReads).toEqual([]);
+    expect(h.eqCalls).toEqual([]); // save completo: no hay lectura previa
+    expect(h.upsertCalls).toHaveLength(1);
+    expect(h.upsertCalls[0].row.account_id).toBe(TENANT);
+    expect(h.upsertCalls[0].options).toMatchObject({ onConflict: "account_id" });
+  });
 });
 
 describe("setWompiConfig", () => {
