@@ -391,6 +391,19 @@ describe("createWompiClient (BYOA)", () => {
 
 describe("paymentLinkUrl", () => {
   it("construye la URL compartible del link (Paso 2, docs Wompi)", () => {
-    expect(paymentLinkUrl("abc-123")).toBe("https://checkout.wompi.co/l/abc-123");
+    expect(paymentLinkUrl("abc-123", { env: {} })).toBe("https://checkout.wompi.co/l/abc-123");
+  });
+
+  it("WOMPI_LINK_SHARE_BASE_URL overridea la base (sin doble slash)", () => {
+    expect(
+      paymentLinkUrl("abc-123", { env: { WOMPI_LINK_SHARE_BASE_URL: "https://pay.test/l/" } }),
+    ).toBe("https://pay.test/l/abc-123");
+  });
+
+  it("default del parámetro: process.env", () => {
+    vi.stubEnv("WOMPI_LINK_SHARE_BASE_URL", "https://env.test/l");
+    expect(paymentLinkUrl("x1")).toBe("https://env.test/l/x1");
+    vi.unstubAllEnvs();
+    expect(paymentLinkUrl("x1")).toBe("https://checkout.wompi.co/l/x1");
   });
 });

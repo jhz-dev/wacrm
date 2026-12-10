@@ -160,13 +160,21 @@ export function createWompiClient(
   });
 }
 
-/** Base de la URL compartible de un link de pago (docs Wompi, "Paso 2 —
- *  Comparte el link"): la respuesta de POST /payment_links NO incluye la
- *  URL; se construye con el `id` del link. */
+/** Base default de la URL compartible de un link de pago (docs Wompi,
+ *  "Paso 2 — Comparte el link"): la respuesta de POST /payment_links NO
+ *  incluye la URL; se construye con el `id` del link. Override por
+ *  env `WOMPI_LINK_SHARE_BASE_URL` (p. ej. dominios de checkout
+ *  whitelabel o cambios de la pasarela) sin tocar código. */
 export const WOMPI_LINK_SHARE_BASE_URL = "https://checkout.wompi.co/l";
 
-export function paymentLinkUrl(linkId: string): string {
-  return `${WOMPI_LINK_SHARE_BASE_URL}/${encodeURIComponent(linkId)}`;
+export function paymentLinkUrl(
+  linkId: string,
+  opts: { env?: EnvLike } = {},
+): string {
+  const env = opts.env ?? process.env;
+  const base = (env.WOMPI_LINK_SHARE_BASE_URL?.trim() || WOMPI_LINK_SHARE_BASE_URL)
+    .replace(/\/+$/, "");
+  return `${base}/${encodeURIComponent(linkId)}`;
 }
 
 // ------------------------------------------------------------
