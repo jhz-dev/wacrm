@@ -41,6 +41,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
+    "menuBilling": "Plano e faturamento",
     "menuSignOut": "Sair"
   },
   "Header": {
@@ -58,6 +59,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
+    "menuBilling": "Plano e faturamento",
     "menuSignOut": "Sair"
   },
   "ModeToggle": {
@@ -2997,6 +2999,64 @@
       "scheduling": "Agendamento",
       "dian": "Faturamento DIAN",
       "parser": "Parser de documentos"
+    },
+    "statusNames": {
+      "trialing": "Em teste",
+      "active": "Ativa",
+      "past_due": "Pagamento atrasado",
+      "canceled": "Cancelada"
+    },
+    "invoiceStatus": {
+      "open": "Pendente",
+      "paid": "Paga",
+      "void": "Anulada",
+      "failed": "Falhou"
+    },
+    "metricNames": {
+      "conversations": "Novas conversas",
+      "ai_messages": "Mensagens de IA",
+      "payment_links": "Links de pagamento",
+      "invoices_dian": "Faturas DIAN",
+      "appointments": "Agendamentos"
+    },
+    "settings": {
+      "pageTitle": "Plano e faturamento",
+      "pageDesc": "Sua assinatura, uso do mês e faturas.",
+      "loading": "Carregando seu faturamento…",
+      "loadError": "Não foi possível carregar seu faturamento. Tente novamente.",
+      "retry": "Tentar novamente",
+      "currentPlanTitle": "Plano atual",
+      "noSubscriptionTitle": "Sem assinatura ativa",
+      "noSubscriptionDesc": "Sua conta ainda não tem um plano. Escolha um abaixo para iniciar seu teste grátis.",
+      "trialRemaining": "{days} dias de teste restantes",
+      "trialLastDay": "Último dia de teste",
+      "trialEnded": "Seu teste grátis terminou",
+      "periodEnds": "O período atual termina em {date}",
+      "cancelScheduled": "Seu plano será cancelado no fim do período atual.",
+      "usageTitle": "Uso do mês",
+      "usageEmpty": "Ainda não há uso registrado neste mês.",
+      "ofLimit": "de {max}",
+      "unlimited": "Sem limite",
+      "invoicesTitle": "Histórico de faturas",
+      "invoicesEmpty": "Você ainda não tem faturas.",
+      "colNumber": "Fatura",
+      "colAmount": "Valor",
+      "colStatus": "Status",
+      "colDue": "Vencimento",
+      "colPaid": "Pagamento",
+      "plansTitle": "Planos",
+      "plansDesc": "Preços em pesos colombianos. Você pode trocar de plano quando quiser.",
+      "perMonth": "/mês",
+      "yearlyNote": "ou {price} por ano",
+      "trialDaysNote": "{days} dias de teste grátis",
+      "maxAgentsValue": "{max} agentes incluídos",
+      "maxAgentsUnlimited": "Agentes ilimitados",
+      "maxConversationsValue": "{max} conversas por mês",
+      "maxConversationsUnlimited": "Conversas ilimitadas",
+      "modulesIncluded": "Inclui",
+      "subscribe": "Assinar",
+      "currentPlanBadge": "Plano atual",
+      "checkoutSoon": "O checkout será ativado em breve."
     }
   }
 }

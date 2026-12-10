@@ -41,6 +41,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
+    "menuBilling": "Plan & billing",
     "menuSignOut": "Sign out"
   },
   "Header": {
@@ -58,6 +59,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
+    "menuBilling": "Plan & billing",
     "menuSignOut": "Sign out"
   },
   "ModeToggle": {
@@ -2997,6 +2999,64 @@
       "scheduling": "Scheduling",
       "dian": "DIAN e-invoicing",
       "parser": "Document parser"
+    },
+    "statusNames": {
+      "trialing": "On trial",
+      "active": "Active",
+      "past_due": "Past due",
+      "canceled": "Canceled"
+    },
+    "invoiceStatus": {
+      "open": "Pending",
+      "paid": "Paid",
+      "void": "Voided",
+      "failed": "Failed"
+    },
+    "metricNames": {
+      "conversations": "New conversations",
+      "ai_messages": "AI messages",
+      "payment_links": "Payment links",
+      "invoices_dian": "DIAN invoices",
+      "appointments": "Appointments"
+    },
+    "settings": {
+      "pageTitle": "Plan & billing",
+      "pageDesc": "Your subscription, monthly usage and invoices.",
+      "loading": "Loading your billing…",
+      "loadError": "We couldn't load your billing info. Please try again.",
+      "retry": "Retry",
+      "currentPlanTitle": "Current plan",
+      "noSubscriptionTitle": "No active subscription",
+      "noSubscriptionDesc": "Your account doesn't have a plan yet. Pick one below to start your free trial.",
+      "trialRemaining": "{days} trial days left",
+      "trialLastDay": "Last trial day",
+      "trialEnded": "Your free trial has ended",
+      "periodEnds": "The current period ends on {date}",
+      "cancelScheduled": "Your plan will be canceled at the end of the current period.",
+      "usageTitle": "This month's usage",
+      "usageEmpty": "No usage recorded this month yet.",
+      "ofLimit": "of {max}",
+      "unlimited": "Unlimited",
+      "invoicesTitle": "Invoice history",
+      "invoicesEmpty": "No invoices yet.",
+      "colNumber": "Invoice",
+      "colAmount": "Amount",
+      "colStatus": "Status",
+      "colDue": "Due date",
+      "colPaid": "Paid",
+      "plansTitle": "Plans",
+      "plansDesc": "Prices in Colombian pesos. You can switch plans anytime.",
+      "perMonth": "/mo",
+      "yearlyNote": "or {price} per year",
+      "trialDaysNote": "{days}-day free trial",
+      "maxAgentsValue": "{max} agents included",
+      "maxAgentsUnlimited": "Unlimited agents",
+      "maxConversationsValue": "{max} conversations per month",
+      "maxConversationsUnlimited": "Unlimited conversations",
+      "modulesIncluded": "Includes",
+      "subscribe": "Subscribe",
+      "currentPlanBadge": "Current plan",
+      "checkoutSoon": "Checkout is coming soon."
     }
   }
 }

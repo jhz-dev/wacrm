@@ -41,6 +41,7 @@
     "defaultAvatar": "아바타",
     "menuProfile": "프로필",
     "menuSettings": "설정",
+    "menuBilling": "플랜 및 청구",
     "menuSignOut": "로그아웃"
   },
   "Header": {
@@ -58,6 +59,7 @@
     "defaultAvatar": "아바타",
     "menuProfile": "프로필",
     "menuSettings": "설정",
+    "menuBilling": "플랜 및 청구",
     "menuSignOut": "로그아웃"
   },
   "ModeToggle": {
@@ -2997,6 +2999,64 @@
       "scheduling": "예약 관리",
       "dian": "DIAN 전자세금계산서",
       "parser": "문서 파서"
+    },
+    "statusNames": {
+      "trialing": "체험 중",
+      "active": "활성",
+      "past_due": "결제 연체",
+      "canceled": "취소됨"
+    },
+    "invoiceStatus": {
+      "open": "대기 중",
+      "paid": "결제 완료",
+      "void": "취소 처리",
+      "failed": "실패"
+    },
+    "metricNames": {
+      "conversations": "새 대화",
+      "ai_messages": "AI 메시지",
+      "payment_links": "결제 링크",
+      "invoices_dian": "DIAN 세금계산서",
+      "appointments": "예약"
+    },
+    "settings": {
+      "pageTitle": "플랜 및 청구",
+      "pageDesc": "구독, 이번 달 사용량, 청구서 정보입니다.",
+      "loading": "청구 정보를 불러오는 중…",
+      "loadError": "청구 정보를 불러올 수 없습니다. 다시 시도해 주세요.",
+      "retry": "다시 시도",
+      "currentPlanTitle": "현재 플랜",
+      "noSubscriptionTitle": "활성 구독 없음",
+      "noSubscriptionDesc": "아직 플랜이 없습니다. 아래에서 플랜을 선택하고 무료 체험을 시작하세요.",
+      "trialRemaining": "체험 {days}일 남음",
+      "trialLastDay": "체험 마지막 날",
+      "trialEnded": "무료 체험이 종료되었습니다",
+      "periodEnds": "현재 기간은 {date}에 종료됩니다",
+      "cancelScheduled": "현재 기간이 끝나면 플랜이 취소됩니다.",
+      "usageTitle": "이번 달 사용량",
+      "usageEmpty": "이번 달에는 아직 사용 기록이 없습니다.",
+      "ofLimit": "/ {max}",
+      "unlimited": "무제한",
+      "invoicesTitle": "청구서 내역",
+      "invoicesEmpty": "아직 청구서가 없습니다.",
+      "colNumber": "청구서",
+      "colAmount": "금액",
+      "colStatus": "상태",
+      "colDue": "만기일",
+      "colPaid": "결제일",
+      "plansTitle": "플랜",
+      "plansDesc": "콜롬비아 페소 기준 가격입니다. 플랜은 언제든지 변경할 수 있습니다.",
+      "perMonth": "/월",
+      "yearlyNote": "또는 연 {price}",
+      "trialDaysNote": "{days}일 무료 체험",
+      "maxAgentsValue": "에이전트 {max}명 포함",
+      "maxAgentsUnlimited": "에이전트 무제한",
+      "maxConversationsValue": "월 {max}개 대화",
+      "maxConversationsUnlimited": "대화 무제한",
+      "modulesIncluded": "포함 기능",
+      "subscribe": "구독하기",
+      "currentPlanBadge": "현재 플랜",
+      "checkoutSoon": "체크아웃은 곧 제공됩니다."
     }
   }
 }

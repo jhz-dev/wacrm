@@ -1,0 +1,130 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+
+import { Button } from "@/components/ui/button";
+import { BillingSubscriptionCard } from "./subscription-card";
+import { BillingUsageCard } from "./usage-card";
+import { BillingInvoicesTable } from "./invoices-table";
+import { BillingPlansGrid } from "./plans-grid";
+import type {
+  InvoicePayload,
+  PlanPayload,
+  SubscriptionPayload,
+  UsagePayload,
+} from "./types";
+
+// ============================================================
+// /settings/billing — panel de la suscripción partrio.
+//
+// Cliente (convención de las páginas del dashboard): consume las
+// rutas de lectura de T2.3 en paralelo y renderiza:
+//   1. plan actual / estado del trial
+//   2. uso del mes vs. límites del plan
+//   3. historial de facturas
+//   4. catálogo de planes con CTA "Suscribirme" — deshabilitado
+//      hasta que exista el checkout (E3A), con tooltip que lo dice.
+// ============================================================
+
+interface BillingData {
+  subscription: SubscriptionPayload | null;
+  usage: UsagePayload;
+  invoices: InvoicePayload[];
+  plans: PlanPayload[];
+}
+
+type State =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; data: BillingData };
+
+async function loadBilling(): Promise<BillingData> {
+  const [subRes, usageRes, invoicesRes, plansRes] = await Promise.all([
+    fetch("/api/billing/subscription"),
+    fetch("/api/billing/usage"),
+    fetch("/api/billing/invoices"),
+    fetch("/api/billing/plans"),
+  ]);
+  if (!subRes.ok || !usageRes.ok || !invoicesRes.ok || !plansRes.ok) {
+    throw new Error(`billing endpoints: ${subRes.status}/${usageRes.status}/${invoicesRes.status}/${plansRes.status}`);
+  }
+  const [sub, usage, invoices, plans] = await Promise.all([
+    subRes.json(),
+    usageRes.json(),
+    invoicesRes.json(),
+    plansRes.json(),
+  ]);
+  return {
+    subscription: sub.subscription ?? null,
+    usage,
+    invoices: invoices.invoices ?? [],
+    plans: plans.plans ?? [],
+  };
+}
+
+export function BillingDashboard() {
+  const t = useTranslations("Billing");
+  const [state, setState] = useState<State>({ status: "loading" });
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ status: "loading" });
+    loadBilling()
+      .then((data) => {
+        if (!cancelled) setState({ status: "ready", data });
+      })
+      .catch((err) => {
+        console.error("[billing] load failed:", err);
+        if (!cancelled) setState({ status: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  return (
+    <div>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          {t("settings.pageTitle")}
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t("settings.pageDesc")}
+        </p>
+      </div>
+
+      {state.status === "loading" ? (
+        <p className="mt-6 text-sm text-muted-foreground">
+          {t("settings.loading")}
+        </p>
+      ) : null}
+
+      {state.status === "error" ? (
+        <div className="mt-6 flex items-center gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
+          {t("settings.loadError")}
+          <Button variant="outline" size="sm" onClick={retry}>
+            {t("settings.retry")}
+          </Button>
+        </div>
+      ) : null}
+
+      {state.status === "ready" ? (
+        <div className="mt-6 flex flex-col gap-6">
+          <BillingSubscriptionCard subscription={state.data.subscription} />
+          <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+            <BillingUsageCard usage={state.data.usage} />
+            <BillingInvoicesTable invoices={state.data.invoices} />
+          </div>
+          <BillingPlansGrid
+            plans={state.data.plans}
+            currentPlanId={state.data.subscription?.planId ?? null}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}

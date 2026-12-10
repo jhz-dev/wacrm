@@ -41,6 +41,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
+    "menuBilling": "Plan y facturación",
     "menuSignOut": "Cerrar sesión"
   },
   "Header": {
@@ -58,6 +59,7 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
+    "menuBilling": "Plan y facturación",
     "menuSignOut": "Cerrar sesión"
   },
   "ModeToggle": {
@@ -2997,6 +2999,64 @@
       "scheduling": "Agendamiento",
       "dian": "Facturación DIAN",
       "parser": "Parser de documentos"
+    },
+    "statusNames": {
+      "trialing": "En prueba",
+      "active": "Activa",
+      "past_due": "Pago vencido",
+      "canceled": "Cancelada"
+    },
+    "invoiceStatus": {
+      "open": "Pendiente",
+      "paid": "Pagada",
+      "void": "Anulada",
+      "failed": "Fallida"
+    },
+    "metricNames": {
+      "conversations": "Conversaciones nuevas",
+      "ai_messages": "Mensajes de IA",
+      "payment_links": "Links de pago",
+      "invoices_dian": "Facturas DIAN",
+      "appointments": "Citas"
+    },
+    "settings": {
+      "pageTitle": "Plan y facturación",
+      "pageDesc": "Tu suscripción, el uso del mes y tus facturas.",
+      "loading": "Cargando tu facturación…",
+      "loadError": "No pudimos cargar tu facturación. Intenta de nuevo.",
+      "retry": "Reintentar",
+      "currentPlanTitle": "Plan actual",
+      "noSubscriptionTitle": "Sin suscripción activa",
+      "noSubscriptionDesc": "Tu cuenta todavía no tiene un plan. Elige uno abajo para empezar tu prueba gratis.",
+      "trialRemaining": "{days} días de prueba restantes",
+      "trialLastDay": "Último día de prueba",
+      "trialEnded": "Tu prueba gratuita terminó",
+      "periodEnds": "El período actual termina el {date}",
+      "cancelScheduled": "Tu plan se cancelará al final del período actual.",
+      "usageTitle": "Uso del mes",
+      "usageEmpty": "Todavía no hay uso registrado este mes.",
+      "ofLimit": "de {max}",
+      "unlimited": "Sin límite",
+      "invoicesTitle": "Historial de facturas",
+      "invoicesEmpty": "Aún no tienes facturas.",
+      "colNumber": "Factura",
+      "colAmount": "Monto",
+      "colStatus": "Estado",
+      "colDue": "Vencimiento",
+      "colPaid": "Pago",
+      "plansTitle": "Planes",
+      "plansDesc": "Precios en pesos colombianos. Puedes cambiar de plan cuando quieras.",
+      "perMonth": "/mes",
+      "yearlyNote": "o {price} al año",
+      "trialDaysNote": "{days} días de prueba gratis",
+      "maxAgentsValue": "{max} agentes incluidos",
+      "maxAgentsUnlimited": "Agentes sin límite",
+      "maxConversationsValue": "{max} conversaciones al mes",
+      "maxConversationsUnlimited": "Conversaciones sin límite",
+      "modulesIncluded": "Incluye",
+      "subscribe": "Suscribirme",
+      "currentPlanBadge": "Plan actual",
+      "checkoutSoon": "El checkout se habilitará próximamente."
     }
   }
 }
