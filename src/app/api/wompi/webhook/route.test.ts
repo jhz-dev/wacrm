@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
   subscriptions: [] as Record<string, unknown>[],
   subscriptionUpdates: [] as { id: unknown; patch: Record<string, unknown> }[],
   afterCallbacks: [] as (() => Promise<void> | void)[],
+  /** F4: gate de promesa para el test de after() no bloqueante — el
+   *  upsert del ledger lo espera (si está seteado) antes de escribir. */
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock("next/server", () => ({
@@ -48,6 +51,7 @@ vi.mock("@/lib/billing/admin-client", () => ({
         return {
           upsert: (row: Record<string, unknown>) => ({
             select: async () => {
+              if (h.gate) await h.gate; // F4: bloquea el procesamiento, no la respuesta
               if (h.eventIds.has(String(row.event_id))) {
                 return { data: [], error: null };
               }
@@ -156,7 +160,7 @@ function approvedTxn(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function postEvent(event: unknown, withHeader = true) {
+function eventRequest(event: unknown, withHeader = true) {
   const body = JSON.stringify(event);
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -166,13 +170,15 @@ async function postEvent(event: unknown, withHeader = true) {
       event as { signature?: { checksum?: string } }
     ).signature?.checksum ?? "";
   }
-  const res = await POST(
-    new Request("http://localhost/api/wompi/webhook", {
-      method: "POST",
-      headers,
-      body,
-    }),
-  );
+  return new Request("http://localhost/api/wompi/webhook", {
+    method: "POST",
+    headers,
+    body,
+  });
+}
+
+async function postEvent(event: unknown, withHeader = true) {
+  const res = await POST(eventRequest(event, withHeader));
   // Drenar after() como haría el runtime.
   for (const cb of h.afterCallbacks.splice(0)) await cb();
   return res as unknown as { status: number; body: Record<string, unknown> };
@@ -183,6 +189,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
   process.env.WOMPI_WEBHOOK_SECRET = TEST_SECRET;
+  h.gate = null;
   h.events = [];
   h.eventIds = new Set();
   h.invoiceUpdates = [];
@@ -327,5 +334,44 @@ describe("POST /api/wompi/webhook", () => {
     expect(res.status).toBe(200);
     expect(h.invoiceUpdates).toHaveLength(1);
     expect(h.invoiceUpdates[0].patch).toMatchObject({ status: "paid" });
+  });
+
+  it("la respuesta 2xx sale ANTES de drenar after() — procesamiento no bloqueante (F4)", async () => {
+    // Gate de promesa: el upsert del ledger (primer write del
+    // procesamiento) queda bloqueado hasta que el test lo libere. Si la
+    // ruta esperara el procesamiento antes de responder, POST nunca
+    // resolvería con el gate cerrado.
+    let release!: () => void;
+    h.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const res = (await POST(
+      eventRequest(signedEvent(approvedTxn())),
+    )) as unknown as { status: number };
+
+    // La respuesta YA salió (2xx) y el callback está registrado pero no
+    // ejecutado: cero writes.
+    expect(res.status).toBe(200);
+    expect(h.afterCallbacks).toHaveLength(1);
+    expect(h.events).toHaveLength(0);
+
+    // Drenamos como haría el runtime, pero el gate sigue cerrado: el
+    // procesamiento arranca y queda colgado del ledger — la respuesta
+    // no lo espera.
+    const drain = (async () => {
+      for (const cb of h.afterCallbacks.splice(0)) await cb();
+    })();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.events).toHaveLength(0);
+    expect(h.invoiceUpdates).toHaveLength(0);
+
+    // Al abrir el gate, procesa.
+    release();
+    await drain;
+    expect(h.events).toHaveLength(1);
+    expect(h.invoiceUpdates).toHaveLength(1);
+    expect(h.subscriptionUpdates).toHaveLength(1);
   });
 });
