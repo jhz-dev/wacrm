@@ -1,4 +1,5 @@
 import type { AiConfig, AiProvider } from './types'
+import { DEFAULT_VISION_MODEL } from './vision'
 
 // ============================================================
 // partrio product presets (decision D7).
@@ -55,6 +56,16 @@ export interface PartrioAiPreset {
    */
   baseUrl: string
   model: string
+  /**
+   * Vision-capable model for image-bearing turns (chain F2). D7 stays
+   * intact: TEXT turns keep running on the cheap `model` above; only a
+   * turn that carries an image swaps to this one, per call, on the same
+   * OpenRouter key (routing lives in `generateReply` — the single place
+   * that knows provider + model; see `vision.ts` for the resolution
+   * order and the verified model facts: deepseek-v4-flash is text-only,
+   * google/gemini-3.5-flash takes images at $1.50/M prompt tokens).
+   */
+  visionModel: string
   systemPrompt: string
 }
 
@@ -68,6 +79,7 @@ export const PRESET_PARTRIO: PartrioAiPreset = {
   provider: 'openai_compatible',
   baseUrl: 'https://openrouter.ai/api/v1',
   model: 'deepseek/deepseek-v4-flash',
+  visionModel: DEFAULT_VISION_MODEL,
   systemPrompt: PARTRIO_SYSTEM_PROMPT,
 }
 

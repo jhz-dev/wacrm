@@ -934,20 +934,23 @@ async function processMessage(
     }).catch((err) => console.error('[automations] dispatch failed:', err))
   }
 
-  // AI auto-reply. Runs for plain-text inbound AND WhatsApp voice notes
-  // the deterministic flow runner did NOT consume (flows win over the
-  // LLM), and only when the account has enabled it. A voice note carries
-  // no text — dispatch downloads + transcribes it (STT) and feeds the
-  // transcript to the model; if transcription fails it degrades to a
-  // Spanish apology + handoff and never throws. Awaited inside `after()`
-  // (same reason as the webhook dispatch below);
+  // AI auto-reply. Runs for plain-text inbound, WhatsApp voice notes AND
+  // photos the deterministic flow runner did NOT consume (flows win over
+  // the LLM), and only when the account has enabled it. A voice note
+  // carries no text — dispatch downloads + transcribes it (STT) and
+  // feeds the transcript to the model; if transcription fails it degrades
+  // to a Spanish apology + handoff. An image is downloaded and inlined
+  // for a vision-capable model (caption-less photos included); any image
+  // failure degrades to a text marker turn. Neither ever throws. Awaited
+  // inside `after()` (same reason as the webhook dispatch below);
   // `dispatchInboundToAiReply` owns its eligibility gates + try/catch and
   // never throws.
   const isVoiceNote = message.type === 'audio' && Boolean(message.audio?.id)
+  const isPhoto = message.type === 'image' && Boolean(message.image?.id)
   if (
     !contentConsumed &&
     !interactiveReplyId &&
-    (inboundText.trim() || isVoiceNote)
+    (inboundText.trim() || isVoiceNote || isPhoto)
   ) {
     await dispatchInboundToAiReply({
       accountId,
@@ -961,6 +964,13 @@ async function processMessage(
         ? {
             mediaId: message.audio!.id,
             mimeType: message.audio!.mime_type,
+          }
+        : undefined,
+      inboundImage: isPhoto
+        ? {
+            mediaId: message.image!.id,
+            mimeType: message.image!.mime_type,
+            caption: message.image!.caption ?? null,
           }
         : undefined,
     })

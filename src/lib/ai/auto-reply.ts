@@ -6,6 +6,7 @@ import { generateReply } from './generate'
 import {
   AUDIO_STT_FAILURE_REPLY,
   buildSystemPrompt,
+  formatImageTurn,
   formatVoiceTranscript,
 } from './defaults'
 import { buildHandoffSummary } from './handoff'
@@ -28,6 +29,11 @@ import {
   sttTotalTimeoutMs,
   transcribeAudio,
 } from './transcribe'
+import {
+  imageDataUrl,
+  visionMaxImageBytes,
+  visionTotalTimeoutMs,
+} from './vision'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import type { AiConfig, ChatMessage } from './types'
 
@@ -52,6 +58,18 @@ interface DispatchArgs {
    *  "didn't understand the audio" apology plus a handoff to a human.
    *  Never throws; the webhook's 200 to Meta is untouchable. */
   inboundAudio?: { mediaId: string; mimeType?: string | null }
+  /** Set when the inbound is a WhatsApp IMAGE. The photo is downloaded
+   *  from Meta and inlined as a base64 data URL on the customer's turn
+   *  (`vision.ts` decides size caps; `generateReply` routes the call to
+   *  a vision-capable model when the account's one is text-only). ANY
+   *  failure — oversize, download, credentials, non-image MIME —
+   *  degrades to a "[Imagen adjunta] (el modelo no pudo ver la imagen)"
+   *  text turn so the reply still goes out. Never throws. */
+  inboundImage?: {
+    mediaId: string
+    mimeType?: string | null
+    caption?: string | null
+  }
 }
 
 /**
@@ -83,6 +101,7 @@ export async function dispatchInboundToAiReply(
     configOwnerUserId,
     inboundMessageId,
     inboundAudio,
+    inboundImage,
   } = args
 
   try {
@@ -120,12 +139,24 @@ export async function dispatchInboundToAiReply(
     // below (this read can race a concurrent inbound).
     if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
-    const messages = await buildConversationContext(db, conversationId)
+    // For image inbounds the webhook already persisted the message row
+    // (caption included) — exclude it here because the image leg below
+    // re-attaches the same inbound as a fresh turn WITH the bytes, and a
+    // stale duplicate would both echo the caption twice and falsely tell
+    // the model it can't see the photo.
+    const messages = await buildConversationContext(
+      db,
+      conversationId,
+      undefined,
+      inboundImage && inboundMessageId
+        ? { excludeMessageId: inboundMessageId }
+        : {},
+    )
     // A voice note lands with content_text NULL (its transcript doesn't
-    // exist yet), so an otherwise-empty context is NOT an early-out when
-    // audio is inbound — the transcript pushed below becomes the turn to
-    // reply to.
-    if (messages.length === 0 && !inboundAudio) return
+    // exist yet) and a caption-less image is excluded/empty too, so an
+    // otherwise-empty context is NOT an early-out when media is inbound
+    // — the turn pushed below becomes the message to reply to.
+    if (messages.length === 0 && !inboundAudio && !inboundImage) return
 
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a
@@ -198,6 +229,18 @@ export async function dispatchInboundToAiReply(
         role: 'user',
         content: formatVoiceTranscript(outcome.transcript),
       })
+    }
+
+    // Image inbound: download from Meta and inline as a data-URL part on
+    // the customer's turn BEFORE retrieval, mirroring the voice-note leg
+    // (the turn must be the "latest user message" the KB keys off). The
+    // provider can't be handed Meta's signed CDN URL — fetching it needs
+    // the account's Bearer token, which no LLM provider will send — so
+    // the bytes ride inline, capped by VISION_MAX_IMAGE_BYTES. Every
+    // failure degrades to the unseen-note text turn; dispatch never
+    // throws and the reply still goes out.
+    if (inboundImage) {
+      messages.push(await buildImageTurn(db, accountId, inboundImage))
     }
 
     // Ground the reply in the account's knowledge base (best-effort).
@@ -489,6 +532,103 @@ async function transcribeVoiceNote(
       err instanceof Error ? err.message : err,
     )
     return { status: 'message_failure' }
+  }
+}
+
+/**
+ * Turn an inbound WhatsApp image into the customer's context turn:
+ * getMediaUrl → size guard → downloadMedia → base64 data URL on an
+ * `image_url` part, with the "[Imagen adjunta: …]" marker + caption as
+ * the accompanying text part (same convention as voice transcripts).
+ *
+ * NEVER throws — every failure class (oversize per Meta's file_size or
+ * the downloaded byte count, download/credentials error, non-image
+ * MIME) returns a degraded TEXT turn carrying `IMAGE_UNSEEN_NOTE`, so
+ * the model at least knows a photo arrived and the dispatch keeps its
+ * contract with the webhook. One deadline (`visionTotalTimeoutMs`)
+ * covers both Meta legs; they have no timeout of their own and this
+ * runs inside the after() block's 60 s budget.
+ */
+async function buildImageTurn(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+  image: { mediaId: string; mimeType?: string | null; caption?: string | null },
+): Promise<ChatMessage> {
+  const caption = image.caption?.trim() || null
+  const degrade = (mimeType?: string | null): ChatMessage => ({
+    role: 'user',
+    content: formatImageTurn({ mimeType, caption, imageAttached: false }),
+  })
+
+  try {
+    const { accessToken } = await loadAccountMetaCredentials(db, accountId)
+    const deadline = AbortSignal.timeout(visionTotalTimeoutMs())
+    const { url, mimeType, fileSize } = await getMediaUrl({
+      mediaId: image.mediaId,
+      accessToken,
+      signal: deadline,
+    })
+
+    // Message-level MIME wins (it's what the message row records); the
+    // CDN's content-type is the fallback. Parameters stripped.
+    const mime = (image.mimeType ?? mimeType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+
+    const cap = visionMaxImageBytes()
+    // Guardrail: skip the download when Meta already reports the file
+    // past the inline cap (same pattern as the STT 25 MB pre-check).
+    if (fileSize !== null && fileSize > cap) {
+      console.warn(
+        `[ai auto-reply] image ${image.mediaId} is ${fileSize} bytes — over the ${cap}-byte vision cap; degrading to text.`,
+      )
+      return degrade(mime || null)
+    }
+
+    const { buffer, contentType } = await downloadMedia({
+      downloadUrl: url,
+      accessToken,
+      signal: deadline,
+    })
+    if (buffer.byteLength > cap) {
+      console.warn(
+        `[ai auto-reply] image ${image.mediaId} downloaded at ${buffer.byteLength} bytes — over the ${cap}-byte vision cap; degrading to text.`,
+      )
+      return degrade(mime || null)
+    }
+
+    const finalMime = (mime || contentType.split(';')[0].trim().toLowerCase())
+    if (!finalMime.startsWith('image/')) {
+      console.warn(
+        `[ai auto-reply] media ${image.mediaId} is ${finalMime}, not an image — degrading to text.`,
+      )
+      return degrade(finalMime || null)
+    }
+
+    return {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: formatImageTurn({
+            mimeType: finalMime,
+            caption,
+            imageAttached: true,
+          }),
+        },
+        {
+          type: 'image_url',
+          image_url: { url: imageDataUrl(buffer, finalMime) },
+        },
+      ],
+    }
+  } catch (err) {
+    console.warn(
+      '[ai auto-reply] image processing failed (degrading to text):',
+      err instanceof Error ? err.message : err,
+    )
+    return degrade(image.mimeType ?? null)
   }
 }
 

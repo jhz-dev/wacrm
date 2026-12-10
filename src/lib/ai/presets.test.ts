@@ -6,6 +6,7 @@ import {
   buildPresetAiConfig,
 } from './presets'
 import { normalizeOpenAiCompatibleBaseUrl } from './providers/openai-compatible'
+import { DEFAULT_VISION_MODEL } from './vision'
 import { generateReply } from './generate'
 import { HANDOFF_SENTINEL, buildSystemPrompt } from './defaults'
 import type { AiConfig } from './types'
@@ -23,6 +24,16 @@ describe('PRESET_PARTRIO', () => {
     expect(PRESET_PARTRIO.provider).toBe('openai_compatible')
     expect(PRESET_PARTRIO.baseUrl).toBe('https://openrouter.ai/api/v1')
     expect(PRESET_PARTRIO.model).toBe('deepseek/deepseek-v4-flash')
+  })
+
+  it('keeps a cheap multimodal model as the image-turn default (D7 intact)', () => {
+    // Verified 2026-12-10 against the OpenRouter models API:
+    // google/gemini-3.5-flash accepts image input at $1.50/M prompt
+    // tokens, while the text default deepseek/deepseek-v4-flash is
+    // text-only. Text turns never leave the cheap model — the swap is
+    // per-call, only when the turn carries an image (see vision.ts).
+    expect(PRESET_PARTRIO.visionModel).toBe('google/gemini-3.5-flash')
+    expect(PRESET_PARTRIO.visionModel).toBe(DEFAULT_VISION_MODEL)
   })
 
   it('normalizes to the OpenRouter chat completions endpoint', () => {
