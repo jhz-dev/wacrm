@@ -127,14 +127,35 @@ describe('mergeConsecutive — tool loop', () => {
     expect(out[3].toolCallId).toBe('call_2')
   })
 
-  it('no fusiona un assistant con toolCalls con otro assistant plain', () => {
+  it('J2 FIX 4: fusiona assistant plain + assistant(toolCalls) preservando texto y metadata', () => {
+    // Un contexto terminado en assistant seguido del assistant(tool_calls)
+    // del loop produciría DOS assistants consecutivos → 400 en Anthropic.
+    // La fusión correcta preserva el contenido (parts-aware) y los toolCalls.
+    const out = mergeConsecutive([
+      { role: 'user', content: 'hola' },
+      { role: 'assistant', content: 'texto previo' },
+      assistantToolCall,
+    ])
+    expect(out).toHaveLength(2)
+    expect(out[1].role).toBe('assistant')
+    // El content vacío del turno de loop no aporta separadores fantasma.
+    expect(out[1].content).toBe('texto previo')
+    expect(out[1].toolCalls).toEqual(assistantToolCall.toolCalls)
+  })
+
+  it('J2 FIX 4: dos assistants CON toolCalls nunca se fusionan (sus results emparejan por id)', () => {
     const out = mergeConsecutive([
       { role: 'user', content: 'hola' },
       assistantToolCall,
-      { role: 'assistant', content: 'segundo turno' },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call_2', name: 'create_payment_link', args: {} }],
+      },
     ])
     expect(out).toHaveLength(3)
-    expect(out[1].toolCalls).toBeDefined()
+    expect(out[1].toolCalls?.[0].id).toBe('call_1')
+    expect(out[2].toolCalls?.[0].id).toBe('call_2')
   })
 
   it('preserva toolCalls/toolCallId en la copia de salida', () => {

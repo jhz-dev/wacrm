@@ -1,7 +1,6 @@
 import {
   AiError,
   contentText,
-  hasToolMeta,
   type AiUsage,
   type ChatMessage,
   type ContentPart,
@@ -118,17 +117,28 @@ export async function providerHttpError(
  * concatenation (strings lift to a single text part), so image
  * attachments survive a merge instead of being stringified.
  *
- * Tool-loop turns are NEVER merged (T4.4): `tool_call_id` / `tool_use`
- * ids pair 1:1 with provider turns, and merging an assistant
- * `tool_calls` turn or consecutive `tool` result turns would orphan
- * those ids (Anthropic 400s, OpenAI mis-attributes results).
+ * Tool-loop rules (T4.4 + J2 FIX 4):
+ *  - `tool` turns NEVER merge — each `tool_call_id` / `tool_use_id`
+ *    pairs 1:1 with a provider turn and results must stay separable.
+ *  - Two assistant turns that BOTH carry `toolCalls` never merge —
+ *    their respective tool results pair with each message's call ids.
+ *  - A PLAIN assistant turn followed by the loop's assistant(toolCalls)
+ *    turn DOES merge (content + metadata preserved): a context ending
+ *    on an agent reply would otherwise produce two consecutive
+ *    assistant messages — an instant 400 on Anthropic.
  */
 export function mergeConsecutive(messages: ChatMessage[]): ChatMessage[] {
   const out: ChatMessage[] = []
   for (const m of messages) {
     const last = out[out.length - 1]
-    if (last && last.role === m.role && !hasToolMeta(last) && !hasToolMeta(m)) {
+    const mergeable =
+      last &&
+      last.role === m.role &&
+      last.role !== 'tool' &&
+      !(last.toolCalls?.length && m.toolCalls?.length)
+    if (mergeable) {
       last.content = mergeContent(last.content, m.content)
+      if (m.toolCalls?.length) last.toolCalls = m.toolCalls
     } else {
       out.push({
         role: m.role,
@@ -145,7 +155,13 @@ function mergeContent(
   a: MessageContent,
   b: MessageContent,
 ): MessageContent {
-  if (typeof a === 'string' && typeof b === 'string') return `${a}\n\n${b}`
+  if (typeof a === 'string' && typeof b === 'string') {
+    // Un lado vacío (típico: el assistant(tool_calls) del loop no trae
+    // texto) no debe aportar separadores fantasma.
+    if (!a.trim()) return b
+    if (!b.trim()) return a
+    return `${a}\n\n${b}`
+  }
   return [...toParts(a), ...toParts(b)]
 }
 

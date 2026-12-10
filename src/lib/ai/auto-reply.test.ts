@@ -836,3 +836,43 @@ describe('dispatchInboundToAiReply — collections tooling (T4.4)', () => {
     ])
   })
 })
+
+describe('dispatchInboundToAiReply — toolDeps con guard de turno obsoleto (J2 FIX 5)', () => {
+  it('toolDeps lleva hasNewerInbound cableado al guard del dispatch', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: () => Promise<boolean>
+    }
+    expect(typeof deps.hasNewerInbound).toBe('function')
+    // latestInbound default = el mismo wamid del turno → no obsoleto.
+    await expect(deps.hasNewerInbound!()).resolves.toBe(false)
+  })
+
+  it('hasNewerInbound del toolDeps detecta un inbound más nuevo', async () => {
+    h.hasModule.mockResolvedValue(true)
+    h.state.latestInbound = [{ message_id: 'wamid.mas-nuevo' }]
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: () => Promise<boolean>
+    }
+    await expect(deps.hasNewerInbound!()).resolves.toBe(true)
+  })
+
+  it('sin inboundMessageId no se ofrece el guard (undefined)', async () => {
+    h.hasModule.mockResolvedValue(true)
+    const { inboundMessageId: _omit, ...legacyArgs } = ARGS
+    void _omit
+    await dispatchInboundToAiReply(legacyArgs)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: unknown
+    }
+    expect(deps.hasNewerInbound).toBeUndefined()
+  })
+})

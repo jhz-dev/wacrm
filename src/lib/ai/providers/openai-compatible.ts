@@ -138,8 +138,14 @@ export async function generateOpenAiCompatible(
         max_tokens: MAX_OUTPUT_TOKENS,
         // Sin tools el payload NO lleva estas claves — idéntico al
         // formato histórico (cero regresión con gateways BYOK).
+        // parallel_tool_calls:false — ver comentario en openai.ts (J2
+        // FIX 1). Los gateways que no conocen la clave la ignoran.
         ...(hasTools
-          ? { tools: toOpenAiTools(tools!), tool_choice: 'auto' }
+          ? {
+              tools: toOpenAiTools(tools!),
+              tool_choice: 'auto',
+              parallel_tool_calls: false,
+            }
           : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),

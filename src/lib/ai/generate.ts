@@ -14,9 +14,12 @@ import {
   HANDOFF_SENTINEL,
   TOOL_EXECUTION_FAILED_ES,
   TOOL_EXECUTION_FAILED_FINAL_ES,
+  TOOL_EXECUTION_LIMIT_ES,
   TOOL_UNKNOWN_ES,
+  TOOLS_MAX_EXECUTIONS,
   TOOLS_MAX_ITERATIONS,
   aiRequestTimeoutMs,
+  toolsTurnBudgetMs,
 } from './defaults'
 import {
   modelSupportsVision,
@@ -127,11 +130,21 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     typeof args.executeTool === 'function'
   const knownTools = new Set((args.tools ?? []).map((t) => t.name))
 
-  const baseProviderArgs: Omit<ProviderArgs, 'messages'> = {
+  // Presupuesto global del turno CON tools (J2 FIX 2b): el timeout por
+  // llamada no acota un loop de varias rondas. Efectivo =
+  // min(timeout por llamada, TOOLS_TURN_BUDGET_MS); cada llamada del
+  // loop recibe el remanente. Sin tools, timeout estándar intacto.
+  const turnStart = Date.now()
+  const turnBudgetMs = toolsActive
+    ? Math.min(timeoutMs, toolsTurnBudgetMs())
+    : null
+  const budgetExhausted = (): boolean =>
+    turnBudgetMs !== null && Date.now() - turnStart >= turnBudgetMs
+
+  const baseProviderArgs: Omit<ProviderArgs, 'messages' | 'timeoutMs'> = {
     apiKey: config.apiKey,
     model,
     systemPrompt,
-    timeoutMs,
     baseUrl: config.baseUrl,
   }
 
@@ -139,9 +152,21 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     msgs: ChatMessage[],
     withTools: boolean,
   ): Promise<ProviderResult> => {
+    // Con tools el timeout es el remanente del presupuesto del turno
+    // (piso de 1s para no abortar instantáneamente por relix); la
+    // llamada final sin tools usa el timeout estándar — es la que
+    // produce la respuesta que ve el cliente.
+    const remainingBudget =
+      withTools && turnBudgetMs !== null
+        ? turnBudgetMs - (Date.now() - turnStart)
+        : null
     const providerArgs: ProviderArgs = {
       ...baseProviderArgs,
       messages: msgs,
+      timeoutMs:
+        remainingBudget !== null
+          ? Math.max(remainingBudget, 1_000)
+          : timeoutMs,
       ...(withTools && toolsActive ? { tools: args.tools } : {}),
     }
     switch (config.provider) {
@@ -166,6 +191,9 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     *  ⇒ degrade a respuesta final sin tools. Un éxito resetea. */
   const toolFailures = new Map<string, number>()
   let rounds = 0
+  /** Ejecuciones REALES de executeTool en toda la generación (J2 FIX 1:
+    *  tope duro TOOLS_MAX_EXECUTIONS, independiente de las rondas). */
+  let executions = 0
   let degradeToTextOnly = false
 
   const pushToolTurn = (
@@ -192,6 +220,14 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       degradeToTextOnly = true
       break
     }
+    if (budgetExhausted()) {
+      console.warn(
+        `[ai generate] presupuesto del turno con tools agotado (${turnBudgetMs}ms) ` +
+          `tras ${rounds} ronda(s) — forzando una respuesta final sin tools.`,
+      )
+      degradeToTextOnly = true
+      break
+    }
     rounds += 1
 
     // Turno assistant con los tool_calls tal cual los pidió el modelo —
@@ -207,6 +243,10 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     ]
 
     let hardStop = false
+    /** Mensaje ES para los calls que queden tras un hardStop: el de
+      *  límite total cuando se agotaron las ejecuciones, el de fallo
+      *  persistente cuando la tool reventó dos veces. */
+    let stopMessage = TOOL_EXECUTION_FAILED_FINAL_ES
     for (const call of result.toolCalls) {
       const record: ToolCallRecord = { name: call.name, args: call.args }
 
@@ -217,7 +257,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
         // (la final) sería un 400 seguro.
         record.error = true
         record.result = {
-          error: TOOL_EXECUTION_FAILED_FINAL_ES.replace('{name}', call.name),
+          error: stopMessage.replace('{name}', call.name),
         }
         pushToolTurn(call.id, record)
         continue
@@ -236,6 +276,22 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
         continue
       }
 
+      if (executions >= TOOLS_MAX_EXECUTIONS) {
+        // J2 FIX 1: tope TOTAL alcanzado — este call (y los que sigan en
+        // la ronda) NO se ejecuta; result ES de límite y degrade.
+        console.warn(
+          `[ai generate] límite total de ${TOOLS_MAX_EXECUTIONS} ejecuciones de tools ` +
+            `alcanzado — los calls restantes no se ejecutan; respuesta final sin tools.`,
+        )
+        record.error = true
+        record.result = { error: TOOL_EXECUTION_LIMIT_ES }
+        pushToolTurn(call.id, record)
+        stopMessage = TOOL_EXECUTION_LIMIT_ES
+        hardStop = true
+        continue
+      }
+
+      executions += 1
       try {
         record.result = await args.executeTool!(call.name, call.args)
         toolFailures.delete(call.name)
@@ -269,6 +325,16 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     }
 
     if (hardStop) {
+      degradeToTextOnly = true
+      break
+    }
+    // Las ejecuciones de tools también consumen turno (Wompi, DB…):
+    // re-chequeo el presupuesto antes de pagar otra llamada provider.
+    if (budgetExhausted()) {
+      console.warn(
+        `[ai generate] presupuesto del turno con tools agotado (${turnBudgetMs}ms) ` +
+          `tras ejecutar ${rounds} ronda(s) — forzando una respuesta final sin tools.`,
+      )
       degradeToTextOnly = true
       break
     }

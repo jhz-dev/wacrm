@@ -591,3 +591,365 @@ describe('loop de tool calls — anthropic', () => {
     expect(blocks[1]).toMatchObject({ type: 'tool_result', tool_use_id: 'tu_2' })
   })
 })
+
+// ============================================================
+// J2 — FIX 1 (tope REAL de ejecuciones), FIX 2b (presupuesto del
+// turno), FIX 4 (fusión assistant plain + toolCalls), FIX 6 (gaps
+// de la test-review).
+// ============================================================
+
+import {
+  TOOL_EXECUTION_FAILED_ES,
+  TOOL_EXECUTION_FAILED_FINAL_ES,
+  TOOL_EXECUTION_LIMIT_ES,
+  TOOLS_MAX_EXECUTIONS,
+  toolsTurnBudgetMs,
+} from './defaults'
+
+describe('J2 FIX 6 — constantes pineadas con literales independientes', () => {
+  it('TOOLS_MAX_ITERATIONS === 3', async () => {
+    const { TOOLS_MAX_ITERATIONS } = await import('./defaults')
+    expect(TOOLS_MAX_ITERATIONS).toBe(3)
+  })
+
+  it('TOOLS_MAX_EXECUTIONS === 4', () => {
+    expect(TOOLS_MAX_EXECUTIONS).toBe(4)
+  })
+
+  it('toolsTurnBudgetMs: default 40s, override por env, inválido → default', () => {
+    expect(toolsTurnBudgetMs()).toBe(40_000)
+    vi.stubEnv('TOOLS_TURN_BUDGET_MS', '5000')
+    expect(toolsTurnBudgetMs()).toBe(5000)
+    vi.stubEnv('TOOLS_TURN_BUDGET_MS', 'basura')
+    expect(toolsTurnBudgetMs()).toBe(40_000)
+    vi.stubEnv('TOOLS_TURN_BUDGET_MS', '-1')
+    expect(toolsTurnBudgetMs()).toBe(40_000)
+  })
+})
+
+describe('J2 FIX 1 — tope REAL de ejecuciones por generateReply', () => {
+  function fiveCallsResponse() {
+    return okJson({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [1, 2, 3, 4, 5].map((i) => ({
+              id: `call_${i}`,
+              type: 'function',
+              function: {
+                name: 'create_payment_link',
+                arguments: JSON.stringify({ amount_cents: i * 100 }),
+              },
+            })),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    })
+  }
+
+  it('una ronda con 5 tool_calls → solo TOOLS_MAX_EXECUTIONS ejecuciones + 1 result de límite, sin ejecutar', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(fiveCallsResponse())
+      .mockResolvedValueOnce(openAiTextResponse('Cierre tras el límite'))
+    const executeTool = vi.fn(async (_n: string, a: Record<string, unknown>) => ({
+      ok: true,
+      echo: a.amount_cents,
+    }))
+
+    const res = await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Cinco cobros' }],
+      tools: [TOOL],
+      executeTool,
+    })
+
+    expect(executeTool).toHaveBeenCalledTimes(TOOLS_MAX_EXECUTIONS)
+    expect(res.toolCalls).toHaveLength(5)
+    // Los 4 primeros se ejecutaron; el 5º lleva el result ES de límite.
+    expect(res.toolCalls?.slice(0, 4).every((r) => r.error === undefined)).toBe(true)
+    expect(res.toolCalls?.[4]).toEqual({
+      name: 'create_payment_link',
+      args: { amount_cents: 500 },
+      error: true,
+      result: { error: TOOL_EXECUTION_LIMIT_ES },
+    })
+    // Límite alcanzado ⇒ llamada final SIN tools (2 fetches en total).
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const lastBody = JSON.parse(
+      (fetchMock.mock.calls[1][1] as RequestInit).body as string,
+    )
+    expect(lastBody).not.toHaveProperty('tools')
+    // Los 5 tool_call_id quedaron respondidos (si no, la final sería 400).
+    const msgs = lastBody.messages as Record<string, unknown>[]
+    expect(msgs.filter((m) => m.role === 'tool')).toHaveLength(5)
+    expect(res.text).toBe('Cierre tras el límite')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('límite'))
+    warn.mockRestore()
+  })
+
+  it('openai: la serialización con tools incluye parallel_tool_calls:false', async () => {
+    vi.mocked(fetch).mockResolvedValue(openAiTextResponse('ok'))
+    await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+      tools: [TOOL],
+      executeTool: async () => ({ ok: true }),
+    })
+    expect(bodyOf(0).parallel_tool_calls).toBe(false)
+  })
+
+  it('openai-compatible: la serialización con tools incluye parallel_tool_calls:false', async () => {
+    vi.mocked(fetch).mockResolvedValue(openAiTextResponse('ok'))
+    await generateReply({
+      config: config({ provider: 'openai_compatible', baseUrl: 'https://8.8.8.8/v1' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+      tools: [TOOL],
+      executeTool: async () => ({ ok: true }),
+    })
+    expect(bodyOf(0).parallel_tool_calls).toBe(false)
+  })
+
+  it('sin tools → parallel_tool_calls NO aparece (payload histórico intacto)', async () => {
+    vi.mocked(fetch).mockResolvedValue(openAiTextResponse('ok'))
+    await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+    })
+    expect(bodyOf(0)).not.toHaveProperty('parallel_tool_calls')
+  })
+})
+
+describe('J2 FIX 2b — presupuesto global del turno con tools', () => {
+  it('rondas lentas que agotan el presupuesto → corte + llamada final sin tools + warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // Reloj fakeado: cada respuesta del provider "tarda" 12s. Presupuesto
+    // efectivo = min(aiRequestTimeoutMs 30s, TOOLS_TURN_BUDGET_MS 40s) = 30s
+    // ⇒ tras la 3ª llamada (t=36s) el loop corta ANTES de una 4ª ronda.
+    let t = 0
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => t)
+    const fetchMock = vi.mocked(fetch)
+    let n = 0
+    fetchMock.mockImplementation(async () => {
+      n += 1
+      t += 12_000
+      if (n <= 3) return openAiToolResponse(`call_${n}`, { amount_cents: 100 })
+      return openAiTextResponse('Cierre por presupuesto')
+    })
+    const executeTool = vi.fn(async () => ({ ok: true }))
+
+    const res = await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Cobro lento' }],
+      tools: [TOOL],
+      executeTool,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(4) // 3 con tools + 1 final sin tools
+    expect(executeTool).toHaveBeenCalledTimes(2)
+    const lastBody = JSON.parse(
+      (fetchMock.mock.calls[3][1] as RequestInit).body as string,
+    )
+    expect(lastBody).not.toHaveProperty('tools')
+    expect(res.text).toBe('Cierre por presupuesto')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('presupuesto'))
+    warn.mockRestore()
+    nowSpy.mockRestore()
+  })
+
+  it('sin tools no hay presupuesto de turno (timeout estándar por llamada)', async () => {
+    // Reloj avanzado no afecta una llamada única sin tools.
+    let t = 1_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => t)
+    t += 500_000
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockResolvedValue(openAiTextResponse('ok'))
+    const res = await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+    })
+    expect(res.text).toBe('ok')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    nowSpy.mockRestore()
+  })
+})
+
+describe('J2 FIX 4 — assistant plain + assistant(toolCalls) no rompen Anthropic', () => {
+  it('contexto terminado en assistant + toolCalls del loop → payload anthropic sin dos assistants seguidos', async () => {
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(anthropicToolResponse('tu_1', { amount_cents: 100 }))
+      .mockResolvedValueOnce(anthropicTextResponse('Listo'))
+
+    await generateReply({
+      config: config({ provider: 'anthropic' }),
+      systemPrompt: 'sys',
+      messages: [
+        { role: 'user', content: 'hola' },
+        { role: 'assistant', content: 'texto previo del agente' },
+      ],
+      tools: [TOOL],
+      executeTool: async () => ({ ok: true }),
+    })
+
+    const messages = bodyOf(1).messages as { role: string; content: unknown }[]
+    // Roles estrictamente alternados, sin dos assistants consecutivos.
+    for (let i = 1; i < messages.length; i++) {
+      expect(messages[i].role).not.toBe(messages[i - 1].role)
+    }
+    // user, assistant(texto+tool_use fusionados), user(tool_result)
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+    const assistantBlocks = messages[1].content as Record<string, unknown>[]
+    expect(assistantBlocks[0]).toEqual({
+      type: 'text',
+      text: 'texto previo del agente',
+    })
+    expect(assistantBlocks[1]).toMatchObject({ type: 'tool_use', id: 'tu_1' })
+  })
+})
+
+describe('J2 FIX 6 — gaps de la test-review', () => {
+  it('openai_compatible: loop de 1 tool call con re-injección wire (paridad con openai)', async () => {
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(openAiToolResponse('call_c1', { amount_cents: 900 }))
+      .mockResolvedValueOnce(openAiTextResponse('Listo compatible'))
+    const executeTool = vi.fn(async () => ({ ok: true, url: 'https://compat' }))
+
+    const res = await generateReply({
+      config: config({ provider: 'openai_compatible', baseUrl: 'https://8.8.8.8/v1' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Págame' }],
+      tools: [TOOL],
+      executeTool,
+    })
+
+    expect(executeTool).toHaveBeenCalledWith('create_payment_link', {
+      amount_cents: 900,
+    })
+    expect(res.text).toBe('Listo compatible')
+    expect(res.toolCalls).toEqual([
+      {
+        name: 'create_payment_link',
+        args: { amount_cents: 900 },
+        result: { ok: true, url: 'https://compat' },
+      },
+    ])
+    const messages = bodyOf(1).messages as Record<string, unknown>[]
+    expect(messages[2]).toMatchObject({ role: 'assistant' })
+    expect(messages[3]).toEqual({
+      role: 'tool',
+      tool_call_id: 'call_c1',
+      content: JSON.stringify({ ok: true, url: 'https://compat' }),
+    })
+  })
+
+  it('snapshots byte-idénticos (string, no parseado) SIN tools — los 3 providers', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const expectedOpenAi =
+      '{"model":"gpt-test","messages":[{"role":"system","content":"sys"},{"role":"user","content":"Hola"}],"max_completion_tokens":1024}'
+    const expectedCompat =
+      '{"model":"gpt-test","messages":[{"role":"system","content":"sys"},{"role":"user","content":"Hola"}],"max_tokens":1024}'
+    const expectedAnthropic =
+      '{"model":"gpt-test","system":"sys","max_tokens":1024,"messages":[{"role":"user","content":"Hola"}]}'
+
+    fetchMock.mockResolvedValueOnce(openAiTextResponse('ok'))
+    await generateReply({
+      config: config({ provider: 'openai' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+    })
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(expectedOpenAi)
+
+    fetchMock.mockResolvedValueOnce(openAiTextResponse('ok'))
+    await generateReply({
+      config: config({ provider: 'openai_compatible', baseUrl: 'https://8.8.8.8/v1' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+    })
+    expect((fetchMock.mock.calls[1][1] as RequestInit).body).toBe(expectedCompat)
+
+    fetchMock.mockResolvedValueOnce(anthropicTextResponse('ok'))
+    await generateReply({
+      config: config({ provider: 'anthropic' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+    })
+    expect((fetchMock.mock.calls[2][1] as RequestInit).body).toBe(expectedAnthropic)
+  })
+
+  it('snapshot byte-idéntico CON tools — openai (tools, tool_choice, parallel_tool_calls)', async () => {
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockResolvedValueOnce(openAiTextResponse('ok'))
+    await generateReply({
+      config: config({ provider: 'openai' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hola' }],
+      tools: [TOOL],
+      executeTool: async () => ({ ok: true }),
+    })
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(
+      '{"model":"gpt-test","messages":[{"role":"system","content":"sys"},{"role":"user","content":"Hola"}],"max_completion_tokens":1024,' +
+        '"tools":[{"type":"function","function":{"name":"create_payment_link","description":"Crea un link de pago y lo envía al chat.","parameters":{"type":"object","properties":{"amount_cents":{"type":"integer","description":"Monto en centavos COP"}},"required":["amount_cents"]}}}],' +
+        '"tool_choice":"auto","parallel_tool_calls":false}',
+    )
+  })
+
+  it('usage sumado incluyendo la llamada final degradada (2 throws)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(openAiToolResponse('call_1', { amount_cents: 1 })) // 10/5/15
+      .mockResolvedValueOnce(openAiToolResponse('call_2', { amount_cents: 1 })) // 10/5/15
+      .mockResolvedValueOnce(openAiTextResponse('Texto final')) // 20/7/27
+    const executeTool = vi.fn<() => Promise<unknown>>().mockRejectedValue(new Error('boom'))
+
+    const res = await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Págame' }],
+      tools: [TOOL],
+      executeTool,
+    })
+    expect(res.usage).toEqual({
+      promptTokens: 40,
+      completionTokens: 17,
+      totalTokens: 57,
+    })
+  })
+
+  it('mensajes ES de fallo pineados contra las constantes del catálogo', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(openAiToolResponse('call_1', { amount_cents: 1 }))
+      .mockResolvedValueOnce(openAiToolResponse('call_2', { amount_cents: 1 }))
+      .mockResolvedValueOnce(openAiTextResponse('Texto final'))
+    const executeTool = vi.fn<() => Promise<unknown>>().mockRejectedValue(new Error('boom'))
+
+    const res = await generateReply({
+      config: config(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Págame' }],
+      tools: [TOOL],
+      executeTool,
+    })
+    expect(res.toolCalls?.[0].result).toEqual({
+      error: TOOL_EXECUTION_FAILED_ES.replace('{name}', 'create_payment_link'),
+    })
+    expect(res.toolCalls?.[1].result).toEqual({
+      error: TOOL_EXECUTION_FAILED_FINAL_ES.replace('{name}', 'create_payment_link'),
+    })
+  })
+})

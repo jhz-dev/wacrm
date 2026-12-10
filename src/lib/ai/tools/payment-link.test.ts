@@ -294,3 +294,98 @@ describe('executeCreatePaymentLink — fallos del core → error ES, nunca throw
     ).rejects.toThrow('bug del core')
   })
 })
+
+// ------------------------------------------------------------
+// J2 FIX 5 — turno obsoleto: si llegó un inbound más nuevo, NO se
+// crea el link (el dispatch del mensaje nuevo es el dueño del turno)
+// ni se envía nada al chat. FIX 3 — tope de name. FIX 6 — semilla
+// del requestId.
+// ------------------------------------------------------------
+
+describe('J2 FIX 5 — hasNewerInbound antes de crear el link', () => {
+  it('inbound más nuevo → {ok:false} ES "turno obsoleto" y CERO createCollectionLink', async () => {
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, hasNewerInbound: async () => true },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: false })
+    expect(String((res as { error: string }).error)).toMatch(/obsoleto|no se creó|más nuevo/i)
+    expect(h.createCollectionLink).not.toHaveBeenCalled()
+  })
+
+  it('sin inbound más nuevo → el link se crea normal', async () => {
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, hasNewerInbound: async () => false },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: true })
+    expect(h.createCollectionLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('deps sin hasNewerInbound (caller viejo) → comportamiento actual', async () => {
+    const res = await executeCreatePaymentLink(DEPS, 'create_payment_link', {
+      amount_cents: 5000,
+    })
+    expect(res).toMatchObject({ ok: true })
+  })
+
+  it('check que lanza → fail-open con warn (mismo contrato que el guard del dispatch)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const res = await executeCreatePaymentLink(
+      {
+        ...DEPS,
+        hasNewerInbound: async () => {
+          throw new Error('db down')
+        },
+      },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: true })
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('el check corre ANTES del gating de módulo? no: después de args/módulo y antes del core', async () => {
+    // Sin módulo el error es el de módulo (el chequeo de turno no corre).
+    h.hasModule.mockResolvedValue(false)
+    const newer = vi.fn(async () => true)
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, hasNewerInbound: newer },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: false })
+    expect(String((res as { error: string }).error)).toMatch(/cobranza/i)
+    expect(h.createCollectionLink).not.toHaveBeenCalled()
+  })
+})
+
+describe('J2 FIX 3 — tope de name en la tool', () => {
+  it('name de 150 chars → el core recibe 100 (slice seco tras trim)', async () => {
+    await executeCreatePaymentLink(DEPS, 'create_payment_link', {
+      amount_cents: 100,
+      name: '  ' + 'X'.repeat(150) + '  ',
+    })
+    const call = h.createCollectionLink.mock.calls[0][0] as { name: string }
+    expect(call.name).toBe('X'.repeat(100))
+  })
+})
+
+describe('J2 FIX 6 — semilla del requestId (mutaciones → rojo)', () => {
+  const seed = { contactId: 'c-1', amountCents: 100, name: 'Abono' }
+
+  it('contactId distinto → requestId distinto', () => {
+    const a = derivePaymentLinkRequestId(DEPS, seed)
+    const b = derivePaymentLinkRequestId(DEPS, { ...seed, contactId: 'c-2' })
+    expect(a).not.toBe(b)
+  })
+
+  it('name distinto → requestId distinto', () => {
+    const a = derivePaymentLinkRequestId(DEPS, seed)
+    const b = derivePaymentLinkRequestId(DEPS, { ...seed, name: 'Otro concepto' })
+    expect(a).not.toBe(b)
+  })
+})

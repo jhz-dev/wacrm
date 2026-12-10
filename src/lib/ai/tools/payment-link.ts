@@ -38,6 +38,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { hasModule } from '@/lib/billing/subscription'
 import {
   createCollectionLink,
+  LINK_NAME_MAX_LENGTH,
   MAX_AMOUNT_CENTS,
   parseAmountCents,
   type CollectionLinkFailure,
@@ -107,6 +108,13 @@ export interface PaymentLinkToolDeps {
   senderUserId: string
   /** wamid del inbound que disparó el turno: semilla de idempotencia. */
   inboundMessageId?: string | null
+  /** Guard de turno obsoleto (J2 FIX 5): el MISMO `hasNewerInbound`
+    *  del dispatch — si el cliente ya mandó otro mensaje, este turno
+    *  no debe crear un link ni escribir al chat (el dispatch del
+    *  inbound nuevo es el dueño de la respuesta). Ausente en callers
+    *  sin wamid; si el check lanza, se continúa (fail-open con warn,
+    *  igual que el guard del envío normal). */
+  hasNewerInbound?: () => Promise<boolean>
 }
 
 /** Semilla de idempotencia: lo que identifica unívocamente "este
@@ -266,10 +274,14 @@ export async function executeCreatePaymentLink(
     typeof args.contact_id === 'string' && args.contact_id.trim()
       ? args.contact_id.trim()
       : deps.contactId
-  const linkName =
+  // J2 FIX 3: cota dura del concepto también acá (trim + slice seco),
+  // aunque el core re-aplica su propio tope — la semilla de idempotencia
+  // debe usar el name EFECTIVO, no el crudo del modelo.
+  const linkName = (
     typeof args.name === 'string' && args.name.trim()
       ? args.name.trim()
       : DEFAULT_LINK_NAME
+  ).slice(0, LINK_NAME_MAX_LENGTH)
 
   // 2) Gating server-side, fail-closed: sin módulo (o sin certeza) la
   //    tool no existe — error ES que el modelo comunica, cero Wompi.
@@ -288,6 +300,32 @@ export async function executeCreatePaymentLink(
       error:
         'La función de cobranza no está habilitada para este negocio, así que no puedes generar enlaces de pago. ' +
         'Informa al cliente con naturalidad que el pago por enlace no está disponible en este momento y ofrece que una persona del equipo lo ayude.',
+    }
+  }
+
+  // 2b) Turno obsoleto (J2 FIX 5): si el cliente ya mandó un mensaje
+  //     más nuevo, NO creamos el link ni escribimos al chat — el
+  //     dispatch de ese inbound nuevo es el dueño del turno y un link
+  //     fuera de orden sería ruido (o peor, un cobro que el cliente
+  //     ya no espera). Fail-open con warn: si el check revienta,
+  //     mismo contrato que el guard del envío normal del dispatch.
+  if (deps.hasNewerInbound) {
+    let stale = false
+    try {
+      stale = await deps.hasNewerInbound()
+    } catch (err) {
+      console.warn(
+        '[ai tools] hasNewerInbound falló en create_payment_link (se continúa):',
+        err instanceof Error ? err.message : err,
+      )
+    }
+    if (stale) {
+      return {
+        ok: false,
+        error:
+          'El turno quedó obsoleto: el cliente envió un mensaje más nuevo y por eso NO se creó ningún enlace de pago ni se envió nada al chat. ' +
+          'No menciones el enlace; responde únicamente a lo que el turno nuevo necesite.',
+      }
     }
   }
 

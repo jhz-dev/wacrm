@@ -295,6 +295,16 @@ export async function dispatchInboundToAiReply(
         contactId,
         senderUserId: configOwnerUserId,
         inboundMessageId: inboundMessageId ?? null,
+        // J2 FIX 5: el mismo guard del envío normal, inyectado para que
+        // la tool no cree un link (ni escriba al chat) cuando el cliente
+        // ya mandó otro mensaje y este turno quedó obsoleto. Sin wamid
+        // no hay contra qué comparar → se omite (comportamiento J1).
+        ...(inboundMessageId
+          ? {
+              hasNewerInbound: () =>
+                hasNewerInbound(db, conversationId, inboundMessageId),
+            }
+          : {}),
       }
       tools = [PAYMENT_LINK_TOOL]
       executeTool = (name, args) =>

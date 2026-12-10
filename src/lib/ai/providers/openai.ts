@@ -59,8 +59,15 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
         max_completion_tokens: MAX_OUTPUT_TOKENS,
         // Sin tools el payload NO lleva estas claves — idéntico byte a
         // byte al formato histórico (cero regresión).
+        // parallel_tool_calls:false — un tool_call por respuesta: acota
+        // el daño de un modelo que quiera crear N links en una ronda
+        // (J2 FIX 1; el tope duro igual vive en TOOLS_MAX_EXECUTIONS).
         ...(hasTools
-          ? { tools: toOpenAiTools(tools!), tool_choice: 'auto' }
+          ? {
+              tools: toOpenAiTools(tools!),
+              tool_choice: 'auto',
+              parallel_tool_calls: false,
+            }
           : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
