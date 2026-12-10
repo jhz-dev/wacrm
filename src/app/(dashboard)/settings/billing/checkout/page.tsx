@@ -11,7 +11,9 @@
 //   3. POST /api/billing/checkout con el token → el server crea la
 //      fuente, la invoice y el primer cobro (COF recurrente).
 //   4. Si el banco exige 3DS: se abre el desafío y se reintenta con
-//      paymentSourceId hasta que la fuente esté AVAILABLE.
+//      el checkoutSessionId devuelto por el server (la fuente queda
+//      persistida server-side ligada a la cuenta — fix C1) hasta que
+//      la fuente esté AVAILABLE.
 //
 // Sin claves Wompi en el servidor la página muestra el estado
 // "pasarela no configurada" (copy honesto para el desarrollo local;
@@ -71,7 +73,7 @@ interface CheckoutResponse {
   error?: string;
   message?: string;
   threeDsUrl?: string | null;
-  paymentSourceId?: string;
+  checkoutSessionId?: string;
   invoice?: { number?: string; periodEnd?: string };
 }
 
@@ -240,12 +242,12 @@ function CheckoutPageInner() {
       return;
     }
     const outcome = handleResult(r);
-    if (outcome === "keep-polling" && r.paymentSourceId) {
-      void pollThreeDs(r.paymentSourceId);
+    if (outcome === "keep-polling" && r.checkoutSessionId) {
+      void pollThreeDs(r.checkoutSessionId);
     }
   }
 
-  async function pollThreeDs(paymentSourceId: string) {
+  async function pollThreeDs(checkoutSessionId: string) {
     if (pollingRef.current || !config?.acceptance) return;
     pollingRef.current = true;
     try {
@@ -253,7 +255,7 @@ function CheckoutPageInner() {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
         const r = await sendCheckout({
           planId,
-          paymentSourceId,
+          checkoutSessionId,
           acceptanceToken: config.acceptance!.acceptanceToken,
           acceptPersonalAuth: config.acceptance!.acceptPersonalAuth,
         });

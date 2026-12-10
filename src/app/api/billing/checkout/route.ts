@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as {
       planId?: unknown;
       cardToken?: unknown;
-      paymentSourceId?: unknown;
+      checkoutSessionId?: unknown;
       acceptanceToken?: unknown;
       acceptPersonalAuth?: unknown;
     } | null;
@@ -109,9 +109,12 @@ export async function POST(request: Request) {
       customerEmail,
       cardToken:
         typeof body?.cardToken === "string" ? body.cardToken : undefined,
-      paymentSourceId:
-        typeof body?.paymentSourceId === "string"
-          ? body.paymentSourceId
+      // Resume 3DS solo por sesión server-side propia (064, fix C1):
+      // un paymentSourceId crudo del body se ignora — jamás llega a
+      // runCheckout.
+      checkoutSessionId:
+        typeof body?.checkoutSessionId === "string"
+          ? body.checkoutSessionId
           : undefined,
       acceptanceToken:
         typeof body?.acceptanceToken === "string" ? body.acceptanceToken : "",

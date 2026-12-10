@@ -14,6 +14,9 @@ const tablesWithoutDomainData = new Set([
   "account_invitations",
   "member_presence",
   "pending_message_statuses",
+  // 064: transient 3DS checkout state (expires in 1 hour) — not
+  // commercial history like subscriptions/invoices.
+  "checkout_sessions",
 ]);
 
 function accountScopedTables(): Set<string> {

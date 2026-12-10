@@ -13,8 +13,11 @@
 //    duplicadas con 422 — esa es la idempotencia de cobro.
 //  - La tarjeta nunca toca este server: el browser tokeniza contra
 //    Wompi con la llave pública y acá llega solo `tok_…`.
-//  - 3DS: si la fuente nace PENDING se devuelve three_ds_pending y
-//    el cliente reanuda con `paymentSourceId` tras el desafío.
+//  - 3DS (fix C1, review 2026-12-10): si la fuente nace PENDING se
+//    persiste una `checkout_sessions` (064) ligada a la cuenta y se
+//    devuelve `checkoutSessionId`. El resume reanuda SOLO sesiones
+//    propias del caller y cobra la fuente persistida por el server —
+//    un `paymentSourceId` crudo del body ya no existe como entrada.
 //  - Multi-gateway (D4): depende de la interfaz PaymentGateway, no
 //    de WompiClient.
 // ============================================================
@@ -63,7 +66,8 @@ export type CheckoutResult =
   | { status: "pending"; invoice: InvoiceSnapshot; transactionId: string }
   | {
       status: "three_ds_pending";
-      paymentSourceId: string;
+      /** Id de la sesión server-side (064) — única llave de resume válida. */
+      checkoutSessionId: string;
       threeDsUrl: string | null;
     }
   | { status: "declined"; message: string; invoice: InvoiceSnapshot | null };
@@ -78,11 +82,22 @@ export interface RunCheckoutArgs {
   customerEmail: string;
   /** Token de tarjeta obtenido en el browser (fase 1 del flujo). */
   cardToken?: string;
-  /** Fuente ya creada, para reanudar después del desafío 3DS. */
-  paymentSourceId?: string;
+  /** Id de la `checkout_sessions` propia del caller, para reanudar
+    * después del desafío 3DS. El id CRUDO de la fuente del gateway
+    * nunca se acepta del cliente (fix C1). */
+  checkoutSessionId?: string;
   acceptanceToken: string;
   acceptPersonalAuth: string;
   now?: Date;
+}
+
+/** Fila de `checkout_sessions` (064) usada en el resume. */
+interface CheckoutSessionRow {
+  id: string;
+  plan_id: string;
+  payment_source_id: string;
+  status: string;
+  expires_at: string;
 }
 
 // ------------------------------------------------------------
@@ -151,7 +166,7 @@ export async function runCheckout(
     planId,
     customerEmail,
     cardToken,
-    paymentSourceId,
+    checkoutSessionId,
     acceptanceToken,
     acceptPersonalAuth,
     now = new Date(),
@@ -161,15 +176,40 @@ export async function runCheckout(
     if (!acceptanceToken || !acceptPersonalAuth) {
       throw new CheckoutError(400, t("needAcceptance"));
     }
-    if (!cardToken && !paymentSourceId) {
+    if (!cardToken && !checkoutSessionId) {
       throw new CheckoutError(400, t("needPaymentMethod"));
     }
 
-    // 1) Plan desde la DB — única fuente de verdad del precio.
+    // 0) Resume 3DS (fix C1): la única llave válida es una sesión
+    //    propia del caller, pendiente y no expirada, persistida
+    //    server-side (064). Se resuelve ANTES de tocar el gateway:
+    //    sesión ajena/inexistente → 404 con cero llamadas.
+    let session: CheckoutSessionRow | null = null;
+    if (checkoutSessionId) {
+      const { data: sessionRow } = await db
+        .from("checkout_sessions")
+        .select("id, plan_id, payment_source_id, status, expires_at")
+        .eq("id", checkoutSessionId)
+        .eq("account_id", accountId)
+        .maybeSingle();
+      session = (sessionRow as CheckoutSessionRow | null) ?? null;
+      if (
+        !session ||
+        session.status !== "pending" ||
+        new Date(session.expires_at).getTime() <= now.getTime()
+      ) {
+        throw new CheckoutError(404, t("sessionNotFound"));
+      }
+    }
+
+    // 1) Plan desde la DB — única fuente de verdad del precio. En el
+    //    resume, el plan legítimo es el que la sesión persistió, no el
+    //    que el body mande.
+    const effectivePlanId = session?.plan_id ?? planId;
     const { data: planRow } = await db
       .from("plans")
       .select("id, name, price_cop_monthly")
-      .eq("id", planId)
+      .eq("id", effectivePlanId)
       .eq("is_active", true)
       .maybeSingle();
     const plan = planRow as
@@ -193,10 +233,11 @@ export async function runCheckout(
       throw new CheckoutError(409, t("alreadyActive"));
     }
 
-    // 3) Fuente de pago: crear desde el token del browser o reanudar
-    //    una fuente existente tras el desafío 3DS.
-    const source = paymentSourceId
-      ? await gateway.getSource(paymentSourceId)
+    // 3) Fuente de pago: en el resume se lee SIEMPRE la que la sesión
+    //    persistió server-side (nunca un id crudo del cliente); si no,
+    //    se crea desde el token del browser.
+    const source = session
+      ? await gateway.getSource(session.payment_source_id)
       : await gateway.createSource({
           type: "CARD",
           token: cardToken!,
@@ -205,15 +246,59 @@ export async function runCheckout(
           acceptPersonalAuth,
         });
 
+    if (session && String(source.id) !== session.payment_source_id) {
+      // El gateway devolvió otra fuente que la pedida: no se cobra.
+      console.error(
+        "[checkout] resume con fuente distinta a la persistida:",
+        session.payment_source_id,
+        source.id,
+      );
+      throw new CheckoutError(502, t("gatewayError"));
+    }
+
     if (source.status === "pending") {
+      if (session) {
+        // El desafío sigue abierto: misma sesión, se vuelve a intentar.
+        return {
+          status: "three_ds_pending",
+          checkoutSessionId: session.id,
+          threeDsUrl: source.threeDsUrl ?? null,
+        };
+      }
+      // Primera vez PENDING: persistir la fuente ligada a la cuenta
+      // (064). El cliente recibe SOLO el id de la sesión.
+      const { data: created, error: sessionError } = await db
+        .from("checkout_sessions")
+        .insert({
+          account_id: accountId,
+          plan_id: effectivePlanId,
+          payment_source_id: source.id,
+          status: "pending",
+        })
+        .select()
+        .single();
+      if (sessionError || !created) {
+        console.error(
+          "[checkout] no se pudo persistir la checkout_session:",
+          sessionError,
+        );
+        throw new CheckoutError(500, t("gatewayError"));
+      }
       return {
         status: "three_ds_pending",
-        paymentSourceId: source.id,
+        checkoutSessionId: String((created as { id: unknown }).id),
         threeDsUrl: source.threeDsUrl ?? null,
       };
     }
     if (source.status !== "available") {
       throw new CheckoutError(402, t("cardRejected"));
+    }
+
+    // Defensa en profundidad (C1): la fuente debe pertenecer al email
+    // del perfil que paga — no se cobra una fuente abierta por otro.
+    const sourceEmail = (source.customerEmail ?? "").trim().toLowerCase();
+    if (sourceEmail && sourceEmail !== customerEmail.trim().toLowerCase()) {
+      throw new CheckoutError(403, t("sourceEmailMismatch"));
     }
 
     // 4) Período facturado.
@@ -277,6 +362,15 @@ export async function runCheckout(
       recurrent: true,
       description: `Suscripción ${plan.name} — partrio`,
     });
+
+    // La sesión se cierra sea cual sea el desenlace del cobro: el
+    // desafío 3DS no se puede reanudar dos veces (fix C1).
+    if (session) {
+      await db
+        .from("checkout_sessions")
+        .update({ status: "completed" })
+        .eq("id", session.id);
+    }
 
     // 7) Resultados posibles.
     if (charge.status === "approved") {

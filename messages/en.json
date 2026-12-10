@@ -3067,7 +3067,9 @@
       "needAcceptance": "You must accept the terms and the personal data authorization.",
       "cardRejected": "The card was not accepted by the payment gateway. Try another one.",
       "gatewayError": "The payment gateway failed. Please try again in a few minutes.",
-      "emailMissing": "We couldn't find your email address; set it in your profile and try again."
+      "emailMissing": "We couldn't find your email address; set it in your profile and try again.",
+      "sessionNotFound": "The checkout session doesn't exist or has expired. Please start the payment again.",
+      "sourceEmailMismatch": "The payment source email doesn't match your profile email."
     },
     "checkout": {
       "pageTitle": "Checkout",

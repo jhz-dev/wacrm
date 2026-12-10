@@ -82,7 +82,9 @@ interface DbState {
   plans: Record<string, unknown>[];
   subscriptions: Record<string, unknown>[];
   invoices: Record<string, unknown>[];
+  sessions: Record<string, unknown>[];
   invoiceInsertFailsOnce: boolean;
+  subInsertError: { code: string; message: string } | null;
   insertedSubs: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
 }
@@ -117,7 +119,9 @@ function makeDb(state: Partial<DbState> = {}) {
       },
     ],
     invoices: [],
+    sessions: [],
     invoiceInsertFailsOnce: false,
+    subInsertError: null,
     insertedSubs: [],
     updates: [],
     ...state,
@@ -152,6 +156,12 @@ function makeDb(state: Partial<DbState> = {}) {
           if (table === "subscriptions") {
             return { data: matches(s.subscriptions)[0] ?? null, error: null };
           }
+          if (table === "checkout_sessions") {
+            return { data: matches(s.sessions)[0] ?? null, error: null };
+          }
+          if (table === "billing_invoices") {
+            return { data: matches(s.invoices)[0] ?? null, error: null };
+          }
           return { data: null, error: null };
         },
         single: async () => {
@@ -182,10 +192,24 @@ function makeDb(state: Partial<DbState> = {}) {
             };
           }
           if (table === "subscriptions") {
+            if (s.subInsertError) {
+              const error = s.subInsertError;
+              return {
+                select: () => ({ single: async () => ({ data: null, error }) }),
+              };
+            }
             idCounter += 1;
             const stored = { id: `sub-gen-${idCounter}`, ...row };
             s.subscriptions.push(stored);
             s.insertedSubs.push(stored);
+            return {
+              select: () => ({ single: async () => ({ data: stored, error: null }) }),
+            };
+          }
+          if (table === "checkout_sessions") {
+            idCounter += 1;
+            const stored = { id: `ses-gen-${idCounter}`, ...row };
+            s.sessions.push(stored);
             return {
               select: () => ({ single: async () => ({ data: stored, error: null }) }),
             };
@@ -196,9 +220,13 @@ function makeDb(state: Partial<DbState> = {}) {
           eq: (c: string, id: unknown) => {
             s.updates.push({ table, id, patch });
             filters.push([c, id]);
-            for (const row of matches(
-              table === "billing_invoices" ? s.invoices : s.subscriptions,
-            )) {
+            const rows =
+              table === "billing_invoices"
+                ? s.invoices
+                : table === "checkout_sessions"
+                  ? s.sessions
+                  : s.subscriptions;
+            for (const row of matches(rows)) {
               Object.assign(row, patch);
             }
             return Promise.resolve({ error: null });
@@ -209,6 +237,20 @@ function makeDb(state: Partial<DbState> = {}) {
     },
   };
   return { db, state: s };
+}
+
+/** Sesión de checkout persistida server-side (migración 064). */
+function checkoutSession(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "ses-1",
+    account_id: "acc-1",
+    plan_id: "pro",
+    payment_source_id: "src-3ds",
+    status: "pending",
+    created_at: "2026-12-11T11:59:00Z",
+    expires_at: "2026-12-11T13:00:00Z", // viva en BASE.now (12:00Z)
+    ...overrides,
+  };
 }
 
 const BASE = {
@@ -315,8 +357,8 @@ describe("runCheckout — camino feliz", () => {
   });
 });
 
-describe("runCheckout — 3D Secure", () => {
-  it("fuente PENDING → three_ds_pending sin factura ni cobro", async () => {
+describe("runCheckout — 3D Secure con sesión server-side (C1)", () => {
+  it("fuente PENDING → persiste la sesión ligada a la cuenta y devuelve checkoutSessionId", async () => {
     const gw = makeGateway({
       createSource: () => ({
         id: "src-3ds",
@@ -333,49 +375,193 @@ describe("runCheckout — 3D Secure", () => {
       gateway: gw as unknown as PaymentGateway,
     });
 
-    expect(res).toMatchObject({
-      status: "three_ds_pending",
-      paymentSourceId: "src-3ds",
-      threeDsUrl: "https://3ds.test/challenge",
+    expect(res.status).toBe("three_ds_pending");
+    if (res.status !== "three_ds_pending") return;
+    expect(res.threeDsUrl).toBe("https://3ds.test/challenge");
+    expect(res.checkoutSessionId).toBeTruthy();
+
+    // La fuente pendiente queda persistida SERVER-SIDE, ligada a la cuenta.
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0]).toMatchObject({
+      account_id: "acc-1",
+      plan_id: "pro",
+      payment_source_id: "src-3ds",
+      status: "pending",
     });
     expect(state.invoices).toHaveLength(0);
     expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
   });
 
-  it("reanudar con paymentSourceId AVAILABLE → cobra y activa", async () => {
+  it("RESUME con sesión de OTRA cuenta → 404 y CERO llamadas al gateway", async () => {
     const gw = makeGateway();
-    const { db, state } = makeDb();
+    const { db, state } = makeDb({
+      sessions: [checkoutSession({ id: "ses-B", account_id: "acc-B" })],
+    });
+
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+    const err = await runCheckout({
+      ...resume,
+      checkoutSessionId: "ses-B",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(404);
+    // Ni polling de la fuente ajena, ni cobro: cero tráfico al gateway.
+    expect(gw.calls.some((c) => c.name === "getSource")).toBe(false);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+    expect(state.invoices).toHaveLength(0);
+  });
+
+  it("resume con sesión propia → cobra la fuente PERSISTIDA y cierra la sesión", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({ sessions: [checkoutSession()] });
 
     const { cardToken: _drop, ...resume } = BASE;
     void _drop;
     const res = await runCheckout({
       ...resume,
-      paymentSourceId: "src-3ds",
+      checkoutSessionId: "ses-1",
       db: db as never,
       gateway: gw as unknown as PaymentGateway,
     });
 
     expect(res.status).toBe("approved");
     expect(gw.calls.some((c) => c.name === "createSource")).toBe(false);
-    expect(gw.calls.some((c) => c.name === "getSource")).toBe(true);
+    // La fuente cobrada es la que el server persistió, no un id del cliente.
+    expect(gw.calls.find((c) => c.name === "getSource")?.args).toBe("src-3ds");
+    const charge = gw.calls.find((c) => c.name === "charge")!
+      .args as Record<string, unknown>;
+    expect(charge.sourceId).toBe("src-3ds");
     expect(state.invoices).toHaveLength(1);
+    // Sesión cerrada: no se puede reanudar dos veces.
+    expect(state.sessions[0].status).toBe("completed");
   });
 
-  it("reanudar con fuente todavía PENDING → sigue three_ds_pending", async () => {
+  it("sesión expirada → 404, cero cobros", async () => {
+    const gw = makeGateway();
+    const { db } = makeDb({
+      sessions: [checkoutSession({ expires_at: "2026-12-11T11:59:59Z" })],
+    });
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+    const err = await runCheckout({
+      ...resume,
+      checkoutSessionId: "ses-1",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+    expect((err as CheckoutError).status).toBe(404);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+  });
+
+  it("sesión ya completada → 404 (no se reanuda dos veces)", async () => {
+    const gw = makeGateway();
+    const { db } = makeDb({ sessions: [checkoutSession({ status: "completed" })] });
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+    const err = await runCheckout({
+      ...resume,
+      checkoutSessionId: "ses-1",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+    expect((err as CheckoutError).status).toBe(404);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+  });
+
+  it("fuente reanudada con customer_email de OTRO perfil → 403, cero cobros", async () => {
+    const gw = makeGateway({
+      getSource: () => ({
+        id: "src-3ds",
+        type: "CARD",
+        status: "available",
+        customerEmail: "victim@otra-cuenta.com",
+      }),
+    });
+    const { db, state } = makeDb({ sessions: [checkoutSession()] });
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+
+    const err = await runCheckout({
+      ...resume,
+      checkoutSessionId: "ses-1",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect((err as CheckoutError).status).toBe(403);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+    expect(state.invoices).toHaveLength(0);
+  });
+
+  it("createSource cuyo customer_email no es el del perfil que paga → 403", async () => {
+    const gw = makeGateway({
+      createSource: () => ({
+        id: "src-x",
+        type: "CARD",
+        status: "available",
+        customerEmail: "otro@example.com",
+      }),
+    });
+    const { db, state } = makeDb();
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+    expect((err as CheckoutError).status).toBe(403);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+    expect(state.invoices).toHaveLength(0);
+  });
+
+  it("resume usa el plan de la SESIÓN, no el planId que mande el body", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      sessions: [checkoutSession({ plan_id: "starter" })],
+      plans: [
+        { id: "starter", name: "Starter", price_cop_monthly: 90000, is_active: true },
+        { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true },
+      ],
+    });
+    const { cardToken: _drop, ...resume } = BASE;
+    void _drop;
+
+    const res = await runCheckout({
+      ...resume,
+      planId: "pro", // el cliente intenta cobrar/activar otro plan
+      checkoutSessionId: "ses-1",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    const charge = gw.calls.find((c) => c.name === "charge")!
+      .args as Record<string, unknown>;
+    expect(charge.amountInCents).toBe(9_000_000); // precio de starter
+    expect(state.invoices[0].amount_cop).toBe(90000);
+  });
+
+  it("reanudar con fuente todavía PENDING → sigue three_ds_pending con la misma sesión", async () => {
     const gw = makeGateway({
       getSource: () => ({ id: "src-3ds", type: "CARD", status: "pending" }),
     });
-    const { db, state } = makeDb();
+    const { db, state } = makeDb({ sessions: [checkoutSession()] });
     const { cardToken: _drop, ...resume } = BASE;
     void _drop;
     const res = await runCheckout({
       ...resume,
-      paymentSourceId: "src-3ds",
+      checkoutSessionId: "ses-1",
       db: db as never,
       gateway: gw as unknown as PaymentGateway,
     });
     expect(res.status).toBe("three_ds_pending");
+    if (res.status !== "three_ds_pending") return;
+    expect(res.checkoutSessionId).toBe("ses-1");
     expect(state.invoices).toHaveLength(0);
+    expect(state.sessions[0].status).toBe("pending");
   });
 });
 
@@ -471,7 +657,7 @@ describe("runCheckout — cuentas y numeración", () => {
     expect(String(state.invoices[0].number)).toMatch(/^SUB-2026-\d{6}$/);
   });
 
-  it("sin cardToken ni paymentSourceId → CheckoutError 400", async () => {
+  it("sin cardToken ni checkoutSessionId → CheckoutError 400", async () => {
     const gw = makeGateway();
     const { db } = makeDb();
     const { cardToken: _drop, ...sinFuente } = BASE;
