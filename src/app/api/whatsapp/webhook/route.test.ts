@@ -1183,6 +1183,62 @@ describe('inbound webhook: automation waiting for a reply', () => {
   })
 })
 
+describe('inbound webhook: voice-note AI dispatch (STT)', () => {
+  const VOICE_MESSAGE = {
+    id: 'wamid.VOICE1',
+    from: '15551230000',
+    timestamp: '1700000000',
+    type: 'audio',
+    audio: { id: 'media-voice-1', mime_type: 'audio/ogg; codecs=opus' },
+  }
+
+  it('dispatches the AI auto-reply for a voice note with the audio reference', async () => {
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        inboundMessageId: 'wamid.VOICE1',
+        inboundAudio: {
+          mediaId: 'media-voice-1',
+          mimeType: 'audio/ogg; codecs=opus',
+        },
+      }),
+    )
+  })
+
+  it('dispatches text inbounds without an audio reference', async () => {
+    await runWebhook()
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ inboundMessageId: 'wamid.TEST1' }),
+    )
+    expect(h.dispatchInboundToAiReply.mock.calls[0][0].inboundAudio).toBeUndefined()
+  })
+
+  it('does not dispatch an audio message that carries no media id', async () => {
+    await runWebhook({ ...VOICE_MESSAGE, audio: { mime_type: 'audio/ogg' } })
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('leaves a voice note to a flow that consumed it', async () => {
+    h.dispatchInboundToFlows.mockResolvedValue({ consumed: true })
+
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('suppresses the voice-note dispatch when a waiting automation took it', async () => {
+    h.resumeAwaitingReply.mockResolvedValue(true)
+
+    await runWebhook(VOICE_MESSAGE)
+
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+})
+
 describe('inbound webhook: oversized body cap', () => {
   it('answers 413 for a body over the cap and schedules no processing', async () => {
     const before = h.state.afterCallbacks.length

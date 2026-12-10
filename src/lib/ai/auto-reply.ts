@@ -3,7 +3,11 @@ import { loadAiConfig } from './config'
 import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
-import { buildSystemPrompt } from './defaults'
+import {
+  AUDIO_STT_FAILURE_REPLY,
+  buildSystemPrompt,
+  formatVoiceTranscript,
+} from './defaults'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { incrementUsage } from '@/lib/billing/usage'
@@ -12,8 +16,14 @@ import {
   engineSendText,
   loadAccountMetaCredentials,
 } from '@/lib/flows/meta-send'
-import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
+import {
+  downloadMedia,
+  getMediaUrl,
+  sendTypingIndicator,
+} from '@/lib/whatsapp/meta-api'
+import { STT_MAX_AUDIO_BYTES, transcribeAudio } from './transcribe'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import type { AiConfig, ChatMessage } from './types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -27,6 +37,15 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** Set when the inbound is a WhatsApp voice note. The audio is
+   *  downloaded from Meta, transcribed via STT (`./transcribe`), and the
+   *  transcript is appended to the conversation context as the
+   *  customer's turn (marked as a transcription) and persisted on the
+   *  message row for the inbox. ANY STT failure — timeout, provider
+   *  error, oversized audio, STT not configured — degrades to a Spanish
+   *  "didn't understand the audio" apology plus a handoff to a human.
+   *  Never throws; the webhook's 200 to Meta is untouchable. */
+  inboundAudio?: { mediaId: string; mimeType?: string | null }
 }
 
 /**
@@ -57,6 +76,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    inboundAudio,
   } = args
 
   try {
@@ -95,7 +115,11 @@ export async function dispatchInboundToAiReply(
     if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
     const messages = await buildConversationContext(db, conversationId)
-    if (messages.length === 0) return
+    // A voice note lands with content_text NULL (its transcript doesn't
+    // exist yet), so an otherwise-empty context is NOT an early-out when
+    // audio is inbound — the transcript pushed below becomes the turn to
+    // reply to.
+    if (messages.length === 0 && !inboundAudio) return
 
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a
@@ -121,6 +145,38 @@ export async function dispatchInboundToAiReply(
     // best-effort: a failed indicator must never cost us the reply.
     if (inboundMessageId) {
       await showTypingIndicator(db, accountId, inboundMessageId)
+    }
+
+    // Voice-note inbound: download + transcribe BEFORE retrieval so the
+    // transcript is the "latest user message" the knowledge base keys
+    // off, and append it as the customer's turn. Any STT failure
+    // degrades to the Spanish apology + handoff — the customer is never
+    // left on read, and the failure never escapes this function.
+    if (inboundAudio) {
+      const transcript = await transcribeVoiceNote(
+        db,
+        accountId,
+        conversationId,
+        inboundAudio,
+        inboundMessageId,
+      )
+      if (transcript === null) {
+        await degradeVoiceNoteFailure({
+          db,
+          config,
+          accountId,
+          conversationId,
+          contactId,
+          configOwnerUserId,
+          messages,
+          replyCount: conv.ai_reply_count ?? 0,
+        })
+        return
+      }
+      messages.push({
+        role: 'user',
+        content: formatVoiceTranscript(transcript),
+      })
     }
 
     // Ground the reply in the account's knowledge base (best-effort).
@@ -274,4 +330,155 @@ async function showTypingIndicator(
   } catch (err) {
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
   }
+}
+
+/**
+ * Download a voice note from Meta (the same getMediaUrl → downloadMedia
+ * pair the inbound media mirror uses) and run it through STT.
+ *
+ * Returns the trimmed transcript, or `null` for ANY failure — missing
+ * credentials, Meta 4xx, oversized audio, STT timeout/provider error,
+ * empty transcript. `null` is the caller's signal to degrade (apology +
+ * handoff); this function never throws, matching the dispatch's
+ * best-effort contract with the webhook's 200 to Meta.
+ *
+ * On success the transcript is also persisted to the inbound message's
+ * `content_text` (best-effort) so the inbox shows what the customer said
+ * and later `buildConversationContext` calls include the turn.
+ */
+async function transcribeVoiceNote(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+  conversationId: string,
+  audio: { mediaId: string; mimeType?: string | null },
+  inboundMessageId?: string,
+): Promise<string | null> {
+  try {
+    const { accessToken } = await loadAccountMetaCredentials(db, accountId)
+    const { url, mimeType, fileSize } = await getMediaUrl({
+      mediaId: audio.mediaId,
+      accessToken,
+    })
+
+    // Guardrail: skip the download when Meta already told us the file is
+    // past the STT provider's 25 MB multipart cap — the transcribe call
+    // would refuse it anyway (see STT_MAX_AUDIO_BYTES).
+    if (fileSize !== null && fileSize > STT_MAX_AUDIO_BYTES) {
+      console.warn(
+        `[ai auto-reply] voice note ${audio.mediaId} is ${fileSize} bytes — over the ${STT_MAX_AUDIO_BYTES}-byte STT cap; degrading.`,
+      )
+      return null
+    }
+
+    const { buffer, contentType } = await downloadMedia({
+      downloadUrl: url,
+      accessToken,
+    })
+    const { text } = await transcribeAudio({
+      audioBuffer: buffer,
+      // Meta's message-level MIME wins (it's what the message row
+      // records); the CDN's content-type is the fallback.
+      mimeType: audio.mimeType ?? mimeType ?? contentType,
+    })
+
+    const transcript = text.trim()
+    if (!transcript) return null
+
+    if (inboundMessageId) {
+      try {
+        const { error } = await db
+          .from('messages')
+          .update({ content_text: transcript })
+          .eq('conversation_id', conversationId)
+          .eq('message_id', inboundMessageId)
+        if (error) {
+          console.warn(
+            '[ai auto-reply] could not persist the voice transcript:',
+            error.message,
+          )
+        }
+      } catch (err) {
+        // Persistence is for the inbox/future context only — the reply
+        // still goes out with the transcript we hold in memory.
+        console.warn(
+          '[ai auto-reply] could not persist the voice transcript:',
+          err,
+        )
+      }
+    }
+
+    return transcript
+  } catch (err) {
+    console.warn(
+      '[ai auto-reply] voice note transcription failed (degrading):',
+      err instanceof Error ? err.message : err,
+    )
+    return null
+  }
+}
+
+/**
+ * The STT-failure degradation path: tell the customer (in Spanish — see
+ * AUDIO_STT_FAILURE_REPLY) that the voice note wasn't understood, and
+ * hand the thread to a human with the exact same contract as the
+ * model-initiated handoff below: pause the bot (sticky), leave an
+ * internal summary, route to the configured handoff agent when there is
+ * one. The apology consumes a reply slot so the per-conversation cap
+ * still bounds how many bot messages the thread can receive.
+ */
+async function degradeVoiceNoteFailure(args: {
+  db: ReturnType<typeof supabaseAdmin>
+  config: AiConfig
+  accountId: string
+  conversationId: string
+  contactId: string
+  configOwnerUserId: string
+  messages: ChatMessage[]
+  replyCount: number
+}): Promise<void> {
+  const {
+    db,
+    config,
+    accountId,
+    conversationId,
+    contactId,
+    configOwnerUserId,
+    messages,
+    replyCount,
+  } = args
+
+  const summary = buildHandoffSummary({ messages, replyCount })
+  await db
+    .from('conversations')
+    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+    .eq('id', conversationId)
+  if (config.handoffAgentId) {
+    await db
+      .from('conversations')
+      .update({ assigned_agent_id: config.handoffAgentId })
+      .eq('id', conversationId)
+      .is('assigned_agent_id', null)
+  }
+
+  const { data: claimed, error: claimErr } = await db.rpc(
+    'claim_ai_reply_slot',
+    {
+      conversation_id: conversationId,
+      max_replies: config.autoReplyMaxPerConversation,
+    },
+  )
+  if (claimErr) {
+    console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
+    return
+  }
+  if (claimed !== true) return
+
+  await engineSendText({
+    accountId,
+    userId: configOwnerUserId,
+    conversationId,
+    contactId,
+    text: AUDIO_STT_FAILURE_REPLY,
+    aiGenerated: true,
+  })
 }

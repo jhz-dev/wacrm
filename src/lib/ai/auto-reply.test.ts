@@ -10,6 +10,9 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
+  getMediaUrl: vi.fn(),
+  downloadMedia: vi.fn(),
+  transcribeAudio: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -18,6 +21,8 @@ const h = vi.hoisted(() => ({
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
+    messageUpdates: [] as Record<string, unknown>[],
+    messageUpdateError: null as { message: string } | null,
   },
 }))
 
@@ -25,12 +30,20 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+vi.mock('./transcribe', () => ({
+  transcribeAudio: h.transcribeAudio,
+  // Real value, so the oversized-audio guardrail is tested against the
+  // same cap production uses.
+  STT_MAX_AUDIO_BYTES: 25 * 1024 * 1024,
+}))
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
 }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTypingIndicator: h.sendTypingIndicator,
+  getMediaUrl: h.getMediaUrl,
+  downloadMedia: h.downloadMedia,
 }))
 vi.mock('./admin-client', () => ({
   supabaseAdmin: () => ({
@@ -53,6 +66,16 @@ vi.mock('./admin-client', () => ({
           order: () => chain,
           limit: () =>
             Promise.resolve({ data: h.state.latestInbound, error: null }),
+          // Voice-transcript persistence: .update(payload).eq().eq()
+          update: (payload: Record<string, unknown>) => {
+            h.state.messageUpdates.push(payload)
+            return {
+              eq: () => ({
+                eq: () =>
+                  Promise.resolve({ error: h.state.messageUpdateError }),
+              }),
+            }
+          },
         }
         return chain
       }
@@ -87,6 +110,7 @@ vi.mock('./admin-client', () => ({
 }))
 
 import { dispatchInboundToAiReply } from './auto-reply'
+import { AUDIO_STT_FAILURE_REPLY } from './defaults'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -94,6 +118,13 @@ const ARGS = {
   contactId: 'contact-1',
   configOwnerUserId: 'user-1',
   inboundMessageId: 'wamid.inbound-1',
+}
+
+/** A WhatsApp voice-note inbound: same args plus the audio reference the
+ *  webhook extracts from `message.audio`. */
+const AUDIO_ARGS = {
+  ...ARGS,
+  inboundAudio: { mediaId: 'media-voice-1', mimeType: 'audio/ogg; codecs=opus' },
 }
 
 function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
@@ -124,6 +155,8 @@ beforeEach(() => {
   h.state.updates = []
   h.state.rpcCalls = []
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
+  h.state.messageUpdates = []
+  h.state.messageUpdateError = null
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -134,6 +167,16 @@ beforeEach(() => {
     accessToken: 'tok',
   })
   h.sendTypingIndicator.mockResolvedValue(undefined)
+  h.getMediaUrl.mockResolvedValue({
+    url: 'https://lookaside.fbsbx.com/whatsapp/voice-1',
+    mimeType: 'audio/ogg; codecs=opus',
+    fileSize: 120_000,
+  })
+  h.downloadMedia.mockResolvedValue({
+    buffer: Buffer.from('fake-opus-bytes'),
+    contentType: 'audio/ogg',
+  })
+  h.transcribeAudio.mockResolvedValue({ text: 'hola, quiero precios' })
 })
 
 describe('dispatchInboundToAiReply — eligibility gates', () => {
@@ -376,5 +419,175 @@ describe('dispatchInboundToAiReply — handoff', () => {
     expect(pause?.isNull).toEqual([])
     expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
     expect(assign?.isNull).toEqual(['assigned_agent_id'])
+  })
+})
+
+describe('dispatchInboundToAiReply — voice notes (STT)', () => {
+  it('feeds the transcript to generateReply as a marked customer turn', async () => {
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.getMediaUrl).toHaveBeenCalledWith({
+      mediaId: 'media-voice-1',
+      accessToken: 'tok',
+    })
+    expect(h.transcribeAudio).toHaveBeenCalledWith({
+      audioBuffer: Buffer.from('fake-opus-bytes'),
+      mimeType: 'audio/ogg; codecs=opus',
+    })
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      {
+        role: 'user',
+        content: '[Voice note transcription] hola, quiero precios',
+      },
+    ])
+    // Knowledge retrieval keys off the transcript, not a stale turn.
+    expect(h.retrieveKnowledge.mock.calls[0][3]).toBe(
+      '[Voice note transcription] hola, quiero precios',
+    )
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
+  it('persists the transcript on the inbound message row for the inbox', async () => {
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+    expect(h.state.messageUpdates).toEqual([
+      { content_text: 'hola, quiero precios' },
+    ])
+  })
+
+  it('replies to a voice-note-only thread whose context is otherwise empty', async () => {
+    h.buildConversationContext.mockResolvedValue([])
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.generateReply.mock.calls[0][0].messages).toEqual([
+      {
+        role: 'user',
+        content: '[Voice note transcription] hola, quiero precios',
+      },
+    ])
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('never transcribes for plain-text inbounds', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+  })
+
+  it('degrades to the Spanish apology + handoff when STT fails', async () => {
+    h.transcribeAudio.mockRejectedValue(new Error('Speech-to-text request timed out'))
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    // No LLM call — the transcript never existed.
+    expect(h.generateReply).not.toHaveBeenCalled()
+    // The bot pauses and leaves the internal note, exactly like a
+    // model-initiated handoff.
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain(
+      'AI agent handed off',
+    )
+    // And the customer gets the Spanish "didn't understand the audio" reply.
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        text: AUDIO_STT_FAILURE_REPLY,
+        aiGenerated: true,
+      }),
+    )
+    expect(AUDIO_STT_FAILURE_REPLY).toContain('No entendí tu nota de voz')
+  })
+
+  it('degrades without downloading audio that Meta reports oversized', async () => {
+    h.getMediaUrl.mockResolvedValue({
+      url: 'https://lookaside.fbsbx.com/whatsapp/big',
+      mimeType: 'audio/mpeg',
+      fileSize: 25 * 1024 * 1024 + 1,
+    })
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.downloadMedia).not.toHaveBeenCalled()
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+  })
+
+  it('degrades when the Meta media download fails', async () => {
+    h.downloadMedia.mockRejectedValue(new Error('Media download failed: 404'))
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('degrades when the WhatsApp credentials cannot be loaded', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.loadAccountMetaCredentials.mockRejectedValue(
+      new Error('WhatsApp not configured for this account'),
+    )
+
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+
+    expect(h.getMediaUrl).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: AUDIO_STT_FAILURE_REPLY }),
+    )
+    warn.mockRestore()
+  })
+
+  it('never throws when transcribeAudio rejects with a non-Error', async () => {
+    h.transcribeAudio.mockRejectedValue('kaboom')
+    await expect(dispatchInboundToAiReply(AUDIO_ARGS)).resolves.toBeUndefined()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('routes the degraded thread to the configured handoff agent', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffAgentId: 'agent-7' }))
+    h.transcribeAudio.mockRejectedValue(new Error('stt down'))
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    const assign = h.state.updates.find((u) => 'assigned_agent_id' in u.payload)
+    expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
+    expect(assign?.isNull).toEqual(['assigned_agent_id'])
+  })
+
+  it('hands off without sending when the apology loses the slot race', async () => {
+    h.state.claim = false
+    h.transcribeAudio.mockRejectedValue(new Error('stt down'))
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('still replies normally when persisting the transcript fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.state.messageUpdateError = { message: 'row is locked' }
+
+    await dispatchInboundToAiReply(AUDIO_ARGS)
+
+    // The in-memory transcript still feeds the reply; only the inbox
+    // persistence (best-effort) failed.
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not persist the voice transcript'),
+      'row is locked',
+    )
+    warn.mockRestore()
   })
 })

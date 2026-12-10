@@ -23,6 +23,31 @@ export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
  */
 export const HANDOFF_SENTINEL = '[[HANDOFF]]'
 
+/**
+ * Marker prepended to a transcribed WhatsApp voice note when it enters
+ * the model's conversation context, so the model reads the turn as an
+ * (imperfect) audio transcription of the customer's words rather than
+ * something they typed. Shared by the auto-reply dispatch (current
+ * turn) and `buildConversationContext` (previous turns).
+ */
+export const VOICE_TRANSCRIPTION_PREFIX = '[Voice note transcription]'
+
+/** Wrap a voice-note transcript as a context turn. */
+export function formatVoiceTranscript(text: string): string {
+  return `${VOICE_TRANSCRIPTION_PREFIX} ${text.trim()}`
+}
+
+/**
+ * Customer-facing reply when a voice note could NOT be transcribed
+ * (STT timeout, provider error, oversized audio, STT not configured).
+ * Hard-coded Spanish on purpose: this goes to the END CUSTOMER of a
+ * Colombian SME over WhatsApp — not to the CRM operator — so it must
+ * not follow the dashboard locale (`NEXT_PUBLIC_APP_LOCALE`). Always
+ * pairs with a handoff: a human takes over right after it is sent.
+ */
+export const AUDIO_STT_FAILURE_REPLY =
+  'No entendí tu nota de voz 🙏 ¿Me puedes escribir tu mensaje, por favor? Te paso con una persona de nuestro equipo.'
+
 /** Cap on generated reply length — keeps WhatsApp replies short and
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024
