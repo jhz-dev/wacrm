@@ -308,6 +308,17 @@ export class WompiClient {
     return payload.data;
   }
 
+  /** Listado de links de pago (solo lectura). Con `limit=1` es el ping
+   *  mínimo autenticado con llave privada: verifica credenciales BYOA
+   *  sin crear nada en la cuenta del cliente. */
+  async listPaymentLinks(limit = 10): Promise<WompiPaymentLink[]> {
+    const bounded = Math.max(1, Math.min(100, Math.floor(limit)));
+    const payload = await this.request<{ data?: WompiPaymentLink[] }>(
+      `/payment_links?limit=${bounded}`,
+    );
+    return payload?.data ?? [];
+  }
+
   /** Links de pago — superficie usada por M4/E3B (BYOA). */
   async createPaymentLink(
     input: CreatePaymentLinkInput,

@@ -339,3 +339,49 @@ describe("createPaymentLink (superficie para E3B)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("listPaymentLinks", () => {
+  it("GET /payment_links?limit=1 con llave privada (ping BYOA)", async () => {
+    h.body = { data: [{ id: "link-1", name: "Cobro" }] };
+    const client = new WompiClient(CONFIG);
+    const links = await client.listPaymentLinks(1);
+
+    expect(lastCall().url).toBe(
+      "https://sandbox.wompi.co/v1/payment_links?limit=1",
+    );
+    expect(lastCall().init.method ?? "GET").toBe("GET");
+    expect(lastCall().init.headers).toMatchObject({
+      Authorization: `Bearer ${CONFIG.privateKey}`,
+    });
+    expect(links).toEqual([{ id: "link-1", name: "Cobro" }]);
+  });
+
+  it("limit por defecto 10, acotado a [1, 100]", async () => {
+    h.body = { data: [] };
+    const client = new WompiClient(CONFIG);
+
+    await client.listPaymentLinks();
+    expect(lastCall().url).toContain("limit=10");
+
+    await client.listPaymentLinks(0);
+    expect(lastCall().url).toContain("limit=1");
+
+    await client.listPaymentLinks(5000);
+    expect(lastCall().url).toContain("limit=100");
+  });
+
+  it("respuesta sin data → lista vacía (nunca undefined)", async () => {
+    h.body = {};
+    const client = new WompiClient(CONFIG);
+    expect(await client.listPaymentLinks(1)).toEqual([]);
+  });
+
+  it("error HTTP → WompiApiError con el status", async () => {
+    h.status = 401;
+    h.body = { error: { type: "AUTH_ERROR" } };
+    const client = new WompiClient(CONFIG);
+    const err = (await client.listPaymentLinks(1).catch((e: unknown) => e)) as WompiApiError;
+    expect(err).toBeInstanceOf(WompiApiError);
+    expect(err.status).toBe(401);
+  });
+});
