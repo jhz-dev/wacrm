@@ -27,6 +27,13 @@
 //
 // Escritura admin-only: espejo de la RLS de `payment_links` (065),
 // fallando en claro (403) antes que con un error críptico de RLS.
+//
+// Decisión pendiente de producto (expiresAt): los links se crean SIN
+// expiración — quedan abiertos indefinidamente y no hay cancelación
+// local. Cuando producto defina la política de vencimiento, agregar
+// `expiresAt` al createPaymentLink y extender el ciclo de vida de
+// `status` (open | expired | canceled | paid) con su reconciliación
+// por webhook.
 // ============================================================
 
 import { NextResponse } from "next/server";

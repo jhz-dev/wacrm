@@ -3230,7 +3230,6 @@
       "sentToChat": "We sent the link to the conversation chat",
       "notSent": "We created the link but could not send it to the chat. Copy and share it manually",
       "copy": "Copy link",
-      "copied": "Copied!",
       "createFailed": "We could not create the payment link",
       "cancel": "Cancel",
       "invalidAmount": "Enter a valid amount greater than zero"

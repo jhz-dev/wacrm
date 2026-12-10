@@ -129,7 +129,11 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
           idCounter += 1;
           return { id: `gen-${idCounter}`, vars: {}, reprompt_count: 0, transition_seq: 0, ...v };
         });
-        tables[table].push(...inserted);
+        // Una tabla en failingTables simula un INSERT rechazado: la fila
+        // NO debe quedar persistida (el execute() ya devuelve error).
+        if (!failingTables.has(table)) {
+          tables[table].push(...inserted);
+        }
         return builder;
       },
       maybeSingle: async () => {

@@ -404,6 +404,29 @@ describe("POST /api/wompi/payment-links — happy path", () => {
     expect(h.sendInputs).toHaveLength(0);
   });
 
+  it("fallo de insert → 500 saveFailed sin fila local y con link huérfano logueado", async () => {
+    const failingTables = {
+      contacts: [{ ...CONTACT }],
+      deals: [{ ...DEAL }],
+      conversations: [{ ...CONV }],
+      payment_links: [],
+    };
+    const db = createFakeDb(failingTables, new Set(["payment_links"]));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    setCtx("admin", db);
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe(enMessages.Collections.api.saveFailed);
+    // El link en Wompi ya se creó (queda huérfano): el log debe permitir
+    // reconciliarlo a mano por gateway_link_id.
+    expect(h.createLinkInputs).toHaveLength(1);
+    expect(failingTables.payment_links).toHaveLength(0);
+    const logged = errSpy.mock.calls
+      .map((call) => call.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "))
+      .join("\n");
+    expect(logged).toContain("wlink-1");
+  });
+
   it("fallo al enviar al chat NO pierde el link creado → 201 con sent:false", async () => {
     h.throwSend = new Error("Meta down");
     const res = await post(VALID_BODY);
