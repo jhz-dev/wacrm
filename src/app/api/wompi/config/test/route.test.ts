@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
+import enMessages from "../../../../../../messages/en.json";
 
 const h = vi.hoisted(() => ({
   authError: "none" as "none" | "unauthorized",
@@ -167,6 +168,20 @@ describe("POST /api/wompi/config/test", () => {
     expect(wire).not.toContain("WRONG_CREDENTIALS");
     expect(wire).not.toContain("INPUT_VALIDATION_ERROR");
     expect(wire).not.toContain(SECRETS.privateKey);
+  });
+
+  it("gateway 403 → mapeado a credenciales inválidas, no al genérico", async () => {
+    h.fetchStatus = 403;
+    h.fetchBody = { error: { type: "FORBIDDEN" } };
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(false);
+    // El catálogo activo del suite es en (pin de vitest.config): la
+    // aserción fija el MAPEO 403 → testInvalidCredentials contra el
+    // catálogo importado, no el idioma.
+    expect(res.body.reason).toBe(enMessages.Payments.api.testInvalidCredentials);
+    expect(res.body.reason).not.toBe(enMessages.Payments.api.testFailed);
+    expect(JSON.stringify(res.body)).not.toContain("FORBIDDEN");
   });
 
   it("gateway caído (500) → ok:false genérico, sin detalles", async () => {
