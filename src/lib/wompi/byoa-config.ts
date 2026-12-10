@@ -125,7 +125,13 @@ export async function getWompiConfig(accountId: string): Promise<WompiConfigView
  * Guarda (upsert idempotente por account_id) las credenciales BYOA.
  * `privateKey` y `publicKey` son obligatorias — sin llave privada no
  * hay cuenta conectada y preferimos fallar acá, en claro, antes que
- * escribir una fila inservible. `webhookSecret` es opcional.
+ * escribir una fila inservible.
+ *
+ * `webhookSecret` ausente = patch parcial: la columna NO se incluye
+ * en el upsert y el valor guardado sobrevive (un re-guardado de
+ * claves no debe borrar el secret). String vacío o `null` = limpieza
+ * explícita → NULL.
+ *
  * Devuelve la vista segura (nunca el plaintext ni el ciphertext).
  */
 export async function setWompiConfig(
@@ -140,17 +146,29 @@ export async function setWompiConfig(
   if (!publicKey) {
     throw new Error("La llave pública de Wompi es obligatoria (pub_test_/pub_prod_)");
   }
-  const webhookSecret = input.webhookSecret?.trim() || null;
   const status: WompiByoaStatus = input.status ?? "connected";
 
+  const upsertRow: Record<string, unknown> = {
+    account_id: accountId,
+    private_key_enc: encrypt(privateKey),
+    public_key: publicKey,
+    status,
+  };
+
+  let hasWebhookSecret: boolean;
+  if (input.webhookSecret === undefined) {
+    // Patch parcial: no tocamos la columna; el flag refleja lo que ya
+    // existe en la fila (si existe).
+    const existing = await loadRow(accountId);
+    hasWebhookSecret = !!existing?.webhook_secret_enc;
+  } else {
+    const webhookSecret = input.webhookSecret?.trim() || null;
+    upsertRow.webhook_secret_enc = webhookSecret ? encrypt(webhookSecret) : null;
+    hasWebhookSecret = !!webhookSecret;
+  }
+
   const { error } = await supabaseAdmin().from("wompi_configs").upsert(
-    {
-      account_id: accountId,
-      private_key_enc: encrypt(privateKey),
-      public_key: publicKey,
-      webhook_secret_enc: webhookSecret ? encrypt(webhookSecret) : null,
-      status,
-    },
+    upsertRow,
     { onConflict: "account_id" },
   );
   if (error) throw error;
@@ -159,7 +177,7 @@ export async function setWompiConfig(
     status,
     publicKeyMasked: maskPublicKey(publicKey),
     hasPrivateKey: true,
-    hasWebhookSecret: !!webhookSecret,
+    hasWebhookSecret,
   };
 }
 

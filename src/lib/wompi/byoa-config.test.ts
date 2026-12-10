@@ -15,6 +15,8 @@
  *    ciphertext, ni campos extra (shape exacto de 4 claves).
  *  - setWompiConfig sin privateKey (o sin publicKey) → error, y NO
  *    toca la base.
+ *  - webhookSecret ausente = patch parcial: preserva el secret ya
+ *    guardado; string vacío o null = limpiar explícitamente.
  *  - El upsert es idempotente: onConflict 'account_id'.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,13 +117,69 @@ describe("setWompiConfig", () => {
     }
   });
 
-  it("omitted or blank webhookSecret stores NULL", async () => {
-    await setWompiConfig("acc-1", {
+  it("blank webhookSecret explicitly clears the stored secret", async () => {
+    h.row = {
+      status: "connected",
+      public_key: PUBLIC_KEY,
+      private_key_enc: encrypt(PRIVATE_KEY),
+      webhook_secret_enc: encrypt(WEBHOOK_SECRET),
+    };
+
+    const view = await setWompiConfig("acc-1", {
       privateKey: PRIVATE_KEY,
       publicKey: PUBLIC_KEY,
       webhookSecret: "   ",
     });
+
     expect(h.upsertCalls[0].row.webhook_secret_enc).toBeNull();
+    expect(view.hasWebhookSecret).toBe(false);
+  });
+
+  it("null webhookSecret explicitly clears the stored secret", async () => {
+    h.row = {
+      status: "connected",
+      public_key: PUBLIC_KEY,
+      private_key_enc: encrypt(PRIVATE_KEY),
+      webhook_secret_enc: encrypt(WEBHOOK_SECRET),
+    };
+
+    const view = await setWompiConfig("acc-1", {
+      privateKey: PRIVATE_KEY,
+      publicKey: PUBLIC_KEY,
+      webhookSecret: null,
+    });
+
+    expect(h.upsertCalls[0].row.webhook_secret_enc).toBeNull();
+    expect(view.hasWebhookSecret).toBe(false);
+  });
+
+  it("omitted webhookSecret patches around the column and preserves the stored secret", async () => {
+    h.row = {
+      status: "connected",
+      public_key: PUBLIC_KEY,
+      private_key_enc: encrypt(PRIVATE_KEY),
+      webhook_secret_enc: encrypt(WEBHOOK_SECRET),
+    };
+
+    const view = await setWompiConfig("acc-1", {
+      privateKey: PRIVATE_KEY,
+      publicKey: PUBLIC_KEY,
+    });
+
+    const stored = h.upsertCalls[0].row;
+    expect(stored).not.toHaveProperty("webhook_secret_enc");
+    expect(stored.private_key_enc).toBeDefined();
+    expect(view.hasWebhookSecret).toBe(true);
+  });
+
+  it("omitted webhookSecret without a stored secret keeps the column out of the patch", async () => {
+    const view = await setWompiConfig("acc-1", {
+      privateKey: PRIVATE_KEY,
+      publicKey: PUBLIC_KEY,
+    });
+
+    expect(h.upsertCalls[0].row).not.toHaveProperty("webhook_secret_enc");
+    expect(view.hasWebhookSecret).toBe(false);
   });
 
   it("honors an explicit status", async () => {
