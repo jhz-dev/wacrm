@@ -10,9 +10,10 @@
 // catálogo, precios malformed, módulos fuera del enum) para que el
 // render nunca rompa.
 //
-// Fallback: si la DB no responde, la página usa `catalogTiers()` —
-// el espejo TS del seed 061 (`@/lib/billing/plans`), cuya paridad
-// con la migración ya garantiza `plans.test.ts`.
+// Fallback: si la DB no responde, `loadPricingTiers` cae a
+// `catalogTiers()` — el espejo TS del seed 061
+// (`@/lib/billing/plans`), cuya paridad con la migración ya
+// garantiza `plans.test.ts`.
 // ============================================================
 
 import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
@@ -106,4 +107,41 @@ export function catalogTiers(): PricingTier[] {
     trialDays: TRIAL_DAYS[plan.id],
     sortOrder: index + 1,
   }));
+}
+
+/**
+ * Resultado normalizado de consultar `plans` — la página lo obtiene
+ * del cliente SSR de Supabase y los tests lo inyectan directamente.
+ */
+export interface PlanRowsResult {
+  rows: PlanRow[] | null;
+  /** Mensaje de error del gateway; null cuando la consulta salió. */
+  error: string | null;
+}
+
+/** Fuente de filas de `plans`; null = sin Supabase configurable (env ausente). */
+export type PlanRowsSource = () => Promise<PlanRowsResult>;
+
+/**
+ * Carga de los tiers de /pricing con la fuente inyectada. La página
+ * es pública y nunca debe verse vacía: error del gateway, fuente que
+ * lanza, filas ausentes o 100% inválidas → catálogo espejo. Fuente
+ * null (env de Supabase ausente) → catálogo espejo sin llamar nada.
+ */
+export async function loadPricingTiers(
+  source: PlanRowsSource | null
+): Promise<PricingTier[]> {
+  if (!source) return catalogTiers();
+  try {
+    const { rows, error } = await source();
+    if (error) {
+      console.error('[pricing] consulta de planes falló:', error);
+      return catalogTiers();
+    }
+    const tiers = toPricingTiers(rows);
+    return tiers.length > 0 ? tiers : catalogTiers();
+  } catch (err) {
+    console.error('[pricing] no se pudo leer la tabla plans:', err);
+    return catalogTiers();
+  }
 }

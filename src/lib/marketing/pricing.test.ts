@@ -9,14 +9,16 @@
 // espejo testeado del seed 061) sirve de fallback cuando la DB no
 // responde — catalogTiers() lo expone como PricingTier[].
 // ============================================================
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
 import {
   catalogTiers,
+  loadPricingTiers,
   toPricingTier,
   toPricingTiers,
   type PlanRow,
+  type PlanRowsSource,
 } from './pricing';
 
 /** Fila base válida (réplica del seed 061, plan starter). */
@@ -147,5 +149,93 @@ describe('catalogTiers (fallback sin DB)', () => {
       expect(tier.modules).toEqual(plan?.modules);
       expect(tier.trialDays).toBe(TRIAL_DAYS[tier.id]);
     }
+  });
+});
+
+// ============================================================
+// loadPricingTiers — comportamiento de la carga de /pricing con la
+// fuente de datos inyectada (la página pasa el fetcher de Supabase;
+// null cuando no hay env). La página pública NUNCA debe quedar
+// vacía: toda rama de fallo cae al catálogo espejo.
+// ============================================================
+
+function okSource(rows: PlanRow[] | null): PlanRowsSource {
+  return async () => ({ rows, error: null });
+}
+
+const seedTiers = [
+  starterRow(),
+  starterRow({
+    id: 'pro',
+    name: 'Pro',
+    price_cop_monthly: 150_000,
+    sort_order: 2,
+  }),
+  starterRow({
+    id: 'business',
+    name: 'Business',
+    price_cop_monthly: 200_000,
+    sort_order: 3,
+  }),
+];
+
+describe('loadPricingTiers (comportamiento de la carga de /pricing)', () => {
+  it('DB ok → devuelve los tiers de la DB, no el catálogo', async () => {
+    const dbRow = starterRow({ name: 'Starter DB', price_cop_monthly: 95_000 });
+    const tiers = await loadPricingTiers(okSource([dbRow]));
+    expect(tiers).toHaveLength(1);
+    expect(tiers[0].name).toBe('Starter DB');
+    expect(tiers[0].priceCopMonthly).toBe(95_000);
+  });
+
+  it('DB error → catálogo espejo (y lo loggea)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tiers = await loadPricingTiers(async () => ({
+      rows: null,
+      error: 'permission denied',
+    }));
+    expect(tiers).toEqual(catalogTiers());
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it.each([
+    ['filas vacías', [] as PlanRow[]],
+    ['rows null', null],
+  ])('DB sin datos (%s) → catálogo espejo', async (_label, rows) => {
+    const tiers = await loadPricingTiers(okSource(rows));
+    expect(tiers).toEqual(catalogTiers());
+  });
+
+  it('DB devuelve solo basura no publicable → catálogo espejo', async () => {
+    const tiers = await loadPricingTiers(
+      okSource([
+        starterRow({ id: 'gold' }),
+        starterRow({ price_cop_monthly: -5 }),
+      ])
+    );
+    expect(tiers).toEqual(catalogTiers());
+  });
+
+  it('la fuente lanza (DB caída / sin red) → catálogo espejo (y lo loggea)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tiers = await loadPricingTiers(async () => {
+      throw new Error('fetch failed');
+    });
+    expect(tiers).toEqual(catalogTiers());
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('sin fuente (env de Supabase ausente) → catálogo espejo, sin llamar nada', async () => {
+    const tiers = await loadPricingTiers(null);
+    expect(tiers).toEqual(catalogTiers());
+  });
+
+  it('invoca la fuente exactamente una vez', async () => {
+    const source = vi.fn(okSource(seedTiers));
+    const tiers = await loadPricingTiers(source);
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(tiers.map((t) => t.id)).toEqual(['starter', 'pro', 'business']);
   });
 });

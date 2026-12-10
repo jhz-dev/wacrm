@@ -3,10 +3,9 @@ import { getTranslations } from 'next-intl/server';
 
 import { PricingTiers } from '@/components/marketing/pricing-tiers';
 import {
-  catalogTiers,
-  toPricingTiers,
+  loadPricingTiers,
   type PlanRow,
-  type PricingTier,
+  type PlanRowsSource,
 } from '@/lib/marketing/pricing';
 import { createClient } from '@/lib/supabase/server';
 
@@ -15,10 +14,11 @@ import { createClient } from '@/lib/supabase/server';
 // server component (sin server actions, sin API intermedia: la
 // política `plans_read_active` de 061 permite el SELECT anónimo).
 //
-// Fallback honesto: si la DB no responde (o no hay env), se usa
-// `catalogTiers()` — el espejo TS del seed 061 cuya paridad con
-// la migración ya garantiza plans.test.ts. El visitante nunca ve
-// una página de precios vacía.
+// Todo el comportamiento de carga (mapeo, validación y fallback al
+// catálogo espejo del seed 061) vive en @/lib/marketing/pricing y
+// está testeado ahí; esta página solo arma la fuente de datos.
+// Sin env de Supabase la fuente es null → catálogo espejo. El
+// visitante nunca ve una página de precios vacía.
 // ============================================================
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,14 +29,14 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-async function loadTiers(): Promise<PricingTier[]> {
+function supabasePlanSource(): PlanRowsSource | null {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   ) {
-    return catalogTiers();
+    return null;
   }
-  try {
+  return async () => {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from('plans')
@@ -45,22 +45,16 @@ async function loadTiers(): Promise<PricingTier[]> {
       )
       .eq('is_active', true)
       .order('sort_order');
-
-    if (error) {
-      console.error('[pricing] consulta de planes falló:', error.message);
-      return catalogTiers();
-    }
-    const tiers = toPricingTiers((data ?? []) as PlanRow[]);
-    return tiers.length > 0 ? tiers : catalogTiers();
-  } catch (err) {
-    console.error('[pricing] no se pudo leer la tabla plans:', err);
-    return catalogTiers();
-  }
+    return {
+      rows: (data ?? null) as PlanRow[] | null,
+      error: error ? error.message : null,
+    };
+  };
 }
 
 export default async function PricingPage() {
   const t = await getTranslations('Marketing');
-  const tiers = await loadTiers();
+  const tiers = await loadPricingTiers(supabasePlanSource());
 
   return (
     <section className="px-4 py-14 sm:px-6 sm:py-20">
