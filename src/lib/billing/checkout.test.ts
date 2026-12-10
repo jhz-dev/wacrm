@@ -142,6 +142,26 @@ function makeDb(state: Partial<DbState> = {}) {
             Array.isArray(v) ? (v as unknown[]).includes(r[c]) : r[c] === v,
           ),
         );
+      const rowsOf = (): Record<string, unknown>[] => {
+        switch (table) {
+          case "plans":
+            return s.plans;
+          case "subscriptions":
+            return s.subscriptions;
+          case "checkout_sessions":
+            return s.sessions;
+          case "billing_invoices":
+            return s.invoices;
+          default:
+            throw new Error(`tabla inesperada: ${table}`);
+        }
+      };
+      // Los SELECT devuelven SNAPSHOTS (copias), no las filas vivas:
+      // dos runCheckout concurrentes son dos conexiones Postgres
+      // independientes y no deben autoconfirmar la carrera compartiendo
+      // objetos mutables.
+      const snapshot = (row: Record<string, unknown> | undefined) =>
+        row ? { ...row } : null;
       const builder: Record<string, unknown> = {
         select: (_cols?: unknown, _opts?: unknown) => builder,
         eq: (c: string, v: unknown) => {
@@ -154,28 +174,14 @@ function makeDb(state: Partial<DbState> = {}) {
         },
         order: () => builder,
         limit: () => builder,
-        maybeSingle: async () => {
-          if (table === "plans") {
-            return { data: matches(s.plans)[0] ?? null, error: null };
-          }
-          if (table === "subscriptions") {
-            return { data: matches(s.subscriptions)[0] ?? null, error: null };
-          }
-          if (table === "checkout_sessions") {
-            return { data: matches(s.sessions)[0] ?? null, error: null };
-          }
-          if (table === "billing_invoices") {
-            return { data: matches(s.invoices)[0] ?? null, error: null };
-          }
-          return { data: null, error: null };
-        },
-        single: async () => {
-          if (table === "billing_invoices") {
-            // select().single() tras insert — devuelve la fila insertada.
-            return { data: s.invoices.at(-1) ?? null, error: null };
-          }
-          return { data: null, error: null };
-        },
+        maybeSingle: async () => ({
+          data: snapshot(matches(rowsOf())[0]),
+          error: null,
+        }),
+        single: async () => ({
+          data: snapshot(matches(rowsOf())[0]),
+          error: null,
+        }),
         insert: (row: Record<string, unknown>) => {
           if (table === "billing_invoices") {
             // UNIQUE(number) como en Postgres (061): el segundo INSERT
@@ -198,7 +204,9 @@ function makeDb(state: Partial<DbState> = {}) {
             const stored = { id: `inv-gen-${idCounter}`, ...row };
             s.invoices.push(stored);
             return {
-              select: () => ({ single: async () => ({ data: stored, error: null }) }),
+              select: () => ({
+                single: async () => ({ data: { ...stored }, error: null }),
+              }),
             };
           }
           if (table === "subscriptions") {
@@ -213,7 +221,9 @@ function makeDb(state: Partial<DbState> = {}) {
             s.subscriptions.push(stored);
             s.insertedSubs.push(stored);
             return {
-              select: () => ({ single: async () => ({ data: stored, error: null }) }),
+              select: () => ({
+                single: async () => ({ data: { ...stored }, error: null }),
+              }),
             };
           }
           if (table === "checkout_sessions") {
@@ -221,27 +231,56 @@ function makeDb(state: Partial<DbState> = {}) {
             const stored = { id: `ses-gen-${idCounter}`, ...row };
             s.sessions.push(stored);
             return {
-              select: () => ({ single: async () => ({ data: stored, error: null }) }),
+              select: () => ({
+                single: async () => ({ data: { ...stored }, error: null }),
+              }),
             };
           }
           throw new Error(`insert inesperado en ${table}`);
         },
-        update: (patch: Record<string, unknown>) => ({
-          eq: (c: string, id: unknown) => {
-            s.updates.push({ table, id, patch });
-            filters.push([c, id]);
-            const rows =
-              table === "billing_invoices"
-                ? s.invoices
-                : table === "checkout_sessions"
-                  ? s.sessions
-                  : s.subscriptions;
-            for (const row of matches(rows)) {
+        update: (patch: Record<string, unknown>) => {
+          // UPDATE condicional fiel a Postgres: el patch se aplica SOLO
+          // a las filas que matchean TODOS los .eq() encadenados, en el
+          // momento del await (no antes). 0 filas matcheadas = 0 filas
+          // actualizadas — la base del claim atómico del reintento.
+          const runUpdate = () => {
+            const matched = matches(rowsOf());
+            s.updates.push({ table, id: filters[0]?.[1], patch });
+            for (const row of matched) {
               Object.assign(row, patch);
             }
-            return Promise.resolve({ error: null });
-          },
-        }),
+            return matched;
+          };
+          const chain: Record<string, unknown> = {
+            eq: (c: string, v: unknown) => {
+              filters.push([c, v]);
+              return chain;
+            },
+            // RETURNING: filas matcheadas (copias) tras aplicar el patch.
+            select: (_cols?: unknown) => ({
+              then: (
+                resolve: (r: {
+                  data: Record<string, unknown>[];
+                  error: null;
+                }) => unknown,
+              ) =>
+                Promise.resolve().then(() =>
+                  resolve({
+                    data: runUpdate().map((r) => ({ ...r })),
+                    error: null,
+                  }),
+                ),
+            }),
+            then: (
+              resolve: (r: { data: null; error: null }) => unknown,
+            ) =>
+              Promise.resolve().then(() => {
+                runUpdate();
+                resolve({ data: null, error: null });
+              }),
+          };
+          return chain;
+        },
       };
       return builder;
     },
@@ -800,6 +839,44 @@ describe("runCheckout — claim atómico del período (A2)", () => {
     );
     expect(state.invoices[0].attempts).toBe(2);
     expect(res.status === "approved" && res.invoice.id).toBe("inv-prev");
+  });
+
+  it("dos reintentos concurrentes tras rechazo → exactamente 1 cobro (claim atómico del reintento)", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          attempts: 1,
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+    const run = () =>
+      runCheckout({
+        ...BASE,
+        db: db as never,
+        gateway: gw as unknown as PaymentGateway,
+      });
+
+    const results = await Promise.allSettled([run(), run()]);
+
+    // Ambos leen la MISMA invoice rechazada (attempts=1). El UNIQUE del
+    // INSERT ya no decide ganador acá (los dos la reusan): el claim es un
+    // UPDATE condicional con attempts como token CAS + RETURNING. Solo el
+    // ganador cobra; el perdedor aborta ANTES de createTransaction, así
+    // no se emiten dos cobros con la misma referencia -R2.
+    expect(gw.calls.filter((c) => c.name === "charge")).toHaveLength(1);
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0].attempts).toBe(2); // un solo incremento
+
+    const outcomes = results.map((r) =>
+      r.status === "fulfilled"
+        ? r.value.status
+        : (r.reason as CheckoutError).status,
+    );
+    expect(outcomes).toContain("approved");
+    expect(outcomes).toContain(409);
   });
 
   it("cobro PENDING en curso (PSE/transferencia) → 409, no se doble-cobra", async () => {

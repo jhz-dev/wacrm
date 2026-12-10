@@ -385,7 +385,14 @@ export async function runCheckout(
       }
       const attempts = Number(existing.attempts ?? 1);
       reference = `${number}-R${attempts + 1}`;
-      const { error: bumpError } = await db
+      // Claim atómico del reintento (fix R1b-2): el SELECT de arriba es
+      // read-then-act — dos reintentos concurrentes leen el mismo estado
+      // reintentable. El UPDATE condicional (status='open' AND attempts=
+      // <leído>) con RETURNING decide UN solo ganador: el que incrementa
+      // attempts; el perdedor no matchea ninguna fila y aborta SIN cobrar
+      // (si no, ambos emitirían un gateway.charge con la misma referencia
+      // -R<n>). Mismo patrón de claim atómico que el resto del repo.
+      const { data: claimed, error: bumpError } = await db
         .from("billing_invoices")
         .update({
           amount_cop: amountCop,
@@ -393,10 +400,17 @@ export async function runCheckout(
           last_attempt_at: now.toISOString(),
           failure_code: null,
         })
-        .eq("id", existing.id);
+        .eq("id", existing.id)
+        .eq("status", "open")
+        .eq("attempts", attempts)
+        .select("id");
       if (bumpError) {
         console.error("[checkout] update del reintento falló:", bumpError);
         throw new CheckoutError(500, t("gatewayError"));
+      }
+      if (!claimed || claimed.length === 0) {
+        // Perdedor del claim: otro reintento ya tomó la invoice.
+        throw new CheckoutError(409, t("checkoutInProgress"));
       }
       invoice = existing;
     }
