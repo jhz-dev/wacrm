@@ -46,3 +46,6 @@ next-env.d.ts
 # supabase
 supabase/.temp/
 supabase/.branches/
+
+# demos de QA (videos/casts binarios, nunca al repo)
+demos/
