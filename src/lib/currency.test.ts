@@ -14,7 +14,14 @@ describe("formatCurrency", () => {
     expect(out).not.toContain(".00");
   });
 
-  it("defaults to USD when no currency is given", () => {
+  it("defaults to COP — partrio is Colombia-first (migration 061)", () => {
+    expect(DEFAULT_CURRENCY).toBe("COP");
+    expect(formatCurrency(90000)).toBe(formatCurrency(90000, "COP"));
+    // en-US grouping, same assumption as the "1,234" test above.
+    expect(formatCurrency(90000)).toContain("90,000");
+  });
+
+  it("falls back to the default when no currency is given", () => {
     expect(formatCurrency(10)).toBe(formatCurrency(10, DEFAULT_CURRENCY));
   });
 

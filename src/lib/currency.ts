@@ -12,8 +12,13 @@
 
 import { getT } from "@/lib/i18n/translate";
 
-/** App-wide fallback when no account/deal currency is available. */
-export const DEFAULT_CURRENCY = "USD";
+/**
+ * App-wide fallback when no account/deal currency is available.
+ * COP since migration 061: partrio is a Colombia-first SaaS and every
+ * new account defaults to COP at the DB level too
+ * (accounts.default_currency, default flipped in 061).
+ */
+export const DEFAULT_CURRENCY = "COP";
 
 export interface CurrencyOption {
   /** ISO-4217 code, e.g. "USD". Stored verbatim in the DB. */
