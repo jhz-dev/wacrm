@@ -18,6 +18,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
+import enMessages from "@app-messages";
 
 const h = vi.hoisted(() => ({
   ctx: null as unknown,
@@ -242,42 +243,47 @@ describe("POST /api/wompi/payment-links — validación y tenancy", () => {
     expect(res.status).toBe(400);
   });
 
-  it("contact de otra cuenta → 404", async () => {
+  it("contact de otra cuenta → 404 contactNotFound (SIN dealId: el 404 es del contacto, no del deal)", async () => {
     const db = setupDb();
     tables.contacts.push({ id: "c-ajeno", account_id: "acc-2", name: "Otro" });
     setCtx("admin", db);
-    const res = await post({ ...VALID_BODY, contactId: "c-ajeno" });
+    const res = await post({ ...VALID_BODY, dealId: undefined, contactId: "c-ajeno" });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.contactNotFound);
     expect(h.createLinkInputs).toHaveLength(0);
   });
 
-  it("contact inexistente → 404", async () => {
+  it("contact inexistente → 404 contactNotFound", async () => {
     const res = await post({ ...VALID_BODY, contactId: "c-ghost" });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.contactNotFound);
   });
 
-  it("deal de otra cuenta → 404", async () => {
+  it("deal de otra cuenta → 404 dealNotFound", async () => {
     const db = setupDb();
     tables.deals.push({ id: "d-ajeno", account_id: "acc-2", contact_id: "c-1" });
     setCtx("admin", db);
     const res = await post({ ...VALID_BODY, dealId: "d-ajeno" });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.dealNotFound);
   });
 
-  it("deal de otro contacto de la misma cuenta → 404", async () => {
+  it("deal de otro contacto de la misma cuenta → 404 dealNotFound", async () => {
     const db = setupDb();
     tables.deals.push({ id: "d-otro-contacto", account_id: "acc-1", contact_id: "c-9" });
     setCtx("admin", db);
     const res = await post({ ...VALID_BODY, dealId: "d-otro-contacto" });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.dealNotFound);
   });
 
-  it("conversationId ajena → 404 (no se envía a otro chat)", async () => {
+  it("conversationId ajena → 404 conversationNotFound (no se envía a otro chat)", async () => {
     const db = setupDb();
     tables.conversations.push({ id: "conv-ajena", account_id: "acc-2", contact_id: "c-1" });
     setCtx("admin", db);
     const res = await post({ ...VALID_BODY, conversationId: "conv-ajena" });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.conversationNotFound);
     expect(h.sendInputs).toHaveLength(0);
   });
 });
