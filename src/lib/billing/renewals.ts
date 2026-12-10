@@ -252,9 +252,15 @@ export async function runDailyBilling(
       // paid → se cura la sub si quedó atrás (FIX MED-3); failed/void →
       // el período está cerrado, cero cobros y cero invoices nuevas (la
       // notificación de cierre ya se envió al agotar los intentos).
+      // FIX LOW-4: el filtro arranca por account_id para montar en el
+      // índice existente (idx_billing_invoices_account, 061); sin él,
+      // subscription_id+period_start harían seq scan por suscripción.
+      // La tenancy ya está garantizada (sub de la corrida), el filtro
+      // es redundante en resultado y no en costo.
       const { data: periodRow } = await db
         .from("billing_invoices")
         .select("*")
+        .eq("account_id", sub.account_id)
         .eq("subscription_id", sub.id)
         .eq("period_start", periodStartDate)
         .order("created_at", { ascending: false })

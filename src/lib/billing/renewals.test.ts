@@ -65,6 +65,9 @@ interface State {
    *  en orden — permite assertear que el reintento tras 23505 usa un
    *  número distinto al primer intento. */
   attemptedInvoiceNumbers: string[];
+  /** LOW-4: filtros de cada SELECT resuelto (then/maybeSingle), para
+   *  inspeccionar las queries que emite la corrida. */
+  queries: { table: string; filters: [string, unknown, string][] }[];
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -86,6 +89,7 @@ function makeDb(partial: Partial<State> = {}) {
     updates: [],
     invoiceNumberConflictOnce: false,
     attemptedInvoiceNumbers: [],
+    queries: [],
     ...partial,
   };
   let idCounter = 0;
@@ -120,16 +124,21 @@ function makeDb(partial: Partial<State> = {}) {
         like: (c: string, v: unknown) => { filters.push([c, v, "like"]); return builder; },
         order: () => builder,
         limit: () => builder,
-        maybeSingle: async () => ({ data: matches(rows())[0] ?? null, error: null }),
+        maybeSingle: async () => {
+          // LOW-4: registrar los filtros de la query resuelta.
+          s.queries.push({ table, filters: filters.map((f) => [...f]) });
+          return { data: matches(rows())[0] ?? null, error: null };
+        },
         then: (
           resolve: (r: {
             data: Record<string, unknown>[];
             error: null;
           }) => unknown,
         ) =>
-          Promise.resolve().then(() =>
-            resolve({ data: matches(rows()), error: null }),
-          ),
+          Promise.resolve().then(() => {
+            s.queries.push({ table, filters: filters.map((f) => [...f]) });
+            return resolve({ data: matches(rows()), error: null });
+          }),
         insert: (row: Record<string, unknown>) => {
           // F8: registrar cada number intentado (antes de decidir el
           // resultado del INSERT).
@@ -498,6 +507,44 @@ describe("runDailyBilling — dunning agotado NO renace (A1)", () => {
     expect(report.renewalsApproved).toBe(0);
     expect(report.exhausted).toBe(0);
     expect(report.retries).toBe(0);
+  });
+});
+
+describe("runDailyBilling — query del período (LOW-4)", () => {
+  it("la busca de la invoice del período filtra TAMBIÉN por account_id (monta en idx_billing_invoices_account)", async () => {
+    // Sin account_id, el filtro subscription_id+period_start no tiene
+    // índice (061 solo crea idx_billing_invoices_account) → seq scan
+    // por suscripción en la corrida diaria.
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ status: "past_due" })],
+      invoices: [
+        openInvoice({
+          status: "failed",
+          attempts: 4,
+          last_attempt_at: "2027-01-14T12:00:00Z",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+    const { gw } = makeGateway();
+    await runDailyBilling(db, gw, new Date("2027-01-15T12:00:00Z"));
+
+    const periodQuery = state.queries.find(
+      (q) =>
+        q.table === "billing_invoices" &&
+        q.filters.some(([c]) => c === "period_start"),
+    );
+    expect(periodQuery).toBeTruthy();
+    expect(
+      periodQuery!.filters.some(
+        ([c, v]) => c === "account_id" && v === "acc-1",
+      ),
+    ).toBe(true);
+    expect(
+      periodQuery!.filters.some(
+        ([c, v]) => c === "subscription_id" && v === "sub-1",
+      ),
+    ).toBe(true);
   });
 });
 
