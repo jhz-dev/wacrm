@@ -94,6 +94,21 @@ function expectDroppedBeforeRecreated(sql: string): void {
   expect([...creates].sort()).toEqual([...drops].sort());
 }
 
+/**
+ * Column-definition block of a 065 CREATE TABLE (normalized), so the
+ * per-column assertions below cannot leak across tables (both declare
+ * `id UUID PRIMARY KEY DEFAULT gen_random_uuid()` and `created_at`).
+ */
+function columnsOf(table: string): string {
+  const match = norm(readMigration()).match(
+    new RegExp(`create table if not exists ${table} \\(([\\s\\S]*?)\\);`),
+  );
+  if (!match) {
+    throw new Error(`CREATE TABLE ${table} not found in ${MIGRATION_NAME}`);
+  }
+  return match[1];
+}
+
 describe("migration ordering", () => {
   it("places 065 after the billing chain and 066 right after it", () => {
     const names = readdirSync(migrationsDir)
@@ -120,6 +135,18 @@ describe("065_wompi_byoa migration", () => {
     it("is one row per account with cascade delete", () => {
       expect(norm(readMigration())).toMatch(
         /account_id uuid not null unique references accounts\(id\) on delete cascade/,
+      );
+    });
+
+    it("carries a surrogate UUID primary key", () => {
+      expect(columnsOf("wompi_configs")).toMatch(
+        /id uuid primary key default gen_random_uuid\(\)/,
+      );
+    });
+
+    it("timestamps creation with created_at default now()", () => {
+      expect(columnsOf("wompi_configs")).toMatch(
+        /created_at timestamptz not null default now\(\)/,
       );
     });
 
@@ -162,6 +189,28 @@ describe("065_wompi_byoa migration", () => {
     it("is created idempotently", () => {
       expect(norm(readMigration())).toContain(
         "create table if not exists payment_links ",
+      );
+    });
+
+    it("carries a surrogate UUID primary key", () => {
+      expect(columnsOf("payment_links")).toMatch(
+        /id uuid primary key default gen_random_uuid\(\)/,
+      );
+    });
+
+    it("is account-scoped with cascade delete", () => {
+      expect(columnsOf("payment_links")).toMatch(
+        /account_id uuid not null references accounts\(id\) on delete cascade/,
+      );
+    });
+
+    it("requires a human-readable name", () => {
+      expect(columnsOf("payment_links")).toMatch(/name text not null/);
+    });
+
+    it("timestamps creation with created_at default now()", () => {
+      expect(columnsOf("payment_links")).toMatch(
+        /created_at timestamptz not null default now\(\)/,
       );
     });
 
