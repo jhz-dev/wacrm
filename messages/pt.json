@@ -3116,5 +3116,79 @@
         "body": "Cobramos {amount} COP pelo plano {plan}. Seu período atual termina em {date}."
       }
     }
+  },
+  "Marketing": {
+    "meta": {
+      "landingTitle": "partrio — Da primeira mensagem ao dinheiro no seu bolso",
+      "landingDescription": "O partrio é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
+      "pricingTitle": "Preços em COP — partrio",
+      "pricingDescription": "Preços mensais claros em pesos colombianos. Comece seu teste grátis, sem cartão de crédito."
+    },
+    "nav": {
+      "pricing": "Preços",
+      "login": "Entrar",
+      "cta": "Teste grátis"
+    },
+    "a11y": {
+      "skipToContent": "Pular para o conteúdo principal",
+      "mainNav": "Navegação principal",
+      "footerNav": "Navegação do rodapé"
+    },
+    "hero": {
+      "badge": "CRM + cobrança para negócios na Colômbia",
+      "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
+      "subtitle": "O partrio transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
+      "ctaPrimary": "Teste grátis por 15 dias",
+      "ctaSecondary": "Ver preços",
+      "noCard": "Sem cartão de crédito. Cancele quando quiser."
+    },
+    "valueProps": {
+      "title": "Todo o seu negócio em um só lugar",
+      "crmAi": {
+        "title": "CRM com IA que responde por você",
+        "description": "Cada conversa fica registrada com seu contato e seu negócio. A IA responde, classifica e faz o acompanhamento enquanto você se dedica a vender."
+      },
+      "collections": {
+        "title": "Cobrança pelo WhatsApp",
+        "description": "Envie links de pagamento e lembretes automáticos e saiba quem pagou sem sair da conversa. Menos desculpas, mais pagamentos em dia."
+      },
+      "cop": {
+        "title": "Pensado em pesos colombianos",
+        "description": "Preços, cobranças e relatórios em COP. Sem conversões estranhas nem surpresas em dólares: o que você vê é o que você paga."
+      }
+    },
+    "cta": {
+      "title": "Comece hoje com 15 dias grátis",
+      "subtitle": "Crie sua conta, conecte seu número e faça sua primeira venda pelo WhatsApp ainda esta semana.",
+      "button": "Criar conta grátis"
+    },
+    "pricing": {
+      "title": "Preços claros, em pesos",
+      "subtitle": "Escolha seu plano e comece o teste grátis. Você pode mudar de plano quando quiser.",
+      "perMonth": "/mês",
+      "yearlyNote": "ou {price} por ano",
+      "trialNote": "{days} dias de teste grátis",
+      "modulesTitle": "Inclui",
+      "agentsValue": "{max} agentes incluídos",
+      "agentsUnlimited": "Agentes ilimitados",
+      "conversationsValue": "{max} conversas por mês",
+      "conversationsUnlimited": "Conversas ilimitadas",
+      "cta": "Começar teste grátis",
+      "featured": "Mais popular"
+    },
+    "modules": {
+      "crm_ai": "CRM com IA conversacional",
+      "collections": "Cobrança pelo WhatsApp",
+      "scheduling": "Agendamento de compromissos",
+      "dian": "Faturamento eletrônico DIAN",
+      "parser": "Leitura automática de documentos"
+    },
+    "footer": {
+      "tagline": "O CRM de WhatsApp feito para negócios colombianos.",
+      "rights": "© {year} partrio. Todos os direitos reservados.",
+      "pricing": "Preços",
+      "login": "Entrar",
+      "signup": "Criar conta"
+    }
   }
 }

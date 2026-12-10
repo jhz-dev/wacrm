@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
+  formatCop,
   formatCurrency,
   formatCurrencyShort,
 } from "./currency";
@@ -68,5 +69,26 @@ describe("formatCurrencyShort", () => {
 
   it("falls back to the code prefix for unknown currencies (no throw)", () => {
     expect(formatCurrencyShort(1_000, "ZZZ")).toBe("ZZZ 1.0k");
+  });
+});
+
+describe("formatCop", () => {
+  it("formats with the Colombian locale regardless of the runtime default", () => {
+    // formatCurrency con locale del runtime (en-US) rinde "COP 90,000";
+    // la UI pública de partrio debe decir "$90.000" (punto de miles,
+    // sin espacio tras el símbolo — uso colombiano).
+    expect(formatCop(90_000)).toBe("$90.000");
+    expect(formatCop(150_000)).toBe("$150.000");
+    expect(formatCop(2_000_000)).toBe("$2.000.000");
+  });
+
+  it("keeps whole pesos (no minor units)", () => {
+    expect(formatCop(900_000)).not.toContain(",");
+    expect(formatCop(90_000)).toBe("$90.000");
+  });
+
+  it("coerces non-finite values to $0", () => {
+    expect(formatCop(Number.NaN)).toBe("$0");
+    expect(formatCop(Number.POSITIVE_INFINITY)).toBe("$0");
   });
 });

@@ -3116,5 +3116,79 @@
         "body": "We charged {amount} COP for the {plan} plan. Your current period ends on {date}."
       }
     }
+  },
+  "Marketing": {
+    "meta": {
+      "landingTitle": "partrio — From the first message to money in your pocket",
+      "landingDescription": "partrio is the WhatsApp CRM and collections platform for Colombian businesses: AI that replies, payment links in chat, and everything priced in COP.",
+      "pricingTitle": "Pricing in COP — partrio",
+      "pricingDescription": "Clear monthly pricing in Colombian pesos. Start your free trial — no credit card required."
+    },
+    "nav": {
+      "pricing": "Pricing",
+      "login": "Log in",
+      "cta": "Start free trial"
+    },
+    "a11y": {
+      "skipToContent": "Skip to main content",
+      "mainNav": "Main navigation",
+      "footerNav": "Footer navigation"
+    },
+    "hero": {
+      "badge": "CRM + collections for businesses in Colombia",
+      "title": "From the first message to money in your pocket, without leaving WhatsApp",
+      "subtitle": "partrio turns your chats into an organized business: AI replies, collections run over WhatsApp, and everything is priced in Colombian pesos. All in one place.",
+      "ctaPrimary": "Start your 15-day free trial",
+      "ctaSecondary": "See pricing",
+      "noCard": "No credit card required. Cancel anytime."
+    },
+    "valueProps": {
+      "title": "Your whole business in one place",
+      "crmAi": {
+        "title": "CRM with AI that answers for you",
+        "description": "Every conversation is logged with its contact and its deal. The AI replies, classifies and follows up while you focus on selling."
+      },
+      "collections": {
+        "title": "Collections over WhatsApp",
+        "description": "Send payment links and automatic reminders, and know who paid without leaving the chat. Fewer excuses, more on-time payments."
+      },
+      "cop": {
+        "title": "Built for Colombian pesos",
+        "description": "Prices, charges and reports in COP. No weird conversions or dollar surprises: what you see is what you pay."
+      }
+    },
+    "cta": {
+      "title": "Start today with 15 free days",
+      "subtitle": "Create your account, connect your number and make your first WhatsApp sale this week.",
+      "button": "Create your free account"
+    },
+    "pricing": {
+      "title": "Clear pricing, in pesos",
+      "subtitle": "Pick a plan and start your free trial. Change plans whenever you want.",
+      "perMonth": "/mo",
+      "yearlyNote": "or {price} per year",
+      "trialNote": "{days}-day free trial",
+      "modulesTitle": "Includes",
+      "agentsValue": "{max} agents included",
+      "agentsUnlimited": "Unlimited agents",
+      "conversationsValue": "{max} conversations per month",
+      "conversationsUnlimited": "Unlimited conversations",
+      "cta": "Start free trial",
+      "featured": "Most popular"
+    },
+    "modules": {
+      "crm_ai": "CRM with conversational AI",
+      "collections": "Collections over WhatsApp",
+      "scheduling": "Appointment scheduling",
+      "dian": "DIAN electronic invoicing",
+      "parser": "Automatic document parsing"
+    },
+    "footer": {
+      "tagline": "The WhatsApp CRM built for Colombian businesses.",
+      "rights": "© {year} partrio. All rights reserved.",
+      "pricing": "Pricing",
+      "login": "Log in",
+      "signup": "Sign up"
+    }
   }
 }

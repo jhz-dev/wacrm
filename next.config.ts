@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+import { resolveLocale } from "./src/i18n/locale";
+
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 /**
@@ -63,9 +65,8 @@ const SECURITY_HEADERS = [
   },
 ] as const;
 
-const APP_LOCALE = ["en", "pt", "es", "ko"].includes(process.env.NEXT_PUBLIC_APP_LOCALE ?? "")
-  ? (process.env.NEXT_PUBLIC_APP_LOCALE as string)
-  : "en";
+// Default 'es' — partrio is Colombia-first (src/i18n/locale.ts).
+const APP_LOCALE = resolveLocale(process.env.NEXT_PUBLIC_APP_LOCALE);
 
 const nextConfig: NextConfig = {
   turbopack: {

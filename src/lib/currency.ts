@@ -90,6 +90,27 @@ export function formatCurrency(
 }
 
 /**
+ * COP formateado con locale colombiano fijo (es-CO) para la UI
+ * pública de partrio: "$90.000" — punto de miles y sin espacio
+ * entre el símbolo y el número. `formatCurrency` depende del locale
+ * default del runtime (en-US en los servidores), que rinde
+ * "COP 90,000" y no es lo que ve un colombiano. es-CO inserta un
+ * NBSP tras el "$"; el uso colombiano escrito no lo lleva, por eso
+ * se recorta.
+ */
+export function formatCop(value: number): string {
+  const amount = Number.isFinite(Number(value)) ? Number(value) : 0;
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })
+    .format(amount)
+    .replace(/[\u00a0\u202f]/g, "");
+}
+
+/**
  * Compact currency for tight spaces (donut center, legend rows):
  * "$1.2M" / "€34.5k" / "₹900". Uses the currency's symbol from
  * CURRENCIES, falling back to the code when we don't carry a symbol.

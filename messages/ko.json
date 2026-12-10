@@ -3116,5 +3116,79 @@
         "body": "{plan} 플랜 금액 {amount} COP이 결제되었습니다. 현재 기간은 {date}에 종료됩니다."
       }
     }
+  },
+  "Marketing": {
+    "meta": {
+      "landingTitle": "partrio — 첫 메시지부터 주머니 속 돈까지",
+      "landingDescription": "partrio는 콜롬비아 비즈니스를 위한 WhatsApp CRM·채권 추심 플랫폼입니다. AI가 응답하고, 채팅에서 결제 링크를 보내며, 모든 금액은 콜롬비아 페소로 표시됩니다.",
+      "pricingTitle": "COP 가격 — partrio",
+      "pricingDescription": "콜롬비아 페소 기준의 명확한 월 요금. 신용카드 없이 무료 체험을 시작하세요."
+    },
+    "nav": {
+      "pricing": "가격",
+      "login": "로그인",
+      "cta": "무료 체험"
+    },
+    "a11y": {
+      "skipToContent": "본문으로 건너뛰기",
+      "mainNav": "주 탐색",
+      "footerNav": "푸터 탐색"
+    },
+    "hero": {
+      "badge": "콜롬비아 비즈니스를 위한 CRM + 채권 추심",
+      "title": "첫 메시지부터 주머니 속 돈까지, WhatsApp을 떠나지 않고",
+      "subtitle": "partrio는 채팅을 정돈된 비즈니스로 바꿉니다. AI가 응대하고, WhatsApp으로 수금하고, 모든 금액은 콜롬비아 페소로 처리됩니다. 전부 한곳에서.",
+      "ctaPrimary": "15일 무료 체험 시작",
+      "ctaSecondary": "가격 보기",
+      "noCard": "신용카드 불필요. 언제든 해지 가능."
+    },
+    "valueProps": {
+      "title": "모든 비즈니스를 한곳에서",
+      "crmAi": {
+        "title": "당신 대신 응답하는 AI CRM",
+        "description": "모든 대화가 연락처와 거래 정보와 함께 기록됩니다. AI가 응답·분류·후속 관리를 하는 동안 당신은 판매에만 집중하세요."
+      },
+      "collections": {
+        "title": "WhatsApp 채권 추심",
+        "description": "결제 링크와 자동 알림을 보내고, 채팅을 떠나지 않고 누가 지불했는지 확인하세요. 변명은 줄고, 기한 내 결제는 늘어납니다."
+      },
+      "cop": {
+        "title": "콜롬비아 페소 기준으로 설계",
+        "description": "가격, 청구, 보고서 모두 COP. 이상한 환전이나 달러 깜짝 청구 없이, 보이는 그대로만 지불합니다."
+      }
+    },
+    "cta": {
+      "title": "오늘 15일 무료로 시작하세요",
+      "subtitle": "계정을 만들고, 번호를 연결하고, 이번 주 안에 WhatsApp으로 첫 판매를 하세요.",
+      "button": "무료 계정 만들기"
+    },
+    "pricing": {
+      "title": "명확한 페소 가격",
+      "subtitle": "플랜을 선택하고 무료 체험을 시작하세요. 플랜은 언제든 변경할 수 있습니다.",
+      "perMonth": "/월",
+      "yearlyNote": "또는 연 {price}",
+      "trialNote": "{days}일 무료 체험",
+      "modulesTitle": "포함 항목",
+      "agentsValue": "에이전트 {max}명 포함",
+      "agentsUnlimited": "무제한 에이전트",
+      "conversationsValue": "월 {max}건 대화",
+      "conversationsUnlimited": "무제한 대화",
+      "cta": "무료 체험 시작",
+      "featured": "가장 인기"
+    },
+    "modules": {
+      "crm_ai": "대화형 AI CRM",
+      "collections": "WhatsApp 채권 추심",
+      "scheduling": "예약 관리",
+      "dian": "DIAN 전자 세금계산서",
+      "parser": "문서 자동 판독"
+    },
+    "footer": {
+      "tagline": "콜롬비아 비즈니스를 위한 WhatsApp CRM.",
+      "rights": "© {year} partrio. 모든 권리 보유.",
+      "pricing": "가격",
+      "login": "로그인",
+      "signup": "계정 만들기"
+    }
   }
 }
