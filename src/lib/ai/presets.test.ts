@@ -236,4 +236,18 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
     expect(result.handoff).toBe(true)
     expect(result.text).toBe('')
   })
+
+  it('gives Colombian Spanish explicit precedence in the composed prompt', () => {
+    const { systemPrompt } = autoReplyPath('Gimnasio La Colina')
+
+    // The upstream scaffold (defaults.ts, untouched) still says "reply in
+    // the same language the customer is writing in". Colombia-first
+    // product decision: the preset prompt must EXPLICITLY override that,
+    // so both clauses coexist in the composed prompt and ours declares
+    // precedence.
+    expect(systemPrompt).toMatch(/same language the customer/i)
+    expect(systemPrompt).toMatch(/aunque el cliente escriba en otro idioma/i)
+    expect(systemPrompt).toMatch(/precedencia/i)
+    expect(systemPrompt).toMatch(/pide explícitamente/i)
+  })
 })
