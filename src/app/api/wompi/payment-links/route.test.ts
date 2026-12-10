@@ -306,6 +306,17 @@ describe("POST /api/wompi/payment-links — validación y tenancy", () => {
     expect(res.body.error).toBe(enMessages.Collections.api.conversationNotFound);
     expect(h.sendInputs).toHaveLength(0);
   });
+
+  it("conversationId de OTRO contacto de la misma cuenta → 404 conversationNotFound", async () => {
+    const db = setupDb();
+    tables.conversations.push({ id: "conv-otro-contacto", account_id: "acc-1", contact_id: "c-9" });
+    setCtx("admin", db);
+    const res = await post({ ...VALID_BODY, conversationId: "conv-otro-contacto" });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe(enMessages.Collections.api.conversationNotFound);
+    expect(h.sendInputs).toHaveLength(0);
+    expect(h.createLinkInputs).toHaveLength(0);
+  });
 });
 
 describe("POST /api/wompi/payment-links — happy path", () => {

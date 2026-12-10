@@ -222,11 +222,15 @@ export async function POST(request: Request) {
 
     let conversation: string | null = null;
     if (conversationId) {
+      // La conversación explícita debe ser de la cuenta Y de este
+      // contacto: sin el filtro por contact_id, un id válido de otra
+      // conversación permitiría mandar el link a un chat ajeno al cobro.
       const { data: conv } = await ctx.supabase
         .from("conversations")
         .select("id")
         .eq("id", conversationId)
         .eq("account_id", ctx.accountId)
+        .eq("contact_id", contactId)
         .maybeSingle();
       if (!conv) {
         return NextResponse.json(
