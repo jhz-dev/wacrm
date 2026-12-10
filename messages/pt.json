@@ -42,6 +42,7 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
     "menuBilling": "Plano e faturamento",
+    "menuPayments": "Pagamentos",
     "menuSignOut": "Sair"
   },
   "Header": {
@@ -60,6 +61,7 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
     "menuBilling": "Plano e faturamento",
+    "menuPayments": "Pagamentos",
     "menuSignOut": "Sair"
   },
   "ModeToggle": {
@@ -3119,6 +3121,64 @@
         "title": "Renovação cobrada",
         "body": "Cobramos {amount} COP pelo plano {plan}. Seu período atual termina em {date}."
       }
+    }
+  },
+  "Payments": {
+    "settings": {
+      "pageTitle": "Pagamentos com Wompi",
+      "pageDesc": "Conecte sua própria conta Wompi para cobrar seus clientes. O dinheiro cai direto na sua conta.",
+      "loading": "Carregando sua configuração de pagamentos…",
+      "loadError": "Não foi possível carregar sua configuração de pagamentos. Tente novamente.",
+      "retry": "Tentar novamente"
+    },
+    "status": {
+      "title": "Estado da conexão",
+      "connected": "Conectada",
+      "disconnected": "Não conectada",
+      "publicKeyLabel": "Chave pública",
+      "webhookSecretSaved": "Webhook secret salvo",
+      "webhookSecretMissing": "Sem webhook secret: os eventos de pagamento não chegarão ao partrio"
+    },
+    "form": {
+      "title": "Chaves da sua conta Wompi",
+      "desc": "Cole as chaves da sua conta Wompi. Por segurança nunca as mostramos de volta: elas são criptografadas ao salvar.",
+      "privateKeyLabel": "Chave privada",
+      "privateKeyHint": "Você a encontra na Wompi, seção Chaves de API. Começa com prv_test_ ou prv_prod_.",
+      "publicKeyLabel": "Chave pública",
+      "publicKeyHint": "Começa com pub_test_ ou pub_prod_.",
+      "webhookSecretLabel": "Webhook secret (opcional)",
+      "webhookSecretHint": "Deixe em branco para manter o secret já salvo.",
+      "adminOnly": "Somente administradores podem editar as chaves de pagamento.",
+      "save": "Salvar chaves",
+      "saveSuccess": "Chaves salvas. Sua conta está conectada.",
+      "saveFailed": "Não foi possível salvar as chaves.",
+      "missingPrivateKey": "Digite sua chave privada da Wompi.",
+      "missingPublicKey": "Digite sua chave pública da Wompi."
+    },
+    "test": {
+      "button": "Testar conexão",
+      "needsKeys": "Salve suas chaves antes de testar a conexão.",
+      "success": "Pronto! A Wompi aceitou suas chaves.",
+      "failed": "Não foi possível conectar à Wompi. Verifique suas chaves e tente novamente.",
+      "networkError": "Não foi possível comunicar com a Wompi. Tente novamente."
+    },
+    "byoa": {
+      "title": "Sua conta, seu dinheiro",
+      "body": "O partrio usa sua própria conta Wompi: os pagamentos dos seus clientes caem direto na sua conta Wompi, sem intermediários. O partrio apenas orquestra as cobranças e mostra o status.",
+      "howTitle": "Como conectar",
+      "howStep1": "Crie ou entre na sua conta em wompi.co.",
+      "howStep2": "Na Wompi, vá até a seção Chaves de API e copie suas chaves pública e privada.",
+      "howStep3": "Cole aqui e salve. Use Testar conexão para verificar se tudo funciona."
+    },
+    "api": {
+      "invalidBody": "O corpo da solicitação não é válido.",
+      "privateKeyRequired": "A chave privada da Wompi é obrigatória.",
+      "publicKeyRequired": "A chave pública da Wompi é obrigatória.",
+      "statusInvalid": "O estado deve ser connected ou disconnected.",
+      "saveFailed": "Não foi possível salvar a configuração de pagamentos.",
+      "testNotConnected": "Esta conta ainda não tem chaves da Wompi salvas.",
+      "testInvalidCredentials": "A Wompi rejeitou as chaves salvas. Verifique se pertencem à sua conta.",
+      "testFailed": "Não foi possível verificar a conexão com a Wompi. Tente novamente em alguns minutos."
     }
   },
   "Marketing": {
