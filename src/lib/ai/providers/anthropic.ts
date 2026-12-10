@@ -1,4 +1,12 @@
-import { AiError, type ChatMessage, type MessageContent, type ProviderResult } from '../types'
+import {
+  AiError,
+  contentText,
+  hasToolMeta,
+  type ChatMessage,
+  type MessageContent,
+  type ProviderResult,
+  type ToolCallRequest,
+} from '../types'
 import { IMAGE_UNSEEN_NOTE, MAX_OUTPUT_TOKENS } from '../defaults'
 import {
   mergeConsecutive,
@@ -76,20 +84,33 @@ export function toAnthropicContent(
 }
 
 interface AnthropicResponse {
-  content?: { type?: string; text?: string }[]
+  content?: {
+    type?: string
+    text?: string
+    id?: string
+    name?: string
+    input?: Record<string, unknown>
+  }[]
+  stop_reason?: string | null
   usage?: { input_tokens?: number; output_tokens?: number }
 }
 
 /**
  * Anthropic's Messages API requires strictly alternating roles that
  * begin with `user`. Merge consecutive turns, then drop any leading
- * assistant turns (an agent greeting before the customer said anything)
- * so the transcript always starts on the customer. Guarantees a valid,
- * non-empty payload.
+ * PLAIN assistant turns (an agent greeting before the customer said
+ * anything) so the transcript always starts on the customer. Tool-loop
+ * turns are never dropped — a `tool_calls` assistant turn anchors the
+ * `tool_result` turns that follow it. Guarantees a valid, non-empty
+ * payload.
  */
 function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
   const merged = mergeConsecutive(messages)
-  while (merged.length > 0 && merged[0].role === 'assistant') {
+  while (
+    merged.length > 0 &&
+    merged[0].role === 'assistant' &&
+    !hasToolMeta(merged[0])
+  ) {
     merged.shift()
   }
   if (merged.length === 0) {
@@ -99,12 +120,104 @@ function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
 }
 
 /**
+ * Serialize provider-neutral turns (including the T4.4 tool loop) to
+ * Anthropic's Messages wire format:
+ *  - assistant + toolCalls → content blocks `text?` + `tool_use`
+ *    (verificado 2026-12-10 contra el ejemplo de tool-use manual del
+ *    SDK oficial: el assistant se re-inyecta con sus bloques y el
+ *    resultado vuelve como `tool_result` en un turno `user`);
+ *  - `tool` turns → bloques `tool_result` con `tool_use_id`; corridas
+ *    de resultados paralelos se agrupan en UN solo turno user porque
+ *    Anthropic exige alternancia estricta de roles;
+ *  - el resto pasa por `toAnthropicContent` (strings / partes de
+ *    imagen), idéntico al formato histórico.
+ */
+function toAnthropicMessages(
+  messages: ChatMessage[],
+): Array<{ role: 'user' | 'assistant'; content: string | Array<Record<string, unknown>> }> {
+  const out: Array<{
+    role: 'user' | 'assistant'
+    content: string | Array<Record<string, unknown>>
+  }> = []
+
+  const lastIsToolResultRun = (): Record<string, unknown>[] | null => {
+    const last = out[out.length - 1]
+    if (
+      last &&
+      last.role === 'user' &&
+      Array.isArray(last.content) &&
+      last.content.length > 0 &&
+      last.content.every((b) => b.type === 'tool_result')
+    ) {
+      return last.content
+    }
+    return null
+  }
+
+  for (const m of normalizeForAnthropic(messages)) {
+    if (m.role === 'tool') {
+      const block = {
+        type: 'tool_result',
+        tool_use_id: m.toolCallId ?? '',
+        content: typeof m.content === 'string' ? m.content : contentText(m.content),
+      }
+      const run = lastIsToolResultRun()
+      if (run) run.push(block)
+      else out.push({ role: 'user', content: [block] })
+      continue
+    }
+
+    if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+      const blocks: Array<Record<string, unknown>> = []
+      const text = typeof m.content === 'string' ? m.content : contentText(m.content)
+      if (text.trim()) blocks.push({ type: 'text', text })
+      for (const tc of m.toolCalls) {
+        blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.args })
+      }
+      out.push({ role: 'assistant', content: blocks })
+      continue
+    }
+
+    out.push({
+      role: m.role as 'user' | 'assistant',
+      content: toAnthropicContent(m.content),
+    })
+  }
+  return out
+}
+
+/** Parse tolerante de los bloques `tool_use` de la respuesta al shape
+ *  neutro del loop (input ausente/no-objeto → {}). */
+function parseAnthropicToolCalls(
+  blocks: AnthropicResponse['content'],
+): ToolCallRequest[] | undefined {
+  if (!blocks) return undefined
+  const out: ToolCallRequest[] = []
+  blocks.forEach((b, i) => {
+    if (b.type !== 'tool_use' || typeof b.name !== 'string' || !b.name) return
+    out.push({
+      id: typeof b.id === 'string' && b.id ? b.id : `toolu_${i}`,
+      name: b.name,
+      args:
+        b.input && typeof b.input === 'object' && !Array.isArray(b.input)
+          ? b.input
+          : {},
+    })
+  })
+  return out.length > 0 ? out : undefined
+}
+
+/**
  * Call Anthropic's Messages endpoint with the caller's own key.
  * Returns the raw assistant text + token usage (handoff parsing happens
- * in `generateReply`).
+ * in `generateReply`). With `tools` in args the request carries them as
+ * `{name, description, input_schema}` and the response may contain
+ * `tool_use` blocks (parsed into the provider-neutral shape for the
+ * generate loop); text may legitimately be empty in that case.
  */
 export async function generateAnthropic(args: ProviderArgs): Promise<ProviderResult> {
-  const { apiKey, model, systemPrompt, messages, timeoutMs } = args
+  const { apiKey, model, systemPrompt, messages, timeoutMs, tools } = args
+  const hasTools = Boolean(tools && tools.length > 0)
 
   let res: Response
   try {
@@ -119,10 +232,18 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
         model,
         system: systemPrompt,
         max_tokens: MAX_OUTPUT_TOKENS,
-        messages: normalizeForAnthropic(messages).map((m) => ({
-          role: m.role,
-          content: toAnthropicContent(m.content),
-        })),
+        messages: toAnthropicMessages(messages),
+        // Sin tools el payload NO lleva la clave — idéntico al formato
+        // histórico (cero regresión).
+        ...(hasTools
+          ? {
+              tools: tools!.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                input_schema: tool.parameters,
+              })),
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -135,12 +256,13 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
   }
 
   const data = (await res.json().catch(() => null)) as AnthropicResponse | null
-  const text = data?.content
-    ?.filter((b) => b.type === 'text' && typeof b.text === 'string')
+  const text = (data?.content ?? [])
+    .filter((b) => b.type === 'text' && typeof b.text === 'string')
     .map((b) => b.text)
     .join('')
     .trim()
-  if (!text) {
+  const toolCalls = hasTools ? parseAnthropicToolCalls(data?.content) : undefined
+  if (!text && !toolCalls) {
     throw new AiError(t('ai.emptyResponse', { provider: 'Anthropic' }), {
       code: 'empty_response',
     })
@@ -150,5 +272,5 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
     prompt: data?.usage?.input_tokens,
     completion: data?.usage?.output_tokens,
   })
-  return { text, usage }
+  return { text, usage, ...(toolCalls ? { toolCalls } : {}) }
 }

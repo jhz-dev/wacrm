@@ -4,9 +4,20 @@ import {
   type AiConfig,
   type AiUsage,
   type ChatMessage,
+  type ExecuteToolFn,
   type GenerateResult,
+  type ProviderResult,
+  type ToolCallRecord,
+  type ToolDefinition,
 } from './types'
-import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
+import {
+  HANDOFF_SENTINEL,
+  TOOL_EXECUTION_FAILED_ES,
+  TOOL_EXECUTION_FAILED_FINAL_ES,
+  TOOL_UNKNOWN_ES,
+  TOOLS_MAX_ITERATIONS,
+  aiRequestTimeoutMs,
+} from './defaults'
 import {
   modelSupportsVision,
   resolveVisionModel,
@@ -15,6 +26,7 @@ import {
 import { generateOpenAi } from './providers/openai'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { generateAnthropic } from './providers/anthropic'
+import type { ProviderArgs } from './providers/shared'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -22,6 +34,35 @@ export interface GenerateArgs {
   systemPrompt: string
   /** Recent conversation turns, oldest first. */
   messages: ChatMessage[]
+  /**
+   * Tools to offer the model (T4.4). The loop only activates when BOTH
+   * `tools` and `executeTool` are present — a definition list with no
+   * executor is dead weight on the wire, so it's ignored (payload
+   * identical to the no-tools call).
+   */
+  tools?: ToolDefinition[]
+  /**
+   * Executes a tool call requested by the model. INJECTED by the
+   * caller (auto-reply wires the collections executor): `generateReply`
+   * stays implementation-free — no collections, billing or DB imports —
+   * which keeps the AI layer unit-testable and the domain gating
+   * (module checks, tenancy) server-side where corresponde. May throw:
+   * the loop converts the failure into a Spanish error result for the
+   * model (bounded retry), never into a crashed generation.
+   */
+  executeTool?: ExecuteToolFn
+}
+
+/** Sum two usage reports; null only when both are null (the tool loop
+ *  burns tokens on every round and the log must record the truth). */
+function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
+  if (!a) return b
+  if (!b) return a
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  }
 }
 
 /**
@@ -43,8 +84,18 @@ export interface GenerateArgs {
  * the images are stripped into an annotated text turn (warn + "el modelo
  * no pudo ver la imagen") — never a crash.
  *
+ * Tool-calling loop (T4.4): with `tools` + `executeTool`, a response
+ * that requests tool calls is executed via the injected callback and
+ * the results are re-fed to the model (provider-native turns) for up
+ * to `TOOLS_MAX_ITERATIONS` rounds. Guardrails: a throwing tool gets a
+ * Spanish error result with ONE retry, then the loop degrades to a
+ * final tools-free call; exhausted rounds do the same (warn). Without
+ * tools the behaviour is byte-identical to the historical single call.
+ *
  * The result carries `modelUsed` — the model that actually served the
- * call — so usage logging records the truth when routing kicked in.
+ * call — so usage logging records the truth when routing kicked in,
+ * and `toolCalls` — the execution record of the loop (undefined when
+ * no tool ran).
  */
 export async function generateReply(args: GenerateArgs): Promise<GenerateResult> {
   const { config, systemPrompt } = args
@@ -71,34 +122,172 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
   }
 
   const timeoutMs = aiRequestTimeoutMs()
-  const providerArgs = {
+  const toolsActive =
+    Boolean(args.tools && args.tools.length > 0) &&
+    typeof args.executeTool === 'function'
+  const knownTools = new Set((args.tools ?? []).map((t) => t.name))
+
+  const baseProviderArgs: ProviderArgs = {
     apiKey: config.apiKey,
     model,
     systemPrompt,
-    messages,
     timeoutMs,
     baseUrl: config.baseUrl,
   }
 
-  let result: { text: string; usage: AiUsage | null }
-  switch (config.provider) {
-    case 'openai':
-      result = await generateOpenAi(providerArgs)
-      break
-    case 'openai_compatible':
-      result = await generateOpenAiCompatible(providerArgs)
-      break
-    case 'anthropic':
-      result = await generateAnthropic(providerArgs)
-      break
-    default:
-      throw new AiError(`Unsupported AI provider: ${config.provider}`, {
-        code: 'unsupported_provider',
-        status: 400,
-      })
+  const callProvider = async (
+    msgs: ChatMessage[],
+    withTools: boolean,
+  ): Promise<ProviderResult> => {
+    const providerArgs: ProviderArgs = {
+      ...baseProviderArgs,
+      messages: msgs,
+      ...(withTools && toolsActive ? { tools: args.tools } : {}),
+    }
+    switch (config.provider) {
+      case 'openai':
+        return generateOpenAi(providerArgs)
+      case 'openai_compatible':
+        return generateOpenAiCompatible(providerArgs)
+      case 'anthropic':
+        return generateAnthropic(providerArgs)
+      default:
+        throw new AiError(`Unsupported AI provider: ${config.provider}`, {
+          code: 'unsupported_provider',
+          status: 400,
+        })
+    }
   }
 
-  return { ...parseGeneration(result.text, result.usage), modelUsed: model }
+  let result = await callProvider(messages, true)
+  let usage = result.usage
+  const toolRecords: ToolCallRecord[] = []
+  /** Fallos consecutivos por tool: 2 throws (original + 1 reintento)
+    *  ⇒ degrade a respuesta final sin tools. Un éxito resetea. */
+  const toolFailures = new Map<string, number>()
+  let rounds = 0
+  let degradeToTextOnly = false
+
+  const pushToolTurn = (
+    callId: string,
+    record: ToolCallRecord,
+  ): void => {
+    toolRecords.push(record)
+    messages = [
+      ...messages,
+      {
+        role: 'tool',
+        content: JSON.stringify(record.result),
+        toolCallId: callId,
+      },
+    ]
+  }
+
+  while (toolsActive && result.toolCalls && result.toolCalls.length > 0) {
+    if (rounds >= TOOLS_MAX_ITERATIONS) {
+      console.warn(
+        `[ai generate] tool loop agotó las ${TOOLS_MAX_ITERATIONS} iteraciones ` +
+          `(modelo insiste en tools) — forzando una respuesta final sin tools.`,
+      )
+      degradeToTextOnly = true
+      break
+    }
+    rounds += 1
+
+    // Turno assistant con los tool_calls tal cual los pidió el modelo —
+    // cada adapter lo re-serializa a su wire format (tool_calls de
+    // OpenAI / bloques tool_use de Anthropic).
+    messages = [
+      ...messages,
+      {
+        role: 'assistant',
+        content: result.text || '',
+        toolCalls: result.toolCalls,
+      },
+    ]
+
+    let hardStop = false
+    for (const call of result.toolCalls) {
+      const record: ToolCallRecord = { name: call.name, args: call.args }
+
+      if (hardStop) {
+        // Ya degradamos en esta ronda: igual hay que responder cada
+        // tool_use pendiente — OpenAI exige un turno tool por call id y
+        // Anthropic un tool_result por bloque, o la siguiente llamada
+        // (la final) sería un 400 seguro.
+        record.error = true
+        record.result = {
+          error: TOOL_EXECUTION_FAILED_FINAL_ES.replace('{name}', call.name),
+        }
+        pushToolTurn(call.id, record)
+        continue
+      }
+
+      if (!knownTools.has(call.name)) {
+        // Alucinación: el modelo pidió una tool que no ofrecimos. Error
+        // ES al modelo; executeTool NI se llama (defensa en profundidad:
+        // el executor igual debería rechazar names desconocidos).
+        console.warn(
+          `[ai generate] el modelo pidió la tool inexistente "${call.name}" — se inyecta error ES.`,
+        )
+        record.error = true
+        record.result = { error: TOOL_UNKNOWN_ES.replace('{name}', call.name) }
+        pushToolTurn(call.id, record)
+        continue
+      }
+
+      try {
+        record.result = await args.executeTool!(call.name, call.args)
+        toolFailures.delete(call.name)
+      } catch (err) {
+        record.error = true
+        console.error(
+          `[ai generate] executeTool("${call.name}") lanzó:`,
+          err instanceof Error ? err.message : err,
+        )
+        const failures = (toolFailures.get(call.name) ?? 0) + 1
+        toolFailures.set(call.name, failures)
+        if (failures >= 2) {
+          // Segundo fallo (1 reintento máx): la tool no es confiable en
+          // este turno — respuesta final sin tools tras contestar los
+          // tool_use que queden pendientes en esta ronda.
+          record.result = {
+            error: TOOL_EXECUTION_FAILED_FINAL_ES.replace('{name}', call.name),
+          }
+          pushToolTurn(call.id, record)
+          console.warn(
+            `[ai generate] la tool "${call.name}" falló ${failures} veces — respuesta final sin tools.`,
+          )
+          hardStop = true
+          continue
+        }
+        record.result = {
+          error: TOOL_EXECUTION_FAILED_ES.replace('{name}', call.name),
+        }
+      }
+      pushToolTurn(call.id, record)
+    }
+
+    if (hardStop) {
+      degradeToTextOnly = true
+      break
+    }
+    result = await callProvider(messages, true)
+    usage = addUsage(usage, result.usage)
+  }
+
+  if (degradeToTextOnly) {
+    // Llamada final SIN tools: el proveedor ya no puede pedir más
+    // ejecuciones y el modelo produce la respuesta de texto al cliente.
+    result = await callProvider(messages, false)
+    usage = addUsage(usage, result.usage)
+  }
+
+  return {
+    ...parseGeneration(result.text, usage),
+    modelUsed: model,
+    ...(toolRecords.length > 0 ? { toolCalls: toolRecords } : {}),
+  }
 }
 
 /**

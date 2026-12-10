@@ -3,9 +3,11 @@ import { MAX_OUTPUT_TOKENS } from '../defaults'
 import {
   mergeConsecutive,
   normalizeUsage,
+  parseOpenAiToolCalls,
   providerHttpError,
   toNetworkError,
-  toOpenAiWireContent,
+  toOpenAiTools,
+  toOpenAiWireMessages,
   type ProviderArgs,
 } from './shared'
 import { getT } from '@/lib/i18n/translate'
@@ -15,7 +17,12 @@ const t = getT('LibErrors')
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 
 interface OpenAiResponse {
-  choices?: { message?: { content?: string } }[]
+  choices?: {
+    message?: {
+      content?: string | null
+      tool_calls?: unknown[]
+    }
+  }[]
   usage?: {
     prompt_tokens?: number
     completion_tokens?: number
@@ -26,10 +33,14 @@ interface OpenAiResponse {
 /**
  * Call OpenAI's Chat Completions endpoint with the caller's own key.
  * Returns the raw assistant text + token usage (handoff parsing happens
- * in `generateReply`).
+ * in `generateReply`). With `tools` in args the request also carries
+ * `tools` + `tool_choice:'auto'` and the response may come back with
+ * `tool_calls` instead of text (parsed into the provider-neutral
+ * `ToolCallRequest` shape for the generate loop).
  */
 export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult> {
-  const { apiKey, model, systemPrompt, messages, timeoutMs } = args
+  const { apiKey, model, systemPrompt, messages, timeoutMs, tools } = args
+  const hasTools = Boolean(tools && tools.length > 0)
 
   let res: Response
   try {
@@ -43,12 +54,14 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
         model,
         messages: [
           { role: 'system', content: systemPrompt },
-          ...mergeConsecutive(messages).map((m) => ({
-            role: m.role,
-            content: toOpenAiWireContent(m.content),
-          })),
+          ...toOpenAiWireMessages(mergeConsecutive(messages)),
         ],
         max_completion_tokens: MAX_OUTPUT_TOKENS,
+        // Sin tools el payload NO lleva estas claves — idéntico byte a
+        // byte al formato histórico (cero regresión).
+        ...(hasTools
+          ? { tools: toOpenAiTools(tools!), tool_choice: 'auto' }
+          : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -61,8 +74,10 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
   }
 
   const data = (await res.json().catch(() => null)) as OpenAiResponse | null
-  const text = data?.choices?.[0]?.message?.content
-  if (!text || typeof text !== 'string' || !text.trim()) {
+  const message = data?.choices?.[0]?.message
+  const text = message?.content
+  const toolCalls = hasTools ? parseOpenAiToolCalls(message?.tool_calls) : undefined
+  if ((!text || typeof text !== 'string' || !text.trim()) && !toolCalls) {
     throw new AiError(t('ai.emptyResponse', { provider: 'OpenAI' }), {
       code: 'empty_response',
     })
@@ -72,5 +87,5 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
     completion: data?.usage?.completion_tokens,
     total: data?.usage?.total_tokens,
   })
-  return { text, usage }
+  return { text: text ?? '', usage, ...(toolCalls ? { toolCalls } : {}) }
 }

@@ -81,6 +81,43 @@ export const AUDIO_STT_FAILURE_REPLY =
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024
 
+// ------------------------------------------------------------
+// Tool-calling loop (T4.4)
+// ------------------------------------------------------------
+
+/**
+ * Máximo de RONDAS de ejecución de tools por llamada a `generateReply`.
+ * Cada ronda = 1 respuesta del modelo con tool_calls + ejecución +
+ * re-injección de resultados. Agotadas las rondas, el loop hace UNA
+ * llamada final SIN tools para forzar una respuesta de texto (con
+ * warn). Cota de provider calls: TOOLS_MAX_ITERATIONS + 2 (inicial +
+ * rondas + final forzada). Es un número, no un env tunable: un modelo
+ * que pide tools en bucle está quemando la clave BYO del cliente y la
+ * cota es un guardrail de seguridad, no una preferencia.
+ */
+export const TOOLS_MAX_ITERATIONS = 3
+
+/**
+ * Mensajes en ESPAÑOL que el loop inyecta como resultado de una tool
+ * fallida — los lee EL MODELO y debe comunicarlos al cliente (la
+ * conversación es con un consumidor final colombiano). Jamás
+ * incluimos el mensaje interno del fallo (podría filtrar detalles de
+ * infraestructura). `{name}` se reemplaza por el nombre de la tool.
+ */
+export const TOOL_EXECUTION_FAILED_ES =
+  'La herramienta "{name}" falló por un error interno al ejecutarse; la acción NO se completó. ' +
+  'Puedes intentar llamarla una vez más; si vuelve a fallar, responde al cliente sin usarla y sin prometer que la acción se realizó.'
+
+/** Segundo fallo consecutivo de la misma tool: el loop degrada a una
+ *  respuesta final sin tools; este texto guía esa respuesta. */
+export const TOOL_EXECUTION_FAILED_FINAL_ES =
+  'La herramienta "{name}" volvió a fallar y ya no está disponible en este turno; la acción NO se completó. ' +
+  'Responde al cliente en su idioma: explica con brevedad que no pudimos completar la acción en este momento y que una persona del equipo dará seguimiento.'
+
+/** El modelo pidió una tool que no le ofrecimos (alucinación). */
+export const TOOL_UNKNOWN_ES =
+  'La herramienta "{name}" no existe. Responde al cliente sin intentar usar herramientas.'
+
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const DEFAULT_CONTEXT_MESSAGE_LIMIT = 20
 
