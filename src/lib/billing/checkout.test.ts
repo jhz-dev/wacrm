@@ -181,6 +181,22 @@ function makeDb(state: Partial<DbState> = {}) {
         },
         order: () => builder,
         limit: () => builder,
+        // Los builders reales de Supabase son thenables: `await
+        // from().select().eq()` resuelve { data, error } con TODAS las
+        // filas matcheadas (el fake debe respetar ese contrato — M4 lo
+        // usa para listar invoices open previas).
+        then: (
+          resolve: (r: {
+            data: Record<string, unknown>[];
+            error: null;
+          }) => unknown,
+        ) =>
+          Promise.resolve().then(() =>
+            resolve({
+              data: matches(rowsOf()).map((r) => ({ ...r })),
+              error: null,
+            }),
+          ),
         maybeSingle: async () => ({
           data: snapshot(matches(rowsOf())[0]),
           error: null,
@@ -954,6 +970,89 @@ describe("runCheckout — claim atómico del período (A2)", () => {
 
     expect((err as CheckoutError).status).toBe(500);
     expect(state.invoices[0].status).toBe("void");
+  });
+});
+
+describe("runCheckout — invoices open huérfanas (M4)", () => {
+  it("3 intentos fallidos con tarjetas distintas + 1 aprobado → 1 paid y 3 void, cero open huérfanas", async () => {
+    // Cada reintento en un día distinto genera un período (y número)
+    // nuevos: sin el fix, cada día dejaba una invoice `open` que el
+    // dunning jamás toma (su condición period_start ===
+    // dateOnly(current_period_end) no matchea invoices nacidas en
+    // checkout) → huérfanas visibles para siempre en /settings/billing.
+    let cardN = 0;
+    let chargeN = 0;
+    const gw = makeGateway({
+      createSource: () => {
+        cardN += 1;
+        return { id: `src-${cardN}`, type: "CARD", status: "available" };
+      },
+      charge: () => {
+        chargeN += 1;
+        return chargeN < 4
+          ? {
+              id: `txn-${chargeN}`,
+              reference: "x",
+              status: "declined",
+              statusMessage: "Fondos insuficientes",
+              amountInCents: 15_000_000,
+              currency: "COP",
+            }
+          : {
+              id: "txn-4",
+              reference: "x",
+              status: "approved",
+              statusMessage: null,
+              amountInCents: 15_000_000,
+              currency: "COP",
+            };
+      },
+    });
+    const { db, state } = makeDb();
+
+    for (const day of ["11", "12", "13", "14"]) {
+      await runCheckout({
+        ...BASE,
+        cardToken: `tok_card_${day}`,
+        now: new Date(`2026-12-${day}T12:00:00Z`),
+        db: db as never,
+        gateway: gw as unknown as PaymentGateway,
+      });
+    }
+
+    expect(state.invoices).toHaveLength(4);
+    const byStatus = (s: string) =>
+      state.invoices.filter((i) => i.status === s);
+    expect(byStatus("paid")).toHaveLength(1);
+    expect(byStatus("void")).toHaveLength(3);
+    // Cero huérfanas: ninguna open sobrevive al checkout successivo.
+    expect(byStatus("open")).toHaveLength(0);
+    // La única no-void es la del último intento (el aprobado).
+    expect(byStatus("paid")[0].period_start).toBe("2026-12-14");
+  });
+
+  it("la invoice reutilizada por un reintento same-day NO se voidea a sí misma", async () => {
+    // Camino retryable (23505 + failure_code): reusa la MISMA invoice
+    // con referencia -R2; no hay insert fresco, así que nada se voidea.
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0].status).toBe("paid");
   });
 });
 

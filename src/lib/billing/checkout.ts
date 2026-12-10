@@ -185,6 +185,43 @@ export function isUniqueViolation(error: unknown): boolean {
 // runCheckout
 // ------------------------------------------------------------
 
+/** FIX M4: anula las invoices `open` previas de la cuenta (cualquiera
+ *  salvo `keepInvoiceId`) cuando un checkout crea una invoice fresca.
+ *  Best-effort sobre la cuenta del caller — el service role ya filtra
+ *  por account_id en la query. */
+async function voidStaleOpenInvoices(
+  db: SupabaseClient,
+  accountId: string,
+  keepInvoiceId: string,
+): Promise<void> {
+  const { data: staleRows, error } = await db
+    .from("billing_invoices")
+    .select("id")
+    .eq("account_id", accountId)
+    .eq("status", "open");
+  if (error) {
+    console.error("[checkout] no se pudieron listar invoices open previas:", error);
+    return;
+  }
+  for (const row of (staleRows ?? []) as { id: unknown }[]) {
+    const staleId = String(row.id);
+    if (staleId === keepInvoiceId) continue;
+    const { error: voidError } = await db
+      .from("billing_invoices")
+      .update({
+        status: "void",
+        failure_code: "VOIDED: reemplazada por un checkout más reciente",
+      })
+      .eq("id", staleId);
+    if (voidError) {
+      console.error(
+        `[checkout] no se pudo voidar la invoice huérfana ${staleId}:`,
+        voidError,
+      );
+    }
+  }
+}
+
 export async function runCheckout(
   args: RunCheckoutArgs,
 ): Promise<CheckoutResult> {
@@ -362,6 +399,17 @@ export async function runCheckout(
 
     if (!insertError) {
       invoice = inserted as Record<string, unknown>;
+      // FIX M4 (invoices open huérfanas): cada reintento con otra
+      // tarjeta en un día distinto genera un período (y número) nuevos
+      // → una invoice `open` fresca. Las anteriores quedan huérfanas
+      // para siempre: el dunning del cron solo toma invoices con
+      // period_start === dateOnly(current_period_end) y las nacidas en
+      // checkout no matchean. Al crear la nueva, las `open` previas de
+      // la cuenta se anulan (void): exactamente una invoice viva por
+      // ciclo en /settings/billing. El retry same-day NO pasa por acá
+      // (reusa la invoice existente con referencia -R<n>, nada que
+      // voidar).
+      await voidStaleOpenInvoices(db, accountId, String(invoice.id));
     } else if (!isUniqueViolation(insertError)) {
       console.error("[checkout] invoice insert falló:", insertError);
       throw new CheckoutError(500, t("gatewayError"));
