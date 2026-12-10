@@ -246,6 +246,56 @@ export function MediaAudioBubble({
   );
 }
 
+/**
+ * Transcripts longer than this collapse behind a native <details> — a
+ * two-minute voice note shouldn't dominate the thread, and the browser
+ * element keeps it server-renderable (no JS state to test around).
+ */
+const TRANSCRIPT_COLLAPSE_LEN = 140;
+
+/**
+ * The STT transcript of a voice note, rendered under the player. The
+ * auto-reply's transcription step writes it to `messages.content_text`
+ * (content_type stays 'audio'); before this existed the audio bubble
+ * dropped that text and agents had to play every note by ear.
+ *
+ * Renders nothing when there's no transcript — an audio row without
+ * one is the pre-STT norm, not an error. The text is plain (React
+ * escapes it): it's untrusted customer content, never markup.
+ */
+export function MediaAudioTranscript({
+  message,
+  t,
+}: {
+  message: Message;
+  t: Translator;
+}) {
+  const text = message.content_text?.trim();
+  if (!text) return null;
+
+  const label = t("voiceTranscript");
+
+  if (text.length > TRANSCRIPT_COLLAPSE_LEN) {
+    return (
+      <details className="mt-1 text-sm">
+        <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+          {label}
+        </summary>
+        <p className="mt-1 whitespace-pre-wrap break-words">{text}</p>
+      </details>
+    );
+  }
+
+  return (
+    <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+      <span className="text-xs font-medium text-muted-foreground">
+        {label}:
+      </span>{" "}
+      {text}
+    </p>
+  );
+}
+
 export function MediaDocumentBubble({
   message,
   t,

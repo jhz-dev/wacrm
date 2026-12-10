@@ -28,6 +28,7 @@ import { MessageReactions } from "./message-reactions";
 import { LinkifyText } from "@/lib/inbox/linkify-text";
 import {
   MediaAudioBubble,
+  MediaAudioTranscript,
   MediaDocumentBubble,
   MediaImageBubble,
   MediaUnavailable,
@@ -228,6 +229,10 @@ function MessageContent({
           ) : (
             <MediaUnavailable label={t("audio")} t={t} />
           )}
+          {/* STT transcript, when the auto-reply managed to transcribe
+              the note — same "caption under the media" shape the image
+              and video cases use for their content_text. */}
+          <MediaAudioTranscript message={message} t={t} />
         </div>
       );
 

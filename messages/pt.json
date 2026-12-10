@@ -445,6 +445,7 @@
       "photo": "Foto",
       "video": "Vídeo",
       "audio": "Áudio",
+      "voiceTranscript": "Transcrição",
       "unavailable": "{label} indisponível",
       "document": "Documento",
       "locationShared": "Localização compartilhada",
