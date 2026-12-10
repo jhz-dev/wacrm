@@ -3291,6 +3291,10 @@
       "linkDescription": "{name} 결제",
       "chatMessage": "결제 링크를 보내드립니다: {url}"
     },
+    "webhook": {
+      "paidTitle": "결제 수신",
+      "paidBody": "결제 링크 {name} 결제 완료: {amount}."
+    },
     "panel": {
       "title": "결제 요청",
       "open": "결제 요청",

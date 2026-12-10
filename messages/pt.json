@@ -3291,6 +3291,10 @@
       "linkDescription": "Pagamento de {name}",
       "chatMessage": "Compartilhamos seu link de pagamento: {url}"
     },
+    "webhook": {
+      "paidTitle": "Pagamento recebido",
+      "paidBody": "O link de pagamento {name} foi pago: {amount}."
+    },
     "panel": {
       "title": "Cobrar",
       "open": "Cobrar",

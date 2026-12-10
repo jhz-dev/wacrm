@@ -26,6 +26,18 @@
 // invoice por `number`. Referencias que no matchean (p.ej. links de
 // pago BYOA de E3B) quedan solo en el ledger.
 //
+// Rama BYOA (T3B.4): si `event.data.transaction.payment_link_id`
+// matchea una fila de `payment_links` (lookup GLOBAL por
+// gateway_link_id — la fila identifica la cuenta dueña), la firma se
+// verifica con el `webhook_secret_enc` de ESA cuenta (claves del
+// cliente, 065), NO con WOMPI_WEBHOOK_SECRET. Sin secret guardado →
+// 401 fail-closed + log operatorio (el onboarding H4 instruye
+// configurarlo en Ajustes → Pagos); firma inválida → 401. Los DOS
+// 401 devuelven el mismo body genérico (indistinguibles sin
+// autenticar); el detalle vive solo en el log server-side. Link
+// desconocido → cae al flujo de suscripción de abajo intacto. La
+// reconciliación vive en src/lib/wompi/reconcile.ts.
+//
 // Escrituras solo con service role (modelo 061); las RPCs de billing
 // no se usan acá — son updates directos de tablas que el cliente
 // jamás puede escribir (RLS SELECT-only).
@@ -35,6 +47,13 @@ import { after, NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/billing/admin-client";
 import { readCappedBody } from "@/lib/whatsapp/webhook-body";
+import { getWompiSecrets } from "@/lib/wompi/byoa-config";
+import {
+  extractPaymentLinkId,
+  findPaymentLinkByGatewayId,
+  processByoaEvent,
+  recordEvent,
+} from "@/lib/wompi/reconcile";
 import {
   verifyEventSignature,
   type WompiEventEnvelope,
@@ -72,17 +91,6 @@ export function baseReference(reference: string): string {
 }
 
 export async function POST(request: Request) {
-  const secret = process.env.WOMPI_WEBHOOK_SECRET?.trim();
-  if (!secret) {
-    console.error(
-      "[wompi webhook] WOMPI_WEBHOOK_SECRET no configurado — rechazando evento",
-    );
-    return NextResponse.json(
-      { error: "Webhook de pagos no configurado" },
-      { status: 503 },
-    );
-  }
-
   const raw = await readCappedBody(request);
   if (raw === null) {
     return NextResponse.json(
@@ -99,6 +107,71 @@ export async function POST(request: Request) {
   }
 
   const headerChecksum = request.headers.get("x-event-checksum");
+
+  // ------------------------------------------------------------
+  // Rama BYOA (T3B.4): el payment_link_id identifica la fila del
+  // ledger y la fila identifica la cuenta, cuya clave de eventos
+  // (webhook_secret_enc, 065) es la que firma este evento. Un link
+  // desconocido NO es error: cae al flujo de suscripción de abajo.
+  // Un fallo de decrypt de getWompiSecrets se propaga (500) —
+  // preferimos el reintento de Wompi antes que procesar sin
+  // autenticar (fail-closed, espejo de byoa-config).
+  // ------------------------------------------------------------
+  const paymentLinkId = extractPaymentLinkId(event);
+  if (paymentLinkId) {
+    const link = await findPaymentLinkByGatewayId(
+      supabaseAdmin(),
+      paymentLinkId,
+    );
+    if (link) {
+      const secrets = await getWompiSecrets(link.account_id);
+      if (!secrets?.webhookSecret) {
+        // Fail-closed: sin secret guardado no hay forma de autenticar
+        // el evento. Log operatorio — el onboarding (H4) instruye al
+        // cliente a configurar el secret de eventos en Ajustes → Pagos.
+        console.error(
+          `[wompi webhook][BYOA] cuenta ${link.account_id} sin webhook secret guardado — evento ${paymentLinkId} rechazado (fail-closed); configurar en Ajustes → Pagos (onboarding H4)`,
+        );
+        // L3: body IDÉNTICO al de firma inválida — un 401 distinguible
+        // permitiría sondear existencia de links/secrets sin autenticar.
+        // El detalle (qué falló y de qué cuenta) vive solo en el log.
+        return NextResponse.json(
+          { error: "Firma inválida" },
+          { status: 401 },
+        );
+      }
+      if (!verifyEventSignature(event, secrets.webhookSecret, headerChecksum)) {
+        console.warn(
+          `[wompi webhook][BYOA] firma inválida para la cuenta ${link.account_id} — evento rechazado`,
+        );
+        return NextResponse.json(
+          { error: "Firma inválida" },
+          { status: 401 },
+        );
+      }
+      const byoaEventId = buildEventId(event);
+      after(async () => {
+        await processByoaEvent(event, byoaEventId, link);
+      });
+      return NextResponse.json({ received: true });
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Flujo de suscripción partrio (T3A.2): firma con el secret de
+  // eventos de NUESTRA cuenta (env).
+  // ------------------------------------------------------------
+  const secret = process.env.WOMPI_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    console.error(
+      "[wompi webhook] WOMPI_WEBHOOK_SECRET no configurado — rechazando evento",
+    );
+    return NextResponse.json(
+      { error: "Webhook de pagos no configurado" },
+      { status: 503 },
+    );
+  }
+
   if (!verifyEventSignature(event, secret, headerChecksum)) {
     console.warn("[wompi webhook] firma inválida — evento rechazado");
     return NextResponse.json({ error: "Firma inválida" }, { status: 401 });
@@ -120,33 +193,15 @@ async function processEvent(
 ): Promise<void> {
   const db = supabaseAdmin();
 
-  // Capa 1 de idempotencia: el ledger. upsert + ignoreDuplicates
-  // (patrón del webhook de WhatsApp, issue #367) → data vacío
-  // significa "ya lo habíamos recibido".
-  const { data: inserted, error: insertError } = await db
-    .from("wompi_events")
-    .upsert(
-      {
-        event_id: eventId,
-        event: event.event,
-        environment: event.environment ?? null,
-        payload: event as unknown as Record<string, unknown>,
-        received_at: new Date().toISOString(),
-      },
-      { onConflict: "event_id", ignoreDuplicates: true },
-    )
-    .select("event_id");
-
-  if (insertError) {
-    console.error("[wompi webhook] ledger insert falló:", insertError);
-    return;
-  }
-  if (!Array.isArray(inserted) || inserted.length === 0) {
-    console.log(`[wompi webhook] evento duplicado ignorado: ${eventId}`);
-    return;
-  }
-
   try {
+    // Capa 1 de idempotencia: el ledger (helper compartido con la rama
+    // BYOA — upsert + ignoreDuplicates, patrón del webhook de WhatsApp,
+    // issue #367). false significa "ya lo habíamos recibido" (o falló
+    // el insert): en ambos casos no se procesa. DENTRO del try (T7):
+    // un throw del driver no puede escapar del callback de after().
+    const isNew = await recordEvent(db, event, eventId);
+    if (!isNew) return;
+
     if (event.event === "transaction.updated") {
       await processTransaction(event, db);
     }
@@ -182,8 +237,9 @@ async function processTransaction(
     .maybeSingle();
 
   if (!invoice) {
-    // No es una transacción de suscripción partrio (p.ej. link de pago
-    // BYOA — E3B extenderá este webhook con ese matching).
+    // No es una transacción de suscripción partrio. Los links BYOA
+    // tienen su propia rama en el POST (reconcile.ts) y solo llegan
+    // acá si el payment_link_id no matcheó ninguna fila del ledger.
     return;
   }
   const inv = invoice as InvoiceRow;
