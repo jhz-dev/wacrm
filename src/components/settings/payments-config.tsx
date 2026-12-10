@@ -46,6 +46,7 @@ import {
   buildSavePayload,
   connectionState,
   EMPTY_PAYMENTS_FORM,
+  shouldResetForm,
   validatePaymentsForm,
   type PaymentsFormState,
   type WompiConfigViewDto,
@@ -95,8 +96,15 @@ export function PaymentsConfig() {
 
   useEffect(() => {
     if (!accountId) return;
-    if (loadedAccountIdRef.current !== accountId) {
+    if (shouldResetForm(loadedAccountIdRef.current, accountId)) {
+      // Cuenta nueva (o primera carga): el form NO debe conservar
+      // claves tipeadas para la cuenta anterior.
       loadedAccountIdRef.current = accountId;
+      setForm(EMPTY_PAYMENTS_FORM);
+      setTestResult(null);
+    } else if (loadedAccountIdRef.current === accountId && reloadKey === 0) {
+      // Misma cuenta y sin retry explícito → sin refetch redundante.
+      return;
     }
     void fetchConfig();
   }, [accountId, reloadKey, fetchConfig]);

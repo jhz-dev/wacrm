@@ -12,6 +12,7 @@ import {
   buildSavePayload,
   connectionState,
   EMPTY_PAYMENTS_FORM,
+  shouldResetForm,
   validatePaymentsForm,
 } from "./payments-form-logic";
 
@@ -108,5 +109,25 @@ describe("connectionState", () => {
     expect(
       connectionState({ ...CONNECTED_VIEW, status: "disconnected" }),
     ).toBe("disconnected");
+  });
+});
+
+describe("shouldResetForm", () => {
+  it("primera carga (prev null) con cuenta → resetea", () => {
+    expect(shouldResetForm(null, "acc-1")).toBe(true);
+  });
+
+  it("misma cuenta → NO resetea (el form en vuelo sobrevive)", () => {
+    expect(shouldResetForm("acc-1", "acc-1")).toBe(false);
+  });
+
+  it("cambio de cuenta → resetea (nunca mostrar claves de otra cuenta)", () => {
+    expect(shouldResetForm("acc-1", "acc-2")).toBe(true);
+  });
+
+  it("sin cuenta nueva (null/undefined/'') → NO resetea", () => {
+    expect(shouldResetForm("acc-1", null)).toBe(false);
+    expect(shouldResetForm("acc-1", undefined)).toBe(false);
+    expect(shouldResetForm("acc-1", "")).toBe(false);
   });
 });

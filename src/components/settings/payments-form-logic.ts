@@ -67,6 +67,22 @@ export function buildSavePayload(
 }
 
 /**
+ * ¿Debe el effect de carga resetear el formulario? Solo cuando la
+ * cuenta CAMBIÓ (o se carga por primera vez): un cambio de cuenta en
+ * caliente — ownership transfer, multi-cuenta — no debe dejar claves
+ * tipeadas para la cuenta anterior en pantalla, ni mostrar su estado.
+ * Misma cuenta (o cuenta aún sin resolver) → false: el refetch lo
+ * dispara el retry explícito, no este guard.
+ */
+export function shouldResetForm(
+  prevAccountId: string | null,
+  nextAccountId: string | null | undefined,
+): boolean {
+  if (!nextAccountId) return false;
+  return prevAccountId !== nextAccountId;
+}
+
+/**
  * Estado de conexión para la UI. Fail-closed: sin vista (cargando /
  * error de carga) o sin llave privada guardada → 'disconnected',
  * aunque la fila diga 'connected'.
