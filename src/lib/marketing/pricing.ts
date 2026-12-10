@@ -123,6 +123,49 @@ export interface PlanRowsResult {
 export type PlanRowsSource = () => Promise<PlanRowsResult>;
 
 /**
+ * Forma estructural mínima del chain de PostgREST que usa la fuente
+ * (`from().select().eq().order()`). El SupabaseClient real satisface
+ * esta interfaz; los tests inyectan un fake sin traer supabase-js.
+ */
+export interface PlanRowsQuery {
+  eq(column: string, value: unknown): PlanRowsQuery;
+  order(column: string): PromiseLike<{
+    data: unknown;
+    error: { message: string } | null;
+  }>;
+}
+
+export interface PlanRowsClient {
+  from(table: string): { select(columns: string): PlanRowsQuery };
+}
+
+const PLAN_COLUMNS =
+  'id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, sort_order';
+
+/**
+ * Adaptador cliente → fuente. Cliente null (env ausente, ver
+ * createAnonClient) → fuente null → loadPricingTiers cae al
+ * catálogo espejo. Usa el cliente ANÓNIMO: /pricing es pública y
+ * no debe tocar cookies (mantendría la ruta en render dinámico).
+ */
+export function planRowsSource(
+  client: PlanRowsClient | null
+): PlanRowsSource | null {
+  if (!client) return null;
+  return async () => {
+    const { data, error } = await client
+      .from('plans')
+      .select(PLAN_COLUMNS)
+      .eq('is_active', true)
+      .order('sort_order');
+    return {
+      rows: (data ?? null) as PlanRow[] | null,
+      error: error ? error.message : null,
+    };
+  };
+}
+
+/**
  * Carga de los tiers de /pricing con la fuente inyectada. La página
  * es pública y nunca debe verse vacía: error del gateway, fuente que
  * lanza, filas ausentes o 100% inválidas → catálogo espejo. Fuente

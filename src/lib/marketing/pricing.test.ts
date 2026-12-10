@@ -15,6 +15,7 @@ import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
 import {
   catalogTiers,
   loadPricingTiers,
+  planRowsSource,
   toPricingTier,
   toPricingTiers,
   type PlanRow,
@@ -237,5 +238,89 @@ describe('loadPricingTiers (comportamiento de la carga de /pricing)', () => {
     const tiers = await loadPricingTiers(source);
     expect(source).toHaveBeenCalledTimes(1);
     expect(tiers.map((t) => t.id)).toEqual(['starter', 'pro', 'business']);
+  });
+});
+
+// ============================================================
+// planRowsSource — adaptador cliente anon → PlanRowsSource.
+// La página /pricing lo compone con createAnonClient() (sin
+// cookies → render cacheable); el chequeo de env vive en
+// createAnonClient, que devuelve null y acá se propaga como
+// fuente nula (→ catálogo espejo vía loadPricingTiers).
+// ============================================================
+
+/** Fake estructural del chain de PostgREST que usa la fuente. */
+function fakePlanClient(result: {
+  data?: PlanRow[] | null;
+  error?: { message: string } | null;
+}) {
+  const calls: string[] = [];
+  const filter = {
+    eq: (column: string, value: unknown) => {
+      calls.push(`eq(${column},${String(value)})`);
+      return filter;
+    },
+    order: (column: string) => {
+      calls.push(`order(${column})`);
+      return Promise.resolve({
+        data: result.data ?? null,
+        error: result.error ?? null,
+      });
+    },
+  };
+  const client = {
+    from: (table: string) => ({
+      select: (columns: string) => {
+        calls.push(`from(${table})`);
+        calls.push(`select(${columns})`);
+        return filter;
+      },
+    }),
+  };
+  return { client, calls };
+}
+
+describe('planRowsSource (adaptador del cliente anon)', () => {
+  it('cliente null (sin env) → fuente null', () => {
+    expect(planRowsSource(null)).toBeNull();
+  });
+
+  it('consulta planes activos ordenados y devuelve las filas', async () => {
+    const { client, calls } = fakePlanClient({ data: [starterRow()] });
+    const source = planRowsSource(client)!;
+    expect(source).not.toBeNull();
+
+    const result = await source();
+
+    expect(result.error).toBeNull();
+    expect(result.rows).toEqual([starterRow()]);
+    expect(calls[0]).toBe('from(plans)');
+    expect(calls[1]).toContain('price_cop_monthly');
+    expect(calls).toContain('eq(is_active,true)');
+    expect(calls).toContain('order(sort_order)');
+  });
+
+  it('error del gateway → se propaga como mensaje, sin filas', async () => {
+    const { client } = fakePlanClient({
+      error: { message: 'relation "plans" does not exist' },
+    });
+    const result = await planRowsSource(client)!();
+    expect(result).toEqual({
+      rows: null,
+      error: 'relation "plans" does not exist',
+    });
+  });
+
+  it('data null sin error → rows null (loadPricingTiers cae al catálogo)', async () => {
+    const { client } = fakePlanClient({ data: null });
+    const tiers = await loadPricingTiers(planRowsSource(client));
+    expect(tiers).toEqual(catalogTiers());
+  });
+
+  it('extremo a extremo: cliente con las 3 filas del seed → tiers de la DB', async () => {
+    const { client } = fakePlanClient({ data: seedTiers });
+    const tiers = await loadPricingTiers(planRowsSource(client));
+    expect(tiers.map((t) => t.id)).toEqual(['starter', 'pro', 'business']);
+    expect(tiers[0].priceCopMonthly).toBe(90_000);
   });
 });
