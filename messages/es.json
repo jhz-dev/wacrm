@@ -2983,5 +2983,17 @@
       "metaApiStatus": "Error de la API de Meta: {status}",
       "syncFailed": "Error al sincronizar las plantillas"
     }
+  },
+  "Billing": {
+    "gate": {
+      "denied": "Tu plan no incluye {module}. Mejora tu plan en Configuración → Facturación para poder usarlo."
+    },
+    "modules": {
+      "crm_ai": "IA conversacional",
+      "collections": "Cobranza",
+      "scheduling": "Agendamiento",
+      "dian": "Facturación DIAN",
+      "parser": "Parser de documentos"
+    }
   }
 }

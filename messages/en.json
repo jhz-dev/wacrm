@@ -2983,5 +2983,17 @@
       "metaApiStatus": "Meta API error: {status}",
       "syncFailed": "Failed to sync templates"
     }
+  },
+  "Billing": {
+    "gate": {
+      "denied": "Your plan doesn't include {module}. Upgrade your plan under Settings → Billing to use it."
+    },
+    "modules": {
+      "crm_ai": "Conversational AI",
+      "collections": "Collections",
+      "scheduling": "Scheduling",
+      "dian": "DIAN e-invoicing",
+      "parser": "Document parser"
+    }
   }
 }

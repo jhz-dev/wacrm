@@ -2983,5 +2983,17 @@
       "metaApiStatus": "Erro da API da Meta: {status}",
       "syncFailed": "Falha ao sincronizar os modelos"
     }
+  },
+  "Billing": {
+    "gate": {
+      "denied": "Seu plano não inclui {module}. Faça upgrade do seu plano em Configurações → Faturamento para usá-lo."
+    },
+    "modules": {
+      "crm_ai": "IA conversacional",
+      "collections": "Cobrança",
+      "scheduling": "Agendamento",
+      "dian": "Faturamento DIAN",
+      "parser": "Parser de documentos"
+    }
   }
 }
