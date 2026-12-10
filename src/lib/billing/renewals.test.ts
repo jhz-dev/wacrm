@@ -369,15 +369,29 @@ describe("runDailyBilling — dunning (D9: reintentos días 1/3/5)", () => {
     expect(calls[0].args.reference).toBe("SUB-2027-000001-R3");
   });
 
-  it("4.º cobro fallido → invoice failed + past_due + notificación", async () => {
+  it("agotar los 4 intentos → TRANSICIÓN active→past_due + invoice failed + notificación (F3)", async () => {
+    // FIX F3 (test): el fixture ANTERIOR nacía past_due y esperaba
+    // past_due — autoconfirmado, no probaba la transición. Ahora la sub
+    // nace `active` con el período vencido y se agotan los intentos.
     const { db, state } = makeDb({
-      subscriptions: [dueSub({ status: "past_due" })],
+      subscriptions: [dueSub()], // nace ACTIVE, período venció el 01-09
       invoices: [openInvoice({ attempts: 3, last_attempt_at: "2027-01-12T12:00:00Z" })],
     });
     const { gw, calls } = declinedGateway();
-    const report = await runDailyBilling(db, gw, new Date("2027-01-14T12:00:00Z")); // día +5
+
+    // Barrera negativa: día +4 (entre el 3.º y el 5.º día del schedule
+    // 0/1/3/5) NO se cobra.
+    await runDailyBilling(db, gw, new Date("2027-01-13T12:00:00Z"));
+    expect(calls).toHaveLength(0);
+    expect(state.subscriptions[0].status).toBe("active"); // todavía no penalizada
+    expect(state.invoices[0].status).toBe("open");
+
+    // Día +5: 4.º intento → agotado.
+    const report = await runDailyBilling(db, gw, new Date("2027-01-14T12:00:00Z"));
+    expect(calls).toHaveLength(1);
     expect(calls[0].args.reference).toBe("SUB-2027-000001-R4");
     expect(state.invoices[0].status).toBe("failed");
+    // La TRANSICIÓN es la prueba: active → past_due al agotar.
     expect(state.subscriptions[0].status).toBe("past_due");
     expect(
       state.notifications.some((n) => n.type === "billing_payment_failed"),
