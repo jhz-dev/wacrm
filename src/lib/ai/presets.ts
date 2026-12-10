@@ -92,8 +92,11 @@ export function buildPartrioSystemPrompt(businessName?: string | null): string {
  * not paper over a missing key at load time.
  *
  * Defaults are conservative: `isActive` on (a key was supplied on
- * purpose), `autoReplyEnabled` off until the account opts in. Any field
- * can be overridden — e.g. a different OpenRouter model — without
+ * purpose), `autoReplyEnabled` off until the account opts in, and the
+ * system prompt is the RESOLVED template with a neutral identity —
+ * never the raw `{{NOMBRE_NEGOCIO}}` placeholder. Any field can be
+ * overridden — e.g. a different OpenRouter model, or
+ * `buildPartrioSystemPrompt(name)` for a known business — without
  * touching this file.
  */
 export function buildPresetAiConfig(
@@ -110,7 +113,7 @@ export function buildPresetAiConfig(
     model: PRESET_PARTRIO.model,
     baseUrl: PRESET_PARTRIO.baseUrl,
     apiKey,
-    systemPrompt: PRESET_PARTRIO.systemPrompt,
+    systemPrompt: buildPartrioSystemPrompt(),
     isActive: true,
     autoReplyEnabled: false,
     autoReplyMaxPerConversation: 3,

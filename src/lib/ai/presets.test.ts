@@ -94,7 +94,9 @@ describe('buildPresetAiConfig', () => {
     expect(config.model).toBe(PRESET_PARTRIO.model)
     expect(config.baseUrl).toBe(PRESET_PARTRIO.baseUrl)
     expect(config.apiKey).toBe('sk-or-v1-test')
-    expect(config.systemPrompt).toBe(PRESET_PARTRIO.systemPrompt)
+    // The default prompt is the RESOLVED template (neutral identity),
+    // never the raw one with {{NOMBRE_NEGOCIO}} in it.
+    expect(config.systemPrompt).toBe(buildPartrioSystemPrompt())
     // Conservative defaults: AI on (a key was supplied on purpose),
     // auto-reply off until the account explicitly opts in.
     expect(config.isActive).toBe(true)
@@ -118,6 +120,13 @@ describe('buildPresetAiConfig', () => {
 
   it('rejects a blank API key — the preset deliberately ships no secret', () => {
     expect(() => buildPresetAiConfig('   ')).toThrow(/api key/i)
+  })
+
+  it('never persists an unresolved placeholder in the default systemPrompt', () => {
+    const config = buildPresetAiConfig('sk-test')
+    expect(config.systemPrompt).not.toContain('{{')
+    expect(config.systemPrompt).toMatch(/este negocio/i)
+    expect(config.systemPrompt).toBe(buildPartrioSystemPrompt())
   })
 })
 
