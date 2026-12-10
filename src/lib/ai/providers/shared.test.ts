@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mergeConsecutive, toOpenAiWireContent } from './shared'
+import { mergeConsecutive, parseOpenAiToolCalls, toOpenAiWireContent } from './shared'
 import type { ChatMessage } from '../types'
 
 describe('mergeConsecutive — multimodal', () => {
@@ -94,5 +94,106 @@ describe('toOpenAiWireContent', () => {
       { type: 'image_url', image_url: { url: 'data:image/png;base64,BBB' } },
       { type: 'image_url', image_url: { url: 'https://cdn/x.jpg', detail: 'high' } },
     ])
+  })
+})
+
+// ------------------------------------------------------------
+// Tool loop (T4.4): mergeConsecutive jamás fusiona turnos con
+// metadata de tools (los ids tool_call/tool_use emparejan 1:1 con
+// turnos del provider) y los helpers de serialización OpenAI.
+// ------------------------------------------------------------
+
+describe('mergeConsecutive — tool loop', () => {
+  const assistantToolCall: ChatMessage = {
+    role: 'assistant',
+    content: '',
+    toolCalls: [{ id: 'call_1', name: 'create_payment_link', args: { amount_cents: 100 } }],
+  }
+  const toolResult: ChatMessage = {
+    role: 'tool',
+    content: '{"ok":true}',
+    toolCallId: 'call_1',
+  }
+
+  it('no fusiona dos turnos tool consecutivos (resultados paralelos)', () => {
+    const out = mergeConsecutive([
+      { role: 'user', content: 'dos cobros' },
+      assistantToolCall,
+      toolResult,
+      { ...toolResult, toolCallId: 'call_2', content: '{"ok":false}' },
+    ])
+    expect(out).toHaveLength(4)
+    expect(out[2].toolCallId).toBe('call_1')
+    expect(out[3].toolCallId).toBe('call_2')
+  })
+
+  it('J2 FIX 4: fusiona assistant plain + assistant(toolCalls) preservando texto y metadata', () => {
+    // Un contexto terminado en assistant seguido del assistant(tool_calls)
+    // del loop produciría DOS assistants consecutivos → 400 en Anthropic.
+    // La fusión correcta preserva el contenido (parts-aware) y los toolCalls.
+    const out = mergeConsecutive([
+      { role: 'user', content: 'hola' },
+      { role: 'assistant', content: 'texto previo' },
+      assistantToolCall,
+    ])
+    expect(out).toHaveLength(2)
+    expect(out[1].role).toBe('assistant')
+    // El content vacío del turno de loop no aporta separadores fantasma.
+    expect(out[1].content).toBe('texto previo')
+    expect(out[1].toolCalls).toEqual(assistantToolCall.toolCalls)
+  })
+
+  it('J2 FIX 4: dos assistants CON toolCalls nunca se fusionan (sus results emparejan por id)', () => {
+    const out = mergeConsecutive([
+      { role: 'user', content: 'hola' },
+      assistantToolCall,
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call_2', name: 'create_payment_link', args: {} }],
+      },
+    ])
+    expect(out).toHaveLength(3)
+    expect(out[1].toolCalls?.[0].id).toBe('call_1')
+    expect(out[2].toolCalls?.[0].id).toBe('call_2')
+  })
+
+  it('preserva toolCalls/toolCallId en la copia de salida', () => {
+    const out = mergeConsecutive([{ role: 'user', content: 'x' }, assistantToolCall, toolResult])
+    expect(out[1].toolCalls).toEqual(assistantToolCall.toolCalls)
+    expect(out[2].toolCallId).toBe('call_1')
+  })
+
+  it('turnos plain siguen fusionándose igual que siempre', () => {
+    const out = mergeConsecutive([
+      { role: 'user', content: 'a' },
+      { role: 'user', content: 'b' },
+    ])
+    expect(out).toEqual([{ role: 'user', content: 'a\n\nb' }])
+  })
+})
+
+describe('parseOpenAiToolCalls', () => {
+  it('parsea arguments JSON y sintetiza ids ausentes con el índice', () => {
+    const out = parseOpenAiToolCalls([
+      { id: 'call_1', type: 'function', function: { name: 't1', arguments: '{"a":1}' } },
+      { type: 'function', function: { name: 't2', arguments: '{}' } },
+    ])
+    expect(out).toEqual([
+      { id: 'call_1', name: 't1', args: { a: 1 } },
+      { id: 'call_1', name: 't2', args: {} },
+    ])
+  })
+
+  it('arguments rotos → args {} (el executor valida y responde ES)', () => {
+    const out = parseOpenAiToolCalls([
+      { id: 'c', function: { name: 't', arguments: '{roto' } },
+    ])
+    expect(out).toEqual([{ id: 'c', name: 't', args: {} }])
+  })
+
+  it('sin tool_calls o lista vacía → undefined', () => {
+    expect(parseOpenAiToolCalls(undefined)).toBeUndefined()
+    expect(parseOpenAiToolCalls([])).toBeUndefined()
   })
 })

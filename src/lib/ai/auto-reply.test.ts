@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({
   getMediaUrl: vi.fn(),
   downloadMedia: vi.fn(),
   transcribeAudio: vi.fn(),
+  // Collections tooling (T4.4): gating por módulo + executor de la tool.
+  hasModule: vi.fn(),
+  executeCreatePaymentLink: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -33,6 +36,13 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+vi.mock('@/lib/billing/subscription', () => ({ hasModule: h.hasModule }))
+vi.mock('./tools/payment-link', async (importOriginal) => {
+  // La definición REAL de la tool viaja al assert (name/parameters);
+  // solo el executor (DB/Wompi) se fakea.
+  const actual = await importOriginal<typeof import('./tools/payment-link')>()
+  return { ...actual, executeCreatePaymentLink: h.executeCreatePaymentLink }
+})
 vi.mock('./transcribe', async (importOriginal) => {
   // Keep the REAL constants, classes and env helpers (STT_MAX_AUDIO_BYTES,
   // TranscribeError, sttTotalTimeoutMs, sttConfigured); only the provider
@@ -138,6 +148,7 @@ vi.mock('./admin-client', () => ({
 
 import { dispatchInboundToAiReply } from './auto-reply'
 import { AUDIO_STT_FAILURE_REPLY } from './defaults'
+import { PAYMENT_LINK_TOOL } from './tools/payment-link'
 // The './transcribe' mock spreads the real module, so this is the real
 // class — `instanceof` in the dispatch's failure classifier sees it.
 import { TranscribeError } from './transcribe'
@@ -210,6 +221,9 @@ beforeEach(() => {
     contentType: 'audio/ogg',
   })
   h.transcribeAudio.mockResolvedValue({ text: 'hola, quiero precios' })
+  // Sin módulo por defecto: el dispatch histórico no ofrece tools.
+  h.hasModule.mockResolvedValue(false)
+  h.executeCreatePaymentLink.mockResolvedValue({ ok: true, url: 'https://x' })
 })
 
 afterEach(() => {
@@ -747,5 +761,118 @@ describe('dispatchInboundToAiReply — deployment vs per-message STT failures', 
     expect(h.state.updates).toHaveLength(0)
     expect(error.mock.calls[0][0]).toContain('stt_invalid_key')
     error.mockRestore()
+  })
+})
+
+describe('dispatchInboundToAiReply — collections tooling (T4.4)', () => {
+  it('sin módulo collections → generateReply SIN tools (comportamiento histórico)', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.hasModule).toHaveBeenCalledWith('acct-1', 'collections')
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+  })
+
+  it('con módulo → tools [create_payment_link] + executeTool cableado', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toEqual([PAYMENT_LINK_TOOL])
+    expect(genArgs.tools[0].name).toBe('create_payment_link')
+    expect(typeof genArgs.executeTool).toBe('function')
+  })
+
+  it('executeTool delega en el executor con las deps del turno', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    const toolResult = await genArgs.executeTool('create_payment_link', {
+      amount_cents: 5000,
+    })
+    expect(h.executeCreatePaymentLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        senderUserId: 'user-1',
+        inboundMessageId: 'wamid.inbound-1',
+      }),
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(toolResult).toEqual({ ok: true, url: 'https://x' })
+  })
+
+  it('fail-closed: hasModule que rechaza → sin tools y la respuesta igual sale', async () => {
+    h.hasModule.mockRejectedValue(new Error('billing db down'))
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
+  it('el gate de módulo corre después de los gates de elegibilidad (sin RPC extra en no-ops)', async () => {
+    h.state.conv = {
+      assigned_agent_id: 'agent-9',
+      ai_autoreply_disabled: false,
+      ai_reply_count: 0,
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.hasModule).not.toHaveBeenCalled()
+  })
+
+  it('el resto del dispatch queda intacto con tools activos (send + metering)', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
+    )
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'increment_usage',
+      'claim_ai_reply_slot',
+    ])
+  })
+})
+
+describe('dispatchInboundToAiReply — toolDeps con guard de turno obsoleto (J2 FIX 5)', () => {
+  it('toolDeps lleva hasNewerInbound cableado al guard del dispatch', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: () => Promise<boolean>
+    }
+    expect(typeof deps.hasNewerInbound).toBe('function')
+    // latestInbound default = el mismo wamid del turno → no obsoleto.
+    await expect(deps.hasNewerInbound!()).resolves.toBe(false)
+  })
+
+  it('hasNewerInbound del toolDeps detecta un inbound más nuevo', async () => {
+    h.hasModule.mockResolvedValue(true)
+    h.state.latestInbound = [{ message_id: 'wamid.mas-nuevo' }]
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: () => Promise<boolean>
+    }
+    await expect(deps.hasNewerInbound!()).resolves.toBe(true)
+  })
+
+  it('sin inboundMessageId no se ofrece el guard (undefined)', async () => {
+    h.hasModule.mockResolvedValue(true)
+    const { inboundMessageId: _omit, ...legacyArgs } = ARGS
+    void _omit
+    await dispatchInboundToAiReply(legacyArgs)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    await genArgs.executeTool('create_payment_link', { amount_cents: 100 })
+    const deps = h.executeCreatePaymentLink.mock.calls[0][0] as {
+      hasNewerInbound?: unknown
+    }
+    expect(deps.hasNewerInbound).toBeUndefined()
   })
 })

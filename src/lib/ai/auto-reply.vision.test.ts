@@ -32,6 +32,11 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+// Collections tooling (T4.4): estos tests no ejercitan tools — el gate
+// de módulo queda en false (fail-closed) y el dispatch no ofrece tools.
+vi.mock('@/lib/billing/subscription', () => ({
+  hasModule: vi.fn(async () => false),
+}))
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,

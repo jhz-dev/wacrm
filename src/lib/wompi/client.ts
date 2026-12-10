@@ -246,6 +246,17 @@ function assertAcceptance(
   }
 }
 
+/** Deadline por request al gateway (J2 FIX 2a). Default 15s — Wompi
+ *  responde en <2s sano; 15s es holgado para sandbox lento y corta a
+ *  tiempo un cuelgue antes de congelar el turno del bot (que corre
+ *  dentro del after() del webhook). Override: env `WOMPI_TIMEOUT_MS`. */
+const DEFAULT_WOMPI_TIMEOUT_MS = 15_000;
+
+export function wompiTimeoutMs(env: EnvLike = process.env): number {
+  const raw = Number(env.WOMPI_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_WOMPI_TIMEOUT_MS;
+}
+
 export class WompiClient {
   constructor(private readonly cfg: WompiConfig) {}
 
@@ -259,14 +270,34 @@ export class WompiClient {
   ): Promise<T> {
     const { method = "GET", body, auth = "private" } = opts;
     const key = auth === "private" ? this.cfg.privateKey : this.cfg.publicKey;
-    const res = await fetch(`${this.cfg.baseUrl}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    // J2 FIX 2a: toda request al gateway lleva deadline. Un Wompi
+    // colgado congelaba el turno (suscripción o tool de IA BYOA) sin
+    // cota; el abort se traduce a WompiApiError(408) — el mismo error
+    // manejado que un rechazo HTTP, así createCollectionLink lo mapea
+    // a gateway_error y la tool a un result ES, nunca a un crash.
+    const timeoutMs = wompiTimeoutMs();
+    let res: Response;
+    try {
+      res = await fetch(`${this.cfg.baseUrl}${path}`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      if (
+        (err instanceof DOMException || err instanceof Error) &&
+        err.name === "TimeoutError"
+      ) {
+        throw new WompiApiError(408, {
+          error: `Wompi no respondió en ${timeoutMs}ms (timeout)`,
+        });
+      }
+      throw err;
+    }
     const payload = (await res.json().catch(() => null)) as T | null;
     if (!res.ok) {
       throw new WompiApiError(res.status, payload);

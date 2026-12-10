@@ -70,9 +70,106 @@ export type ContentPart = TextContentPart | ImageUrlContentPart
 
 export type MessageContent = string | ContentPart[]
 
+/**
+ * Tool call the model asked for, normalized across providers (OpenAI
+ * `tool_calls[].function` / Anthropic `tool_use` blocks). `id` is the
+ * provider's call id, echoed back on the result turn so the provider
+ * can pair request → response.
+ */
+export interface ToolCallRequest {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
+/**
+ * A conversation turn. Roles:
+ *  - `user` / `assistant` — the historical shape (string or parts).
+ *  - `assistant` + `toolCalls` — the model requested tool calls; the
+ *    provider adapters re-serialize it (OpenAI `tool_calls`, Anthropic
+ *    `tool_use` blocks).
+ *  - `tool` + `toolCallId` — the execution result for one call, fed
+ *    back to the model (OpenAI `role:'tool'`, Anthropic `tool_result`
+ *    block inside a `user` turn). `content` is the JSON-stringified
+ *    result.
+ *
+ * Tool turns only ever exist inside the `generateReply` tool loop —
+ * persisted contexts never carry them, so every pre-tools call site
+ * keeps working untouched.
+ */
 export interface ChatMessage {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'tool'
   content: MessageContent
+  /** Assistant turn only: the tool calls the model requested. */
+  toolCalls?: ToolCallRequest[]
+  /** `tool` turn only: the call id this result answers. */
+  toolCallId?: string
+}
+
+/** True when the message carries tool-loop metadata (must never be
+ *  merged with its neighbours — the ids pair 1:1 with provider turns). */
+export function hasToolMeta(m: ChatMessage): boolean {
+  return m.role === 'tool' || m.toolCalls !== undefined || m.toolCallId !== undefined
+}
+
+// ------------------------------------------------------------
+// Tool calling (T4.4)
+//
+// Un subconjunto MÍNIMO y deliberado de JSON Schema: suficiente para
+// los dos formatos wire (OpenAI `function.parameters` y Anthropic
+// `input_schema` aceptan objetos JSON Schema planos), sin validador
+// propio — la validación de verdad vive en cada executor (nunca
+// confiamos en que el modelo respete el schema).
+// ------------------------------------------------------------
+
+/** Tipo escalar admitido en el schema de parámetros de una tool. */
+export type ToolParamType = 'string' | 'integer' | 'number' | 'boolean'
+
+export interface ToolPropertySchema {
+  type: ToolParamType
+  description?: string
+  minimum?: number
+  maximum?: number
+  enum?: string[]
+}
+
+export interface ToolParametersSchema {
+  type: 'object'
+  properties: Record<string, ToolPropertySchema>
+  required?: string[]
+}
+
+/** Una tool que el modelo puede llamar, provider-agnostic. */
+export interface ToolDefinition {
+  name: string
+  /** Qué hace y CUÁNDO usarla — es el prompt que guía al modelo. */
+  description: string
+  parameters: ToolParametersSchema
+}
+
+/**
+ * Callback que ejecuta una tool. Inyectado por el caller en
+ * `GenerateArgs.executeTool` — `generateReply` NO conoce
+ * implementaciones (ni collections, ni billing, ni DB): el loop
+ * serializa, ejecuta vía este callback y re-inyecta resultados.
+ * Debe devolver un valor JSON-serializable (el resultado que ve el
+ * modelo) y puede lanzar: el loop traduce el fallo a un resultado de
+ * error en español con reintento acotado, nunca a una excepción.
+ */
+export type ExecuteToolFn = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<unknown> | unknown
+
+/** Registro de una ejecución, para `GenerateResult.toolCalls` (log /
+ *  debugging / auditoría del turno). */
+export interface ToolCallRecord {
+  name: string
+  args: Record<string, unknown>
+  /** Resultado JSON-serializable inyectado al modelo (o el error ES). */
+  result?: unknown
+  /** True cuando la ejecución falló (throw) o la tool no existe. */
+  error?: boolean
 }
 
 /**
@@ -111,6 +208,9 @@ export interface AiUsage {
 export interface ProviderResult {
   text: string
   usage: AiUsage | null
+  /** Tool calls the model requested THIS round (only parsed when the
+    *  request carried `tools`; undefined otherwise). */
+  toolCalls?: ToolCallRequest[]
 }
 
 /** Outcome of a generation call. */
@@ -119,13 +219,17 @@ export interface GenerateResult {
   text: string
   /** True when the model asked to hand off to a human (auto-reply mode). */
   handoff: boolean
-  /** Provider token usage for this call, or null when unavailable. */
+  /** Provider token usage for this call, or null when unavailable.
+    *  With a tool loop, the SUM across every provider round. */
   usage: AiUsage | null
   /** The model that ACTUALLY served this call (FIX 3). Equals
     *  `config.model` except when an image turn was routed to a
     *  vision-capable fallback. Usage logging must record THIS, or cost
     *  attribution lies about which model burned the tokens. */
   modelUsed: string
+  /** Every tool execution of this generation, in order (loop record
+    *  for logging/audit). Undefined when no tool loop ran. */
+  toolCalls?: ToolCallRecord[]
 }
 
 /**

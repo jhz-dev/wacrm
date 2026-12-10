@@ -672,3 +672,24 @@ describe("helpers de sku/monto", () => {
     expect(parseAmountCents(undefined)).toBeNull();
   });
 });
+
+// J2 FIX 3 — el concepto del cobro tiene tope duro de 100 chars:
+// slice seco en el core (sin indicador), mismo límite que aplica la
+// tool de IA. Wompi y el ledger nunca reciben names sin cota.
+describe("POST /api/wompi/payment-links — tope de name (J2 FIX 3)", () => {
+  it("name de 150 chars → Wompi y ledger reciben 100 (slice seco)", async () => {
+    const longName = "A".repeat(150);
+    const res = await post({ ...VALID_BODY, name: longName });
+    expect(res.status).toBe(201);
+    expect(String(h.createLinkInputs[0].name)).toHaveLength(100);
+    expect(String(tables.payment_links[0].name)).toHaveLength(100);
+    expect(String(tables.payment_links[0].name)).toBe("A".repeat(100));
+  });
+
+  it("name de exactamente 100 chars → intacto", async () => {
+    const exactName = "B".repeat(100);
+    const res = await post({ ...VALID_BODY, name: exactName });
+    expect(res.status).toBe(201);
+    expect(String(h.createLinkInputs[0].name)).toBe(exactName);
+  });
+});

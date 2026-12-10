@@ -491,3 +491,89 @@ describe("paymentLinkUrl", () => {
     expect(paymentLinkUrl("x1")).toBe("https://checkout.wompi.co/l/x1");
   });
 });
+
+// ------------------------------------------------------------
+// J2 FIX 2a — timeout por request (WOMPI_TIMEOUT_MS, default 15s).
+// Un Wompi colgado no puede congelar el turno (suscripción ni BYOA):
+// el fetch central lleva AbortSignal.timeout y el cuelgue se traduce
+// a WompiApiError(408), que aguas arriba ya es un fallo manejado.
+// ------------------------------------------------------------
+
+import { wompiTimeoutMs } from "./client";
+
+describe("timeout por request (WOMPI_TIMEOUT_MS)", () => {
+  it("wompiTimeoutMs: default 15000, override por env, inválido → default", () => {
+    expect(wompiTimeoutMs({})).toBe(15_000);
+    expect(wompiTimeoutMs({ WOMPI_TIMEOUT_MS: "3000" })).toBe(3000);
+    expect(wompiTimeoutMs({ WOMPI_TIMEOUT_MS: "basura" })).toBe(15_000);
+    expect(wompiTimeoutMs({ WOMPI_TIMEOUT_MS: "-5" })).toBe(15_000);
+  });
+
+  it("toda request lleva un AbortSignal", async () => {
+    const client = new WompiClient(CONFIG);
+    await client.listPaymentLinks(1);
+    expect(lastCall().init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("fetch colgante → aborta y lanza WompiApiError(408)", async () => {
+    vi.stubEnv("WOMPI_TIMEOUT_MS", "25");
+    // Fetch que NUNCA resuelve por su cuenta: solo rechaza cuando la
+    // signal del cliente se aborta — el cuelgue real de Wompi.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = init.signal as AbortSignal;
+            signal.addEventListener("abort", () => {
+              const reason = signal.reason as Error;
+              reject(
+                Object.assign(new Error(reason?.message ?? "aborted"), {
+                  name: reason?.name ?? "AbortError",
+                }),
+              );
+            });
+          }),
+      ),
+    );
+    const client = new WompiClient(CONFIG);
+    await expect(client.createPaymentLink({
+      name: "Cobro",
+      description: "d",
+      singleUse: true,
+      amountInCents: 1000,
+    })).rejects.toMatchObject({ name: "WompiApiError", status: 408 });
+    vi.unstubAllEnvs();
+  });
+
+  it("aplica también al flujo BYOA vía createWompiClient", async () => {
+    vi.stubEnv("WOMPI_TIMEOUT_MS", "25");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = init.signal as AbortSignal;
+            signal.addEventListener("abort", () =>
+              reject(
+                Object.assign(new Error("timeout"), { name: "TimeoutError" }),
+              ),
+            );
+          }),
+      ),
+    );
+    const client = createWompiClient({
+      publicKey: "pub_test_x",
+      privateKey: "prv_test_x",
+    });
+    await expect(
+      client.createPaymentLink({
+        name: "Cobro",
+        description: "d",
+        singleUse: true,
+        amountInCents: 1000,
+      }),
+    ).rejects.toBeInstanceOf(WompiApiError);
+    vi.unstubAllEnvs();
+  });
+});

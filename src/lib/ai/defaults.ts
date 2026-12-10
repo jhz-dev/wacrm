@@ -81,6 +81,79 @@ export const AUDIO_STT_FAILURE_REPLY =
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024
 
+// ------------------------------------------------------------
+// Tool-calling loop (T4.4)
+// ------------------------------------------------------------
+
+/**
+ * Máximo de RONDAS de ejecución de tools por llamada a `generateReply`.
+ * Cada ronda = 1 respuesta del modelo con tool_calls + ejecución +
+ * re-injección de resultados. Agotadas las rondas, el loop hace UNA
+ * llamada final SIN tools para forzar una respuesta de texto (con
+ * warn). Cota de provider calls: TOOLS_MAX_ITERATIONS + 2 (inicial +
+ * rondas + final forzada). Es un número, no un env tunable: un modelo
+ * que pide tools en bucle está quemando la clave BYO del cliente y la
+ * cota es un guardrail de seguridad, no una preferencia.
+ */
+export const TOOLS_MAX_ITERATIONS = 3
+
+/**
+ * Tope TOTAL de ejecuciones de tools por `generateReply` (todas las
+ * rondas juntas). TOOLS_MAX_ITERATIONS acota rondas, pero una ronda
+ * puede traer N tool_calls paralelos: sin este tope, un modelo hostil
+ * con args distintos por call crearía N links REALES por ronda (cada
+ * uno con requestId distinto). Al agotarlo, los calls sobrantes se
+ * responden con un result ES de límite SIN ejecutar y el loop pasa a
+ * la llamada final sin tools. `parallel_tool_calls:false` (familia
+ * OpenAI) reduce la probabilidad del caso; este contador lo acota en
+ * duro para TODOS los providers.
+ */
+export const TOOLS_MAX_EXECUTIONS = 4
+
+/**
+ * Presupuesto global del turno CON tools, en ms. El timeout por
+ * llamada provider (`aiRequestTimeoutMs`) no basta: un loop de 3
+ * rondas puede quemar 3× ese valor y congelar el turno del cliente.
+ * Efectivo = min(aiRequestTimeoutMs(), toolsTurnBudgetMs()), medido
+ * desde el inicio de `generateReply` y repartido entre las llamadas
+ * del loop (cada llamada provider recibe el remanente como timeout).
+ * Agotado ⇒ corte + llamada final sin tools. Override: env
+ * `TOOLS_TURN_BUDGET_MS`.
+ */
+const DEFAULT_TOOLS_TURN_BUDGET_MS = 40_000
+
+export function toolsTurnBudgetMs(): number {
+  const raw = Number(process.env.TOOLS_TURN_BUDGET_MS)
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TOOLS_TURN_BUDGET_MS
+}
+
+/**
+ * Mensajes en ESPAÑOL que el loop inyecta como resultado de una tool
+ * fallida — los lee EL MODELO y debe comunicarlos al cliente (la
+ * conversación es con un consumidor final colombiano). Jamás
+ * incluimos el mensaje interno del fallo (podría filtrar detalles de
+ * infraestructura). `{name}` se reemplaza por el nombre de la tool.
+ */
+export const TOOL_EXECUTION_FAILED_ES =
+  'La herramienta "{name}" falló por un error interno al ejecutarse; la acción NO se completó. ' +
+  'Puedes intentar llamarla una vez más; si vuelve a fallar, responde al cliente sin usarla y sin prometer que la acción se realizó.'
+
+/** Segundo fallo consecutivo de la misma tool: el loop degrada a una
+ *  respuesta final sin tools; este texto guía esa respuesta. */
+export const TOOL_EXECUTION_FAILED_FINAL_ES =
+  'La herramienta "{name}" volvió a fallar y ya no está disponible en este turno; la acción NO se completó. ' +
+  'Responde al cliente en su idioma: explica con brevedad que no pudimos completar la acción en este momento y que una persona del equipo dará seguimiento.'
+
+/** El modelo pidió una tool que no le ofrecimos (alucinación). */
+export const TOOL_UNKNOWN_ES =
+  'La herramienta "{name}" no existe. Responde al cliente sin intentar usar herramientas.'
+
+/** Tope TOTAL de ejecuciones alcanzado (J2 FIX 1): el call NO se
+ *  ejecuta; el modelo debe cerrar el turno con lo que sí se completó. */
+export const TOOL_EXECUTION_LIMIT_ES =
+  'Se alcanzó el límite de ejecuciones de herramientas de este turno; esta acción NO se realizó. ' +
+  'Responde al cliente contando solo lo que sí se completó y ofrece que una persona del equipo dará seguimiento.'
+
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const DEFAULT_CONTEXT_MESSAGE_LIMIT = 20
 

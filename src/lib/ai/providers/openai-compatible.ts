@@ -3,9 +3,11 @@ import { MAX_OUTPUT_TOKENS } from '../defaults'
 import {
   mergeConsecutive,
   normalizeUsage,
+  parseOpenAiToolCalls,
   providerHttpError,
   toNetworkError,
-  toOpenAiWireContent,
+  toOpenAiTools,
+  toOpenAiWireMessages,
   type ProviderArgs,
 } from './shared'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
@@ -82,7 +84,12 @@ export function normalizeOpenAiCompatibleBaseUrl(baseUrl: string): string {
 }
 
 interface OpenAiCompatibleResponse {
-  choices?: { message?: { content?: string } }[]
+  choices?: {
+    message?: {
+      content?: string | null
+      tool_calls?: unknown[]
+    }
+  }[]
   usage?: {
     prompt_tokens?: number
     completion_tokens?: number
@@ -93,8 +100,9 @@ interface OpenAiCompatibleResponse {
 export async function generateOpenAiCompatible(
   args: ProviderArgs,
 ): Promise<ProviderResult> {
-  const { apiKey, model, systemPrompt, messages, timeoutMs, baseUrl } = args
+  const { apiKey, model, systemPrompt, messages, timeoutMs, baseUrl, tools } = args
   const endpoint = normalizeOpenAiCompatibleBaseUrl(baseUrl ?? '')
+  const hasTools = Boolean(tools && tools.length > 0)
 
   let deliverable = false
   try {
@@ -125,12 +133,20 @@ export async function generateOpenAiCompatible(
         model,
         messages: [
           { role: 'system', content: systemPrompt },
-          ...mergeConsecutive(messages).map((m) => ({
-            role: m.role,
-            content: toOpenAiWireContent(m.content),
-          })),
+          ...toOpenAiWireMessages(mergeConsecutive(messages)),
         ],
         max_tokens: MAX_OUTPUT_TOKENS,
+        // Sin tools el payload NO lleva estas claves — idéntico al
+        // formato histórico (cero regresión con gateways BYOK).
+        // parallel_tool_calls:false — ver comentario en openai.ts (J2
+        // FIX 1). Los gateways que no conocen la clave la ignoran.
+        ...(hasTools
+          ? {
+              tools: toOpenAiTools(tools!),
+              tool_choice: 'auto',
+              parallel_tool_calls: false,
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -141,19 +157,22 @@ export async function generateOpenAiCompatible(
   if (!res.ok) throw await providerHttpError('OpenAI-compatible provider', res)
 
   const data = (await res.json().catch(() => null)) as OpenAiCompatibleResponse | null
-  const text = data?.choices?.[0]?.message?.content
-  if (!text || typeof text !== 'string' || !text.trim()) {
+  const message = data?.choices?.[0]?.message
+  const text = message?.content
+  const toolCalls = hasTools ? parseOpenAiToolCalls(message?.tool_calls) : undefined
+  if ((!text || typeof text !== 'string' || !text.trim()) && !toolCalls) {
     throw new AiError(t('ai.emptyResponse', { provider: 'OpenAI-compatible provider' }), {
       code: 'empty_response',
     })
   }
 
   return {
-    text,
+    text: text ?? '',
     usage: normalizeUsage({
       prompt: data?.usage?.prompt_tokens,
       completion: data?.usage?.completion_tokens,
       total: data?.usage?.total_tokens,
     }),
+    ...(toolCalls ? { toolCalls } : {}),
   }
 }
