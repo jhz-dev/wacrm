@@ -31,6 +31,13 @@ import {
 
 const t = getT("Payments.api");
 
+/** Cota defensiva: las llaves de Wompi rondan los ~100 caracteres;
+ *  512 deja margen y evita guardar basura enorme cifrada. */
+const MAX_KEY_LENGTH = 512;
+
+const PRIVATE_KEY_RE = /^prv_(test|prod)_/;
+const PUBLIC_KEY_RE = /^pub_(test|prod)_/;
+
 function bad(message: string) {
   return NextResponse.json({ error: message }, { status: 400 });
 }
@@ -67,16 +74,32 @@ export async function POST(request: Request) {
       typeof body.publicKey === "string" ? body.publicKey.trim() : "";
     if (!privateKey) return bad(t("privateKeyRequired"));
     if (!publicKey) return bad(t("publicKeyRequired"));
+    // Prefijo conocido + cota: validamos en claro (400) antes de cifrar.
+    // byoaBaseUrl (config/test) depende de este prefijo para elegir
+    // sandbox vs producción — una clave sin prefijo rompería el ping.
+    if (privateKey.length > MAX_KEY_LENGTH || !PRIVATE_KEY_RE.test(privateKey)) {
+      return bad(t("privateKeyInvalid"));
+    }
+    if (publicKey.length > MAX_KEY_LENGTH || !PUBLIC_KEY_RE.test(publicKey)) {
+      return bad(t("publicKeyInvalid"));
+    }
 
-    // webhookSecret: ausente → undefined (byoa-config preserva la
-    // columna); null o string vacío/blanco → limpieza explícita.
+    // webhookSecret: ausente (o undefined explícito) → no se toca la
+    // columna (byoa-config preserva el guardado); null o string
+    // vacío/blanco → limpieza explícita; cualquier OTRO tipo → 400.
+    // Coercionar un tipo inválido a "" acá sería destructivo: borraría
+    // el secret guardado por un typo del cliente.
     let webhookSecret: string | null | undefined;
     if ("webhookSecret" in body) {
-      const raw =
-        typeof body.webhookSecret === "string"
-          ? body.webhookSecret.trim()
-          : "";
-      webhookSecret = raw || null;
+      const raw = body.webhookSecret;
+      if (raw === null) {
+        webhookSecret = null; // limpieza explícita
+      } else if (typeof raw === "string") {
+        webhookSecret = raw.trim() || null;
+      } else if (raw !== undefined) {
+        return bad(t("webhookSecretInvalid"));
+      }
+      // raw === undefined → preserva el guardado (no se toca la columna)
     }
 
     let status: WompiByoaStatus | undefined;

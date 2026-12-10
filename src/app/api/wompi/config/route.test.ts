@@ -207,6 +207,21 @@ describe("POST /api/wompi/config", () => {
     expect(h.setCalls[0].input.webhookSecret).toBeNull();
   });
 
+  it.each([123, true, {}, ["x"]])(
+    "webhookSecret de tipo inválido (%o) → 400 y el secret guardado sobrevive",
+    async (webhookSecret) => {
+      h.role = "admin";
+      const res = await post({
+        privateKey: "prv_test_1",
+        publicKey: "pub_test_1",
+        webhookSecret,
+      });
+      expect(res.status).toBe(400);
+      // setWompiConfig no se llama → la columna no se toca (preservada).
+      expect(h.setCalls).toEqual([]);
+    },
+  );
+
   it("status disconnected aceptado; inválido → 400", async () => {
     h.role = "admin";
     await post({ ...fullBody, status: "disconnected" });
@@ -229,6 +244,53 @@ describe("POST /api/wompi/config", () => {
     const res = await post({ privateKey: "prv_test_1" });
     expect(res.status).toBe(400);
     expect(h.setCalls).toEqual([]);
+  });
+
+  it("privateKey sin prefijo conocido → 400", async () => {
+    h.role = "admin";
+    const res = await post({
+      privateKey: "sk-otra-cosa",
+      publicKey: "pub_test_1",
+    });
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("publicKey sin prefijo conocido → 400", async () => {
+    h.role = "admin";
+    const res = await post({
+      privateKey: "prv_test_1",
+      publicKey: "pk-otra-cosa",
+    });
+    expect(res.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("claves de más de 512 caracteres → 400", async () => {
+    h.role = "admin";
+    const tooLong = "prv_test_" + "a".repeat(1024);
+    const res = await post({
+      privateKey: tooLong,
+      publicKey: "pub_test_1",
+    });
+    expect(res.status).toBe(400);
+
+    const resPub = await post({
+      privateKey: "prv_test_1",
+      publicKey: "pub_prod_" + "b".repeat(1024),
+    });
+    expect(resPub.status).toBe(400);
+    expect(h.setCalls).toEqual([]);
+  });
+
+  it("prefijos de producción (prv_prod_/pub_prod_) aceptados", async () => {
+    h.role = "admin";
+    const res = await post({
+      privateKey: "prv_prod_1234567890",
+      publicKey: "pub_prod_abcdefgh",
+    });
+    expect(res.status).toBe(200);
+    expect(h.setCalls).toHaveLength(1);
   });
 
   it("body inválido → 400", async () => {
