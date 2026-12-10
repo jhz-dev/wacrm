@@ -3067,7 +3067,11 @@
       "needAcceptance": "Debes aceptar los términos y la autorización de tratamiento de datos.",
       "cardRejected": "La tarjeta no fue aceptada por la pasarela. Intenta con otra.",
       "gatewayError": "La pasarela de pagos falló. Intenta de nuevo en unos minutos.",
-      "emailMissing": "No encontramos tu correo electrónico; configúralo en tu perfil e intenta de nuevo."
+      "emailMissing": "No encontramos tu correo electrónico; configúralo en tu perfil e intenta de nuevo.",
+      "sessionNotFound": "La sesión de pago no existe o expiró. Inicia el pago de nuevo.",
+      "sourceEmailMismatch": "El correo de la fuente de pago no coincide con el de tu perfil.",
+      "checkoutInProgress": "Ya hay un pago en curso para este período. Espera unos minutos e inténtalo de nuevo.",
+      "retryLimitReached": "Alcanzaste el límite de reintentos de pago para este período. Intenta de nuevo más tarde o contacta a soporte."
     },
     "checkout": {
       "pageTitle": "Checkout",

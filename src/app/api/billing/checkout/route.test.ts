@@ -187,15 +187,28 @@ describe("POST /api/billing/checkout", () => {
     });
   });
 
-  it("three_ds_pending → 202 con la URL del desafío", async () => {
+  it("three_ds_pending → 202 con la URL del desafío y el id de sesión", async () => {
     h.checkoutResult = {
       status: "three_ds_pending",
-      paymentSourceId: "src-3ds",
+      checkoutSessionId: "ses-1",
       threeDsUrl: "https://3ds.test/challenge",
     };
     const res = await post(VALID_BODY);
     expect(res.status).toBe(202);
     expect(res.body).toMatchObject({ status: "three_ds_pending" });
+  });
+
+  it("paymentSourceId crudo en el body se IGNORA — el resume es solo por sesión propia (C1)", async () => {
+    await post({ ...VALID_BODY, paymentSourceId: "src-de-otra-cuenta" });
+    expect(h.checkoutArgs[0].paymentSourceId).toBeUndefined();
+    expect(h.checkoutArgs[0].checkoutSessionId).toBeUndefined();
+  });
+
+  it("checkoutSessionId viaja a runCheckout para el resume 3DS", async () => {
+    const { cardToken: _drop, ...body } = VALID_BODY;
+    void _drop;
+    await post({ ...body, checkoutSessionId: "ses-1" });
+    expect(h.checkoutArgs[0]).toMatchObject({ checkoutSessionId: "ses-1" });
   });
 
   it("declined → 402", async () => {

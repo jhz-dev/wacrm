@@ -242,6 +242,13 @@ async function activateSubscription(invoice: InvoiceRow, db: Db): Promise<void> 
     sub = data as Record<string, unknown> | null;
   }
   if (!sub) {
+    // TODO(T3B.4, webhook BYOA): invoice pagada sin suscripción viva.
+    // Limitación conocida — NO se toca en esta wave. Ocurre en dos casos:
+    //   1) cuenta legacy cuyo INSERT/UPDATE de activación sincrónica falló
+    //      (checkout deja la invoice VOID + 500, fix M3a), y
+    //   2) PSE cobrado por webhook sin sub previa.
+    // Hoy solo logueamos y salimos; la wave T3B.4 debe crear/reactivar la
+    // suscripción desde acá para que el cobro no quede huérfano.
     console.error(
       `[wompi webhook] invoice ${invoice.id} pagada sin suscripción viva`,
     );

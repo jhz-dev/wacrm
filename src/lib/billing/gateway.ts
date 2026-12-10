@@ -42,6 +42,9 @@ export interface GatewaySource {
   /** URL del desafío 3DS cuando la fuente nace PENDING. */
   threeDsUrl?: string | null;
   lastFour?: string | null;
+  /** Email con el que la fuente fue creada en el gateway. Defensa C1:
+   *  el checkout lo valida contra el email del perfil que paga. */
+  customerEmail?: string | null;
 }
 
 export interface GatewayCharge {
@@ -131,6 +134,7 @@ function normalizeSource(src: WompiPaymentSource): GatewaySource {
     threeDsUrl:
       typeof extra.three_ds_url === "string" ? extra.three_ds_url : null,
     lastFour: src.public_data?.last_four ?? null,
+    customerEmail: src.customer_email ?? null,
   };
 }
 

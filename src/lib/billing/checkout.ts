@@ -8,13 +8,19 @@
 // Decisiones de diseño:
 //  - El monto NUNCA viene del cliente: se lee de `plans` (DB, única
 //    fuente de verdad) y se convierte a centavos enteros.
-//  - La invoice se crea ANTES de cobrar: su `number` es la
-//    `reference` de la transacción, y Wompi rechaza referencias
-//    duplicadas con 422 — esa es la idempotencia de cobro.
+//  - La invoice se crea ANTES de cobrar con número DETERMINÍSTICO por
+//    cuenta+período (fix A2): su UNIQUE(number) es el claim atómico del
+//    período — dos checkouts concurrentes no pueden ambos cobrar, el
+//    perdedor choca 23505 en el INSERT y aborta antes del gateway
+//    (la reference del cobro es ese number, y Wompi además rechaza
+//    referencias duplicadas con 422 — doble cinturón).
 //  - La tarjeta nunca toca este server: el browser tokeniza contra
 //    Wompi con la llave pública y acá llega solo `tok_…`.
-//  - 3DS: si la fuente nace PENDING se devuelve three_ds_pending y
-//    el cliente reanuda con `paymentSourceId` tras el desafío.
+//  - 3DS (fix C1, review 2026-12-10): si la fuente nace PENDING se
+//    persiste una `checkout_sessions` (064) ligada a la cuenta y se
+//    devuelve `checkoutSessionId`. El resume reanuda SOLO sesiones
+//    propias del caller y cobra la fuente persistida por el server —
+//    un `paymentSourceId` crudo del body ya no existe como entrada.
 //  - Multi-gateway (D4): depende de la interfaz PaymentGateway, no
 //    de WompiClient.
 // ============================================================
@@ -23,8 +29,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getT } from "@/lib/i18n/translate";
 import { WompiApiError, WompiNotConfiguredError } from "@/lib/wompi/client";
-import type { PaymentGateway } from "./gateway";
-import { LIVE_SUBSCRIPTION_STATUSES } from "./types";
+import type { GatewayCharge, PaymentGateway } from "./gateway";
+import { LIVE_SUBSCRIPTION_STATUSES, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.checkoutErrors");
 
@@ -63,7 +69,8 @@ export type CheckoutResult =
   | { status: "pending"; invoice: InvoiceSnapshot; transactionId: string }
   | {
       status: "three_ds_pending";
-      paymentSourceId: string;
+      /** Id de la sesión server-side (064) — única llave de resume válida. */
+      checkoutSessionId: string;
       threeDsUrl: string | null;
     }
   | { status: "declined"; message: string; invoice: InvoiceSnapshot | null };
@@ -78,11 +85,22 @@ export interface RunCheckoutArgs {
   customerEmail: string;
   /** Token de tarjeta obtenido en el browser (fase 1 del flujo). */
   cardToken?: string;
-  /** Fuente ya creada, para reanudar después del desafío 3DS. */
-  paymentSourceId?: string;
+  /** Id de la `checkout_sessions` propia del caller, para reanudar
+    * después del desafío 3DS. El id CRUDO de la fuente del gateway
+    * nunca se acepta del cliente (fix C1). */
+  checkoutSessionId?: string;
   acceptanceToken: string;
   acceptPersonalAuth: string;
   now?: Date;
+}
+
+/** Fila de `checkout_sessions` (064) usada en el resume. */
+interface CheckoutSessionRow {
+  id: string;
+  plan_id: string;
+  payment_source_id: string;
+  status: string;
+  expires_at: string;
 }
 
 // ------------------------------------------------------------
@@ -108,7 +126,36 @@ function invoiceNumber(year: number, seq: number): string {
   return `SUB-${year}-${String(seq).padStart(6, "0")}`;
 }
 
-/** Próximo número secuencial del año, mirando la última factura. */
+/**
+ * Número determinístico del primer cobro (fix A2): cuenta + período.
+ *
+ * El UNIQUE(number) de 061 se convierte así en el CLAIM ATÓMICO del
+ * período — el mismo patrón que el índice único de renovaciones: dos
+ * checkouts concurrentes calculan el MISMO número, uno gana el INSERT
+ * y el otro choca 23505 y aborta ANTES de cobrar. (Antes: secuencia
+ * leída + retry random ante colisión = dos referencias distintas que
+ * Wompi aceptaba ambas = doble cobro.)
+ *
+ * Formato distinto del secuencial `SUB-<año>-<seq>` a propósito:
+ * `nextInvoiceNumber` (renovaciones) solo parsea números secuenciales.
+ */
+export function checkoutInvoiceNumber(
+  accountId: string,
+  periodStart: string,
+): string {
+  return `SUB-ACC-${accountId}-${periodStart.replace(/-/g, "")}`;
+}
+
+/** Próximo número secuencial del año para renovaciones (fix M2).
+ *
+ *  Determinístico y sin ventana truncada: filtra por prefijo
+ *  `SUB-<año>-` (LIKE) y toma el MÁX por orden lexográfico de `number`
+ *  — el padStart(6) garantiza que orden lexográfico == numérico. La
+ *  versión anterior leía las 1000 más recientes por `created_at` y las
+ *  parseaba: si un volumen alto de invoices de checkout (`SUB-ACC-…`,
+ *  que no matchean el prefijo) llenaba la ventana, la renovación
+ *  secuencial quedaba fuera y el número reiniciaba en 000001,
+ *  colisionando con renovaciones históricas. */
 export async function nextInvoiceNumber(
   db: SupabaseClient,
   now: Date,
@@ -117,20 +164,17 @@ export async function nextInvoiceNumber(
   const { data } = await db
     .from("billing_invoices")
     .select("number")
-    .order("created_at", { ascending: false })
+    .like("number", `SUB-${year}-%`)
+    .order("number", { ascending: false })
     .limit(1)
     .maybeSingle();
   const last = (data as { number?: string | null } | null)?.number ?? null;
   const match = last ? /^SUB-(\d{4})-(\d{6})$/.exec(last) : null;
-  const seq = match && Number(match[1]) === year ? Number(match[2]) + 1 : 1;
-  return invoiceNumber(year, seq);
+  const seq = match ? Number(match[2]) : 0;
+  return invoiceNumber(year, seq + 1);
 }
 
-function randomInvoiceNumber(year: number): string {
-  return invoiceNumber(year, Math.floor(Math.random() * 999_999) + 1);
-}
-
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   const e = error as { code?: string; message?: string } | null;
   return (
     e?.code === "23505" || /duplicate|unique/i.test(String(e?.message ?? ""))
@@ -151,7 +195,7 @@ export async function runCheckout(
     planId,
     customerEmail,
     cardToken,
-    paymentSourceId,
+    checkoutSessionId,
     acceptanceToken,
     acceptPersonalAuth,
     now = new Date(),
@@ -161,15 +205,40 @@ export async function runCheckout(
     if (!acceptanceToken || !acceptPersonalAuth) {
       throw new CheckoutError(400, t("needAcceptance"));
     }
-    if (!cardToken && !paymentSourceId) {
+    if (!cardToken && !checkoutSessionId) {
       throw new CheckoutError(400, t("needPaymentMethod"));
     }
 
-    // 1) Plan desde la DB — única fuente de verdad del precio.
+    // 0) Resume 3DS (fix C1): la única llave válida es una sesión
+    //    propia del caller, pendiente y no expirada, persistida
+    //    server-side (064). Se resuelve ANTES de tocar el gateway:
+    //    sesión ajena/inexistente → 404 con cero llamadas.
+    let session: CheckoutSessionRow | null = null;
+    if (checkoutSessionId) {
+      const { data: sessionRow } = await db
+        .from("checkout_sessions")
+        .select("id, plan_id, payment_source_id, status, expires_at")
+        .eq("id", checkoutSessionId)
+        .eq("account_id", accountId)
+        .maybeSingle();
+      session = (sessionRow as CheckoutSessionRow | null) ?? null;
+      if (
+        !session ||
+        session.status !== "pending" ||
+        new Date(session.expires_at).getTime() <= now.getTime()
+      ) {
+        throw new CheckoutError(404, t("sessionNotFound"));
+      }
+    }
+
+    // 1) Plan desde la DB — única fuente de verdad del precio. En el
+    //    resume, el plan legítimo es el que la sesión persistió, no el
+    //    que el body mande.
+    const effectivePlanId = session?.plan_id ?? planId;
     const { data: planRow } = await db
       .from("plans")
       .select("id, name, price_cop_monthly")
-      .eq("id", planId)
+      .eq("id", effectivePlanId)
       .eq("is_active", true)
       .maybeSingle();
     const plan = planRow as
@@ -193,10 +262,11 @@ export async function runCheckout(
       throw new CheckoutError(409, t("alreadyActive"));
     }
 
-    // 3) Fuente de pago: crear desde el token del browser o reanudar
-    //    una fuente existente tras el desafío 3DS.
-    const source = paymentSourceId
-      ? await gateway.getSource(paymentSourceId)
+    // 3) Fuente de pago: en el resume se lee SIEMPRE la que la sesión
+    //    persistió server-side (nunca un id crudo del cliente); si no,
+    //    se crea desde el token del browser.
+    const source = session
+      ? await gateway.getSource(session.payment_source_id)
       : await gateway.createSource({
           type: "CARD",
           token: cardToken!,
@@ -205,15 +275,59 @@ export async function runCheckout(
           acceptPersonalAuth,
         });
 
+    if (session && String(source.id) !== session.payment_source_id) {
+      // El gateway devolvió otra fuente que la pedida: no se cobra.
+      console.error(
+        "[checkout] resume con fuente distinta a la persistida:",
+        session.payment_source_id,
+        source.id,
+      );
+      throw new CheckoutError(502, t("gatewayError"));
+    }
+
     if (source.status === "pending") {
+      if (session) {
+        // El desafío sigue abierto: misma sesión, se vuelve a intentar.
+        return {
+          status: "three_ds_pending",
+          checkoutSessionId: session.id,
+          threeDsUrl: source.threeDsUrl ?? null,
+        };
+      }
+      // Primera vez PENDING: persistir la fuente ligada a la cuenta
+      // (064). El cliente recibe SOLO el id de la sesión.
+      const { data: created, error: sessionError } = await db
+        .from("checkout_sessions")
+        .insert({
+          account_id: accountId,
+          plan_id: effectivePlanId,
+          payment_source_id: source.id,
+          status: "pending",
+        })
+        .select()
+        .single();
+      if (sessionError || !created) {
+        console.error(
+          "[checkout] no se pudo persistir la checkout_session:",
+          sessionError,
+        );
+        throw new CheckoutError(500, t("gatewayError"));
+      }
       return {
         status: "three_ds_pending",
-        paymentSourceId: source.id,
+        checkoutSessionId: String((created as { id: unknown }).id),
         threeDsUrl: source.threeDsUrl ?? null,
       };
     }
     if (source.status !== "available") {
       throw new CheckoutError(402, t("cardRejected"));
+    }
+
+    // Defensa en profundidad (C1): la fuente debe pertenecer al email
+    // del perfil que paga — no se cobra una fuente abierta por otro.
+    const sourceEmail = (source.customerEmail ?? "").trim().toLowerCase();
+    if (sourceEmail && sourceEmail !== customerEmail.trim().toLowerCase()) {
+      throw new CheckoutError(403, t("sourceEmailMismatch"));
     }
 
     // 4) Período facturado.
@@ -223,39 +337,95 @@ export async function runCheckout(
     const periodStartIso = now.toISOString();
     const periodEndIso = plusOneMonth(now).toISOString();
 
-    // 5) Invoice ANTES del cobro (su number es la reference única).
-    const year = now.getUTCFullYear();
-    let number = await nextInvoiceNumber(db, now);
+    // 5) Invoice ANTES del cobro — claim atómico del período (fix A2):
+    //    número determinístico por cuenta+período; UNIQUE(number) de
+    //    061 decide el ganador y el perdedor aborta ANTES de cobrar.
+    const number = checkoutInvoiceNumber(accountId, periodStart);
+    let reference = number;
     let invoice: Record<string, unknown> | null = null;
-    for (let attempt = 0; attempt < 3 && !invoice; attempt++) {
-      const { data: inserted, error } = await db
-        .from("billing_invoices")
-        .insert({
-          account_id: accountId,
-          subscription_id: liveSub?.id ?? null,
-          number,
-          amount_cop: amountCop,
-          status: "open",
-          period_start: periodStart,
-          period_end: periodEnd,
-          due_date: dueDate,
-          attempts: 1,
-          last_attempt_at: now.toISOString(),
-        })
-        .select()
-        .single();
-      if (error) {
-        if (!isUniqueViolation(error)) {
-          console.error("[checkout] invoice insert falló:", error);
-          throw new CheckoutError(500, t("gatewayError"));
-        }
-        number = randomInvoiceNumber(year); // colisión de secuencia → reintento
-        continue;
-      }
+    const { data: inserted, error: insertError } = await db
+      .from("billing_invoices")
+      .insert({
+        account_id: accountId,
+        subscription_id: liveSub?.id ?? null,
+        number,
+        amount_cop: amountCop,
+        status: "open",
+        period_start: periodStart,
+        period_end: periodEnd,
+        due_date: dueDate,
+        attempts: 1,
+        last_attempt_at: now.toISOString(),
+      })
+      .select()
+      .single();
+
+    if (!insertError) {
       invoice = inserted as Record<string, unknown>;
-    }
-    if (!invoice) {
+    } else if (!isUniqueViolation(insertError)) {
+      console.error("[checkout] invoice insert falló:", insertError);
       throw new CheckoutError(500, t("gatewayError"));
+    } else {
+      // El número ya está tomado. Tres casos:
+      //  a) intento anterior RECHAZADO (failure_code) → reintento
+      //     legítimo: misma invoice, referencia con sufijo -R<n>
+      //     (esquema del cron; Wompi rechaza referencias repetidas).
+      //  b) checkout concurrente en curso o cobro PENDING (PSE) sin
+      //     cerrar → 409, no se doble-cobra.
+      //  c) paid / void / failed → ciclo cerrado → 409.
+      const { data: existingRow } = await db
+        .from("billing_invoices")
+        .select(
+          "id, number, amount_cop, status, period_start, period_end, attempts, failure_code, gateway_transaction_id",
+        )
+        .eq("number", number)
+        .maybeSingle();
+      const existing = existingRow as Record<string, unknown> | null;
+      const retryable =
+        existing != null &&
+        existing.status === "open" &&
+        existing.failure_code != null;
+      if (!existing || !retryable) {
+        throw new CheckoutError(409, t("checkoutInProgress"));
+      }
+      const attempts = Number(existing.attempts ?? 1);
+      // FIX L4: tope de reintentos del mismo ciclo. Reutiliza el tope del
+      // cron de renovaciones (intento inicial + 3 reintentos = 4 cobros):
+      // el checkout manual no puede gastar más intentos que el dunning
+      // automático. Con el tope alcanzado se rechaza con un mensaje claro
+      // en vez de cobrar de nuevo.
+      if (attempts >= MAX_CHARGE_ATTEMPTS) {
+        throw new CheckoutError(409, t("retryLimitReached"));
+      }
+      reference = `${number}-R${attempts + 1}`;
+      // Claim atómico del reintento (fix R1b-2): el SELECT de arriba es
+      // read-then-act — dos reintentos concurrentes leen el mismo estado
+      // reintentable. El UPDATE condicional (status='open' AND attempts=
+      // <leído>) con RETURNING decide UN solo ganador: el que incrementa
+      // attempts; el perdedor no matchea ninguna fila y aborta SIN cobrar
+      // (si no, ambos emitirían un gateway.charge con la misma referencia
+      // -R<n>). Mismo patrón de claim atómico que el resto del repo.
+      const { data: claimed, error: bumpError } = await db
+        .from("billing_invoices")
+        .update({
+          amount_cop: amountCop,
+          attempts: attempts + 1,
+          last_attempt_at: now.toISOString(),
+          failure_code: null,
+        })
+        .eq("id", existing.id)
+        .eq("status", "open")
+        .eq("attempts", attempts)
+        .select("id");
+      if (bumpError) {
+        console.error("[checkout] update del reintento falló:", bumpError);
+        throw new CheckoutError(500, t("gatewayError"));
+      }
+      if (!claimed || claimed.length === 0) {
+        // Perdedor del claim: otro reintento ya tomó la invoice.
+        throw new CheckoutError(409, t("checkoutInProgress"));
+      }
+      invoice = existing;
     }
     const invoiceId = String(invoice.id);
     const snapshot: InvoiceSnapshot = {
@@ -267,20 +437,47 @@ export async function runCheckout(
     };
 
     // 6) Primer cobro (COF recurrente: habilita los 3RI del cron).
-    const charge = await gateway.charge({
-      reference: snapshot.number,
-      amountInCents,
-      customerEmail,
-      sourceId: source.id,
-      acceptanceToken,
-      acceptPersonalAuth,
-      recurrent: true,
-      description: `Suscripción ${plan.name} — partrio`,
-    });
+    let charge: GatewayCharge;
+    try {
+      charge = await gateway.charge({
+        reference,
+        amountInCents,
+        customerEmail,
+        sourceId: source.id,
+        acceptanceToken,
+        acceptPersonalAuth,
+        recurrent: true,
+        description: `Suscripción ${plan.name} — partrio`,
+      });
+    } catch (chargeErr) {
+      // FIX M1: si el gateway LANZA (red/5xx/error no mapeado), la invoice
+      // ya quedó insertada `open` SIN failure_code. Sin marcarla, un
+      // reintento el mismo día choca 23505 → existing open con
+      // failure_code null → !retryable → 409 eterno hasta que cambie
+      // dateOnly(now) (self-DoS). Escribir failure_code la deja reintentable.
+      console.error("[checkout] gateway.charge lanzó:", chargeErr);
+      await db
+        .from("billing_invoices")
+        .update({
+          failure_code: "GATEWAY_ERROR",
+          last_attempt_at: now.toISOString(),
+        })
+        .eq("id", invoiceId);
+      throw chargeErr;
+    }
+
+    // La sesión se cierra sea cual sea el desenlace del cobro: el
+    // desafío 3DS no se puede reanudar dos veces (fix C1).
+    if (session) {
+      await db
+        .from("checkout_sessions")
+        .update({ status: "completed" })
+        .eq("id", session.id);
+    }
 
     // 7) Resultados posibles.
     if (charge.status === "approved") {
-      await db
+      const { error: paidError } = await db
         .from("billing_invoices")
         .update({
           status: "paid",
@@ -289,11 +486,23 @@ export async function runCheckout(
           failure_code: null,
         })
         .eq("id", invoiceId);
+      if (paidError) {
+        // FIX M3b: cobro aprobado pero no pudimos marcar paid. NO se
+        // aborta — el dinero ya entró y la suscripción se activa abajo;
+        // el webhook de Wompi cura la invoice por referencia (number).
+        // Log de ALTA severidad obligatorio para el runbook de soporte.
+        console.error(
+          "[checkout][CRÍTICO] cobro aprobado pero el update invoice→paid falló; el webhook debe curar por number",
+          { invoiceId, number, error: paidError },
+        );
+      }
 
       const subscriptionId = await activateSubscription({
         db,
         accountId,
-        planId,
+        // El plan de la SESIÓN cuando hay resume (fix R1b-1): persistir
+        // el planId del body activaría un plan distinto del cobrado.
+        planId: effectivePlanId,
         liveSubId: liveSub?.id ?? null,
         sourceId: source.id,
         customerEmail,
@@ -369,12 +578,38 @@ async function activateSubscription(args: {
   };
 
   if (liveSubId) {
-    await db.from("subscriptions").update(patch).eq("id", liveSubId);
+    const { error: updateError } = await db
+      .from("subscriptions")
+      .update(patch)
+      .eq("id", liveSubId);
+    if (updateError) {
+      // FIX M3a: cobro aprobado + UPDATE fallido = invoice paid con la
+      // suscripción sin activar (el cliente pagó y no tiene servicio).
+      // Se anula la invoice y se surfacea 500. Red de contención: si el
+      // evento transaction.updated llega, el webhook de Wompi todavía
+      // puede curar la activación trabajando sobre la invoice.
+      console.error(
+        "[checkout] live subscription update falló — invoice a void:",
+        updateError,
+      );
+      await db
+        .from("billing_invoices")
+        .update({
+          status: "void",
+          failure_code: "VOIDED: subscription update failed",
+        })
+        .eq("id", invoiceId);
+      throw new CheckoutError(500, t("gatewayError"));
+    }
     return liveSubId;
   }
 
-  // Cuenta legacy sin fila de suscripción: crearla.
-  const { data: inserted } = await db
+  // Cuenta legacy sin fila de suscripción: crearla. El error del
+  // INSERT SIEMPRE se chequea (fix A2): si otra fila viva apareció en
+  // el medio, el índice único parcial (061) rechaza el INSERT — el
+  // cobro ya salió, así que la invoice se anula (void) para no dejar
+  // una paid huérfana sin suscripción, y se surfacea el conflicto.
+  const { data: inserted, error } = await db
     .from("subscriptions")
     .insert({
       account_id: accountId,
@@ -384,11 +619,26 @@ async function activateSubscription(args: {
     .select()
     .single();
   const newId = String((inserted as { id?: unknown } | null)?.id ?? "");
-  if (newId) {
+  if (error || !newId) {
+    console.error(
+      "[checkout] subscription insert falló — invoice a void:",
+      error ?? "sin id",
+    );
     await db
       .from("billing_invoices")
-      .update({ subscription_id: newId })
+      .update({
+        status: "void",
+        failure_code: "VOIDED: subscription insert failed",
+      })
       .eq("id", invoiceId);
+    if (isUniqueViolation(error)) {
+      throw new CheckoutError(409, t("alreadyActive"));
+    }
+    throw new CheckoutError(500, t("gatewayError"));
   }
+  await db
+    .from("billing_invoices")
+    .update({ subscription_id: newId })
+    .eq("id", invoiceId);
   return newId;
 }

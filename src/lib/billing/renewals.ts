@@ -28,16 +28,20 @@ import { getT } from "@/lib/i18n/translate";
 import type { PaymentGateway } from "./gateway";
 import {
   dateOnly,
+  isUniqueViolation,
   nextInvoiceNumber,
   plusDays,
   plusOneMonth,
 } from "./checkout";
+import { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.notifications");
 
-/** D9: intento inicial (día 0 = vencimiento) + reintentos días 1/3/5. */
-export const DUNNING_OFFSET_DAYS = [0, 1, 3, 5] as const;
-export const MAX_CHARGE_ATTEMPTS = DUNNING_OFFSET_DAYS.length;
+// D9 (intento inicial + reintentos 1/3/5) y MAX_CHARGE_ATTEMPTS ahora
+// viven en types.ts (fix L4: checkout los reusa para el tope de
+// reintentos same-day). Se re-exportan acá para no romper los imports
+// existentes desde renewals.
+export { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS };
 
 const LIVE_FOR_RENEWAL = ["active", "past_due"] as const;
 
@@ -261,24 +265,46 @@ export async function runDailyBilling(
         const periodEnd = dateOnly(
           plusOneMonth(new Date(sub.current_period_end)),
         );
-        const { data: created } = await db
-          .from("billing_invoices")
-          .insert({
-            account_id: sub.account_id,
-            subscription_id: sub.id,
-            number: await nextInvoiceNumber(db, now),
-            amount_cop: plan.price_cop_monthly,
-            status: "open",
-            period_start: periodStartDate,
-            period_end: periodEnd,
-            due_date: dateOnly(
-              plusDays(new Date(sub.current_period_end), 5),
-            ),
-            attempts: 0,
-          })
-          .select()
-          .single();
-        invoice = created as InvoiceRow;
+        const dueDate = dateOnly(
+          plusDays(new Date(sub.current_period_end), 5),
+        );
+        // FIX M2: el número secuencial no es atómico — dos renovaciones
+        // concurrentes (o una invoice manual) pueden calcular el mismo y
+        // chocar contra UNIQUE(number). Chequeamos el error del INSERT:
+        // si es 23505 reintentamos UNA vez con número fresco (re-escaneo);
+        // cualquier otro error se loguea y aborta esta sub (no se salta
+        // en silencio, que autoperpetuaba el hueco de numeración).
+        for (let attempt = 0; attempt < 2 && !invoice; attempt++) {
+          const { data: created, error } = await db
+            .from("billing_invoices")
+            .insert({
+              account_id: sub.account_id,
+              subscription_id: sub.id,
+              number: await nextInvoiceNumber(db, now),
+              amount_cop: plan.price_cop_monthly,
+              status: "open",
+              period_start: periodStartDate,
+              period_end: periodEnd,
+              due_date: dueDate,
+              attempts: 0,
+            })
+            .select()
+            .single();
+          if (!error && created) {
+            invoice = created as InvoiceRow;
+            break;
+          }
+          if (!isUniqueViolation(error)) {
+            console.error(
+              `[renewals] sub ${sub.id}: error creando invoice del período:`,
+              error,
+            );
+            break;
+          }
+          console.warn(
+            `[renewals] sub ${sub.id}: colisión de número de invoice, reintentando`,
+          );
+        }
         if (!invoice) continue;
       }
 

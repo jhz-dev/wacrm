@@ -92,6 +92,21 @@ describe("createWompiGateway — normalización", () => {
     expect(src.threeDsUrl).toBe("https://3ds.test/challenge");
   });
 
+  it("normalizeSource conserva customer_email (defensa C1: el checkout lo valida contra el perfil)", async () => {
+    const gw = createWompiGateway(
+      fakeWompiClient({
+        getPaymentSource: vi.fn(async () => ({
+          id: 3891,
+          type: "CARD",
+          status: "AVAILABLE",
+          customer_email: "owner@example.com",
+        })),
+      }) as never,
+    );
+    const src = await gw.getSource("3891");
+    expect(src.customerEmail).toBe("owner@example.com");
+  });
+
   it("charge normaliza APPROVED→approved con monto y moneda", async () => {
     const gw = createWompiGateway(fakeWompiClient() as never);
     const charge = await gw.charge({

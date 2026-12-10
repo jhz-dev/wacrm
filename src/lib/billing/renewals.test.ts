@@ -58,6 +58,15 @@ interface State {
   accounts: Record<string, unknown>[];
   notifications: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
+  /** Simula un ganador concurrente: el PRIMER insert de billing_invoices
+   *  choca 23505 (y deja la fila del ganador) para forzar el reintento. */
+  invoiceNumberConflictOnce: boolean;
+}
+
+/** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
+function likeToRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\*]/g, "\\$&");
+  return new RegExp(`^${escaped.replace(/%/g, ".*").replace(/_/g, ".")}$`);
 }
 
 function makeDb(partial: Partial<State> = {}) {
@@ -71,6 +80,7 @@ function makeDb(partial: Partial<State> = {}) {
     accounts: [{ id: "acc-1", owner_user_id: "user-1", name: "Test" }],
     notifications: [],
     updates: [],
+    invoiceNumberConflictOnce: false,
     ...partial,
   };
   let idCounter = 0;
@@ -83,6 +93,7 @@ function makeDb(partial: Partial<State> = {}) {
           filters.every(([c, v, op]) => {
             if (op === "in") return (v as unknown[]).includes(r[c]);
             if (op === "lt") return String(r[c] ?? "") < String(v);
+            if (op === "like") return likeToRegex(String(v)).test(String(r[c] ?? ""));
             return r[c] === v;
           }),
         );
@@ -101,6 +112,7 @@ function makeDb(partial: Partial<State> = {}) {
         eq: (c: string, v: unknown) => { filters.push([c, v, "eq"]); return builder; },
         in: (c: string, v: unknown) => { filters.push([c, v, "in"]); return builder; },
         lt: (c: string, v: unknown) => { filters.push([c, v, "lt"]); return builder; },
+        like: (c: string, v: unknown) => { filters.push([c, v, "like"]); return builder; },
         order: () => builder,
         limit: () => builder,
         maybeSingle: async () => ({ data: matches(rows())[0] ?? null, error: null }),
@@ -114,6 +126,27 @@ function makeDb(partial: Partial<State> = {}) {
             resolve({ data: matches(rows()), error: null }),
           ),
         insert: (row: Record<string, unknown>) => {
+          // FIX M2 (test): primer insert de invoice choca 23505 y deja la
+          // fila del "ganador concurrente" para que el re-escaneo suba el
+          // número y el reintento use uno distinto.
+          if (table === "billing_invoices" && s.invoiceNumberConflictOnce) {
+            s.invoiceNumberConflictOnce = false;
+            idCounter += 1;
+            const winner = { id: `${table}-gen-${idCounter}`, ...row };
+            rows().push(winner);
+            return {
+              select: () => ({
+                single: async () => ({
+                  data: null,
+                  error: {
+                    code: "23505",
+                    message:
+                      'duplicate key value violates unique constraint "billing_invoices_number_key"',
+                  },
+                }),
+              }),
+            };
+          }
           idCounter += 1;
           const stored = { id: `${table}-gen-${idCounter}`, ...row };
           rows().push(stored);
@@ -256,6 +289,31 @@ describe("runDailyBilling — renovación feliz", () => {
     await runDailyBilling(db, gw, NOW);
     expect(calls).toHaveLength(0);
     expect(state.invoices[0].attempts).toBe(1);
+  });
+});
+
+describe("runDailyBilling — colisión de número de invoice (M2)", () => {
+  it("INSERT 23505 → reintenta UNA vez con número distinto y renueva (no salta en silencio)", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub()],
+      invoiceNumberConflictOnce: true, // el 1er insert choca contra un ganador concurrente
+    });
+    const { gw, calls } = makeGateway();
+
+    const report = await runDailyBilling(db, gw, NOW);
+
+    // Antes del fix: created=null se ignoraba → `if (!invoice) continue`
+    // salteaba la renovación en silencio (renewalsApproved 0, sin cobro) y
+    // el hueco se autoperpetuaba. Ahora reintenta con número fresco.
+    expect(report.renewalsApproved).toBe(1);
+    expect(calls).toHaveLength(1);
+
+    const paid = state.invoices.find((i) => i.status === "paid");
+    expect(paid).toBeTruthy();
+    expect(String(paid!.number)).toMatch(/^SUB-2027-\d{6}$/);
+    // El reintento NO reusó el número que chocó (SUB-2027-000001 del ganador).
+    expect(String(paid!.number)).not.toBe("SUB-2027-000001");
+    expect(String(paid!.number)).toBe("SUB-2027-000002");
   });
 });
 
