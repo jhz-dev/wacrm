@@ -1,0 +1,104 @@
+// ============================================================
+// Tipos del dominio de billing (partrio Fase 1).
+//
+// Espejo TypeScript de la migración 061: los enums de Postgres
+// (`subscription_status`, `billing_metric`), el seed de `plans`
+// y los módulos contratables. La DB sigue siendo la fuente de
+// verdad en runtime — este archivo existe para que el compilador
+// detecte drift entre el código y el schema.
+//
+// Módulos (decisión de tiers APROBADA 2026-12-09, D1):
+//   crm_ai      — IA conversacional (M1)
+//   collections — cobranza BYOA: links de pago, recordatorios (M4)
+//   scheduling  — agendas/citas (M5, Fase 2; el id viaja desde ya
+//                 para no reescribir arrays — R4)
+//   dian        — facturación electrónica DIAN (M2, Fase 2)
+//   parser      — parser de documentos (M3, Fase 2)
+// ============================================================
+
+/** Módulos contratables — enum TEXT[] de `plans.modules` (061). */
+export const MODULE_IDS = [
+  "crm_ai",
+  "collections",
+  "scheduling",
+  "dian",
+  "parser",
+] as const;
+export type ModuleId = (typeof MODULE_IDS)[number];
+
+export function isModuleId(value: unknown): value is ModuleId {
+  return typeof value === "string" && (MODULE_IDS as readonly string[]).includes(value);
+}
+
+/** Planes del catálogo — `plans.id` (061). */
+export const PLAN_IDS = ["starter", "pro", "business"] as const;
+export type PlanId = (typeof PLAN_IDS)[number];
+
+export function isPlanId(value: unknown): value is PlanId {
+  return typeof value === "string" && (PLAN_IDS as readonly string[]).includes(value);
+}
+
+/** `subscription_status` (061). */
+export const SUBSCRIPTION_STATUSES = [
+  "trialing",
+  "active",
+  "past_due",
+  "canceled",
+] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
+/** `billing_metric` (061) — incluye `appointments` por forward-compat (R4). */
+export const BILLING_METRICS = [
+  "conversations",
+  "ai_messages",
+  "payment_links",
+  "invoices_dian",
+  "appointments",
+] as const;
+export type BillingMetric = (typeof BILLING_METRICS)[number];
+
+/** Estados que cuentan como "suscripción viva" (índice único parcial de 061). */
+export const LIVE_SUBSCRIPTION_STATUSES = [
+  "trialing",
+  "active",
+  "past_due",
+] as const satisfies readonly SubscriptionStatus[];
+
+/** Fila de `plans` en clave de dominio (camelCase). */
+export interface Plan {
+  id: PlanId;
+  name: string;
+  /** Pesos colombianos. Wompi `amount_in_cents` = precio × 100. */
+  priceCopMonthly: number;
+  priceCopYearly: number | null;
+  modules: ModuleId[];
+  /** NULL = sin límite. */
+  maxAgents: number | null;
+  /** NULL = sin límite. */
+  maxConversationsMo: number | null;
+  /** D3: 15 días Starter, 20 días Pro/Business. */
+  trialDays: number;
+}
+
+/** Suscripción viva de una cuenta, con su plan resuelto. */
+export interface BillingSubscription {
+  id: string;
+  accountId: string;
+  planId: PlanId;
+  status: SubscriptionStatus;
+  /** ISO string; null si la fila no trae trial (no ocurre en la práctica). */
+  trialEndsAt: string | null;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  /** Multi-gateway desde el día 1 (061): 'wompi' por defecto. */
+  paymentProvider: string;
+  /** Plan resuelto desde la tabla `plans`; null si el id colgara. */
+  plan: Plan | null;
+}
+
+/** Contador mensual de `usage_counters`. */
+export interface UsageCounter {
+  metric: BillingMetric;
+  used: number;
+}

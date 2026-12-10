@@ -1,0 +1,87 @@
+/**
+ * El catálogo TS (`plans.ts`) es el espejo del seed de la migración 061.
+ * La DB sigue siendo la fuente de verdad en runtime; este test garantiza
+ * que el espejo no deriva: parsea el INSERT del seed y compara plan por
+ * plan (precios, módulos, límites) contra el catálogo.
+ *
+ * Molde: `billing-migration.test.ts` (misma técnica de parseo estático).
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { PLANS, TRIAL_DAYS, getPlan } from "./plans";
+import { isModuleId, isPlanId } from "./types";
+
+const seedSql = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "061_billing_saas.sql"),
+  "utf8",
+);
+
+/** Filas del seed: ('id', 'Name', monthly, yearly, '{mods}', maxAgents, maxConv, sort) */
+function seedRows(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const re =
+    /\('(\w+)',\s*'([^']+)',\s*(\d+),\s*(\d+|NULL),\s*'\{([^}]*)\}',\s*(\d+|NULL),\s*(\d+|NULL),\s*(\d+)\)/gi;
+  for (const m of seedSql.matchAll(re)) {
+    out[m[1]] = m.slice(2);
+  }
+  return out;
+}
+
+describe("catálogo de planes (espejo del seed 061)", () => {
+  it("el seed de la migración contiene exactamente los 3 planes del catálogo", () => {
+    const rows = seedRows();
+    expect(Object.keys(rows).sort()).toEqual(
+      PLANS.map((p) => p.id).sort(),
+    );
+  });
+
+  it.each(PLANS.map((p) => [p.id, p] as const))(
+    "%s replica precios, módulos y límites del seed",
+    (id, plan) => {
+      const row = seedRows()[id];
+      expect(row, `plan ${id} ausente del seed`).toBeDefined();
+      const [name, monthly, yearly, modules, maxAgents, maxConv] = row;
+      expect(plan.name).toBe(name);
+      expect(plan.priceCopMonthly).toBe(Number(monthly));
+      expect(plan.priceCopYearly).toBe(
+        yearly === "NULL" ? null : Number(yearly),
+      );
+      expect(plan.modules).toEqual(modules.split(","));
+      expect(plan.maxAgents).toBe(
+        maxAgents === "NULL" ? null : Number(maxAgents),
+      );
+      expect(plan.maxConversationsMo).toBe(
+        maxConv === "NULL" ? null : Number(maxConv),
+      );
+    },
+  );
+
+  it("los días de trial por tier son 15 Starter / 20 Pro y Business (D3)", () => {
+    expect(TRIAL_DAYS).toEqual({ starter: 15, pro: 20, business: 20 });
+    // Y la migración 061 (start_trial) codifica los mismos valores.
+    expect(seedSql).toMatch(/target_plan = 'starter' THEN 15 ELSE 20 END/);
+  });
+
+  it("getPlan resuelve por id y devuelve undefined para ids desconocidos", () => {
+    expect(getPlan("pro")?.id).toBe("pro");
+    expect(getPlan("enterprise" as never)).toBeUndefined();
+  });
+
+  it("los módulos del catálogo son ModuleIds válidos", () => {
+    for (const plan of PLANS) {
+      for (const mod of plan.modules) {
+        expect(isModuleId(mod)).toBe(true);
+      }
+    }
+    expect(isModuleId("nómina")).toBe(false);
+    expect(isPlanId("starter")).toBe(true);
+    expect(isPlanId("gold")).toBe(false);
+  });
+
+  it("starter ya incluye el money loop (crm_ai + collections) — D1", () => {
+    const starter = getPlan("starter");
+    expect(starter?.modules).toEqual(["crm_ai", "collections"]);
+  });
+});
