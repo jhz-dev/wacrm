@@ -187,8 +187,12 @@ export function isUniqueViolation(error: unknown): boolean {
 
 /** FIX M4: anula las invoices `open` previas de la cuenta (cualquiera
  *  salvo `keepInvoiceId`) cuando un checkout crea una invoice fresca.
- *  Best-effort sobre la cuenta del caller — el service role ya filtra
- *  por account_id en la query. */
+ *  FIX HIGH-2: solo las nacidas en CHECKOUT (`SUB-ACC-…` de
+ *  checkoutInvoiceNumber). Las secuenciales `SUB-<año>-<seq>` del cron
+ *  quedan fuera: si la sub está past_due con dunning en curso y el
+ *  usuario prueba otra tarjeta, voidar la invoice de dunning la
+ *  mata — y si el intento nuevo declina, el cron (A1) ve el período
+ *  cerrado y la suscripción queda en stall para siempre. */
 async function voidStaleOpenInvoices(
   db: SupabaseClient,
   accountId: string,
@@ -198,7 +202,8 @@ async function voidStaleOpenInvoices(
     .from("billing_invoices")
     .select("id")
     .eq("account_id", accountId)
-    .eq("status", "open");
+    .eq("status", "open")
+    .like("number", "SUB-ACC-%");
   if (error) {
     console.error("[checkout] no se pudieron listar invoices open previas:", error);
     return;

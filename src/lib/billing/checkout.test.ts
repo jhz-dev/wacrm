@@ -148,12 +148,15 @@ function makeDb(state: Partial<DbState> = {}) {
 
   const db = {
     from(table: string) {
-      const filters: [string, unknown][] = [];
+      const filters: [string, unknown, string][] = [];
       const matches = (rows: Record<string, unknown>[]) =>
         rows.filter((r) =>
-          filters.every(([c, v]) =>
-            Array.isArray(v) ? (v as unknown[]).includes(r[c]) : r[c] === v,
-          ),
+          filters.every(([c, v, op]) => {
+            if (op === "in") return (v as unknown[]).includes(r[c]);
+            if (op === "like")
+              return likeToRegex(String(v)).test(String(r[c] ?? ""));
+            return r[c] === v;
+          }),
         );
       const rowsOf = (): Record<string, unknown>[] => {
         switch (table) {
@@ -178,11 +181,15 @@ function makeDb(state: Partial<DbState> = {}) {
       const builder: Record<string, unknown> = {
         select: (_cols?: unknown, _opts?: unknown) => builder,
         eq: (c: string, v: unknown) => {
-          filters.push([c, v]);
+          filters.push([c, v, "eq"]);
           return builder;
         },
         in: (c: string, v: unknown) => {
-          filters.push([c, v]);
+          filters.push([c, v, "in"]);
+          return builder;
+        },
+        like: (c: string, p: unknown) => {
+          filters.push([c, p, "like"]);
           return builder;
         },
         order: () => builder,
@@ -307,7 +314,7 @@ function makeDb(state: Partial<DbState> = {}) {
           };
           const chain: Record<string, unknown> = {
             eq: (c: string, v: unknown) => {
-              filters.push([c, v]);
+              filters.push([c, v, "eq"]);
               return chain;
             },
             // RETURNING: filas matcheadas (copias) tras aplicar el patch.
@@ -1046,6 +1053,58 @@ describe("runCheckout — invoices open huérfanas (M4)", () => {
     expect(byStatus("open")).toHaveLength(0);
     // La única no-void es la del último intento (el aprobado).
     expect(byStatus("paid")[0].period_start).toBe("2026-12-14");
+  });
+
+  it("el void NO toca invoices de dunning SUB-<año>-<seq> — solo las nacidas en checkout (HIGH-2)", async () => {
+    // Escenario del hallazgo: sub past_due con dunning en curso
+    // (intento 1/4, invoice SUB-2026-000007 open). El usuario hace un
+    // checkout con otra tarjeta → el void sin filtro mataba la invoice
+    // de dunning; si la tarjeta nueva declinaba, A1 veía void y la sub
+    // quedaba en stall PARA SIEMPRE (el cron ya no la tocaba).
+    const dunning = openInvoiceThisPeriod({
+      id: "inv-dunning",
+      number: "SUB-2026-000007",
+      period_start: "2026-12-01",
+      period_end: "2027-01-01",
+      attempts: 1,
+      last_attempt_at: "2026-12-02T12:00:00Z",
+      failure_code: "DECLINED: Fondos insuficientes",
+      subscription_id: "sub-1",
+    });
+    const staleCheckout = openInvoiceThisPeriod({
+      id: "inv-checkout-vieja",
+      number: checkoutInvoiceNumber("acc-1", "2026-12-10"),
+      period_start: "2026-12-10",
+      period_end: "2027-01-10",
+    });
+    const gw = makeGateway({
+      charge: () => ({
+        id: "txn-d",
+        reference: "x",
+        status: "declined",
+        statusMessage: "Fondos insuficientes",
+        amountInCents: 15_000_000,
+        currency: "COP",
+      }),
+    });
+    const { db, state } = makeDb({ invoices: [dunning, staleCheckout] });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("declined");
+    // La invoice de dunning SOBREVIVE abierta e intacta: el cron sigue
+    // su curso (día 3 reintenta con -R3 sobre ella).
+    const d = state.invoices.find((i) => i.id === "inv-dunning")!;
+    expect(d.status).toBe("open");
+    expect(d.failure_code).toBe("DECLINED: Fondos insuficientes");
+    expect(d.attempts).toBe(1);
+    // La checkout vieja sí se voidea (M4 sigue valiendo para SUB-ACC-*).
+    const old = state.invoices.find((i) => i.id === "inv-checkout-vieja")!;
+    expect(old.status).toBe("void");
   });
 
   it("webhook marca paid entre el SELECT y el UPDATE del void → la invoice queda PAID, no void (HIGH-1b)", async () => {
