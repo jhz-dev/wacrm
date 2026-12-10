@@ -2449,7 +2449,8 @@
       "createFlows": "criar fluxos",
       "createPipelines": "criar pipelines",
       "createDeals": "criar negócios",
-      "sendMessages": "enviar mensagens"
+      "sendMessages": "enviar mensagens",
+      "editPaymentKeys": "editar as chaves de pagamento"
     }
   },
   "Presence": {

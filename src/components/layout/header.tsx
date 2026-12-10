@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
-import { CreditCard, LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
+import { CreditCard, LogOut, Menu, Settings as SettingsIcon, User, Wallet } from "lucide-react";
 import {
   Avatar,
   AvatarFallback,
@@ -142,6 +142,17 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           >
             <CreditCard className="size-4" />
             {t("menuBilling")}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={
+              <Link
+                href="/settings/payments"
+                className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+              />
+            }
+          >
+            <Wallet className="size-4" />
+            {t("menuPayments")}
           </DropdownMenuItem>
           <DropdownMenuSeparator className="bg-border" />
           <DropdownMenuItem

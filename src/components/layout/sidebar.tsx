@@ -23,6 +23,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Wallet,
   Workflow,
   X,
   Zap,
@@ -396,6 +397,18 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               >
                 <CreditCard className="size-4" />
                 {t("menuBilling")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={
+                  <Link
+                    href="/settings/payments"
+                    onClick={onClose}
+                    className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+                  />
+                }
+              >
+                <Wallet className="size-4" />
+                {t("menuPayments")}
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-border" />
               <DropdownMenuItem

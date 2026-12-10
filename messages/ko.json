@@ -2449,7 +2449,8 @@
       "createFlows": "플로우를 만들",
       "createPipelines": "파이프라인을 만들",
       "createDeals": "거래를 만들",
-      "sendMessages": "메시지를 보낼"
+      "sendMessages": "메시지를 보낼",
+      "editPaymentKeys": "결제 키 수정"
     }
   },
   "Presence": {
