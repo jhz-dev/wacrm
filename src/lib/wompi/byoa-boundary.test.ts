@@ -26,7 +26,15 @@ import { describe, expect, it } from "vitest";
 
 const srcDir = join(process.cwd(), "src");
 const SCAN_ROOTS = ["app", "components"];
-const ALLOWLIST: string[] = [];
+// Route handlers revisados (T3B.2): config/route.ts devuelve solo la
+// WompiConfigView de 4 campos de getWompiConfig/setWompiConfig;
+// config/test/route.ts usa getWompiSecrets únicamente para construir el
+// WompiClient in-memory y responde {ok} / {ok:false, reason} — ninguno
+// serializa secretos.
+const ALLOWLIST: string[] = [
+  "app/api/wompi/config/route.ts",
+  "app/api/wompi/config/test/route.ts",
+];
 
 /** Any module reference to byoa-config: static import / export-from
  *  (`from "…"`), side-effect import (`import "…"`), dynamic
