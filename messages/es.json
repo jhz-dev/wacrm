@@ -3069,7 +3069,8 @@
       "gatewayError": "La pasarela de pagos falló. Intenta de nuevo en unos minutos.",
       "emailMissing": "No encontramos tu correo electrónico; configúralo en tu perfil e intenta de nuevo.",
       "sessionNotFound": "La sesión de pago no existe o expiró. Inicia el pago de nuevo.",
-      "sourceEmailMismatch": "El correo de la fuente de pago no coincide con el de tu perfil."
+      "sourceEmailMismatch": "El correo de la fuente de pago no coincide con el de tu perfil.",
+      "checkoutInProgress": "Ya hay un pago en curso para este período. Espera unos minutos e inténtalo de nuevo."
     },
     "checkout": {
       "pageTitle": "Checkout",

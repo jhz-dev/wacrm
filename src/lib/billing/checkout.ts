@@ -8,9 +8,12 @@
 // Decisiones de diseño:
 //  - El monto NUNCA viene del cliente: se lee de `plans` (DB, única
 //    fuente de verdad) y se convierte a centavos enteros.
-//  - La invoice se crea ANTES de cobrar: su `number` es la
-//    `reference` de la transacción, y Wompi rechaza referencias
-//    duplicadas con 422 — esa es la idempotencia de cobro.
+//  - La invoice se crea ANTES de cobrar con número DETERMINÍSTICO por
+//    cuenta+período (fix A2): su UNIQUE(number) es el claim atómico del
+//    período — dos checkouts concurrentes no pueden ambos cobrar, el
+//    perdedor choca 23505 en el INSERT y aborta antes del gateway
+//    (la reference del cobro es ese number, y Wompi además rechaza
+//    referencias duplicadas con 422 — doble cinturón).
 //  - La tarjeta nunca toca este server: el browser tokeniza contra
 //    Wompi con la llave pública y acá llega solo `tok_…`.
 //  - 3DS (fix C1, review 2026-12-10): si la fuente nace PENDING se
@@ -123,7 +126,29 @@ function invoiceNumber(year: number, seq: number): string {
   return `SUB-${year}-${String(seq).padStart(6, "0")}`;
 }
 
-/** Próximo número secuencial del año, mirando la última factura. */
+/**
+ * Número determinístico del primer cobro (fix A2): cuenta + período.
+ *
+ * El UNIQUE(number) de 061 se convierte así en el CLAIM ATÓMICO del
+ * período — el mismo patrón que el índice único de renovaciones: dos
+ * checkouts concurrentes calculan el MISMO número, uno gana el INSERT
+ * y el otro choca 23505 y aborta ANTES de cobrar. (Antes: secuencia
+ * leída + retry random ante colisión = dos referencias distintas que
+ * Wompi aceptaba ambas = doble cobro.)
+ *
+ * Formato distinto del secuencial `SUB-<año>-<seq>` a propósito:
+ * `nextInvoiceNumber` (renovaciones) solo parsea números secuenciales.
+ */
+export function checkoutInvoiceNumber(
+  accountId: string,
+  periodStart: string,
+): string {
+  return `SUB-ACC-${accountId}-${periodStart.replace(/-/g, "")}`;
+}
+
+/** Próximo número secuencial del año para renovaciones: máx de las
+ *  facturas recientes con formato secuencial (ignora las de checkout,
+ *  que son `SUB-ACC-…`). */
 export async function nextInvoiceNumber(
   db: SupabaseClient,
   now: Date,
@@ -133,16 +158,15 @@ export async function nextInvoiceNumber(
     .from("billing_invoices")
     .select("number")
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const last = (data as { number?: string | null } | null)?.number ?? null;
-  const match = last ? /^SUB-(\d{4})-(\d{6})$/.exec(last) : null;
-  const seq = match && Number(match[1]) === year ? Number(match[2]) + 1 : 1;
-  return invoiceNumber(year, seq);
-}
-
-function randomInvoiceNumber(year: number): string {
-  return invoiceNumber(year, Math.floor(Math.random() * 999_999) + 1);
+    .limit(1000);
+  let seq = 0;
+  for (const row of (data ?? []) as { number?: string | null }[]) {
+    const match = /^SUB-(\d{4})-(\d{6})$/.exec(row.number ?? "");
+    if (match && Number(match[1]) === year) {
+      seq = Math.max(seq, Number(match[2]));
+    }
+  }
+  return invoiceNumber(year, seq + 1);
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -308,39 +332,73 @@ export async function runCheckout(
     const periodStartIso = now.toISOString();
     const periodEndIso = plusOneMonth(now).toISOString();
 
-    // 5) Invoice ANTES del cobro (su number es la reference única).
-    const year = now.getUTCFullYear();
-    let number = await nextInvoiceNumber(db, now);
+    // 5) Invoice ANTES del cobro — claim atómico del período (fix A2):
+    //    número determinístico por cuenta+período; UNIQUE(number) de
+    //    061 decide el ganador y el perdedor aborta ANTES de cobrar.
+    const number = checkoutInvoiceNumber(accountId, periodStart);
+    let reference = number;
     let invoice: Record<string, unknown> | null = null;
-    for (let attempt = 0; attempt < 3 && !invoice; attempt++) {
-      const { data: inserted, error } = await db
-        .from("billing_invoices")
-        .insert({
-          account_id: accountId,
-          subscription_id: liveSub?.id ?? null,
-          number,
-          amount_cop: amountCop,
-          status: "open",
-          period_start: periodStart,
-          period_end: periodEnd,
-          due_date: dueDate,
-          attempts: 1,
-          last_attempt_at: now.toISOString(),
-        })
-        .select()
-        .single();
-      if (error) {
-        if (!isUniqueViolation(error)) {
-          console.error("[checkout] invoice insert falló:", error);
-          throw new CheckoutError(500, t("gatewayError"));
-        }
-        number = randomInvoiceNumber(year); // colisión de secuencia → reintento
-        continue;
-      }
+    const { data: inserted, error: insertError } = await db
+      .from("billing_invoices")
+      .insert({
+        account_id: accountId,
+        subscription_id: liveSub?.id ?? null,
+        number,
+        amount_cop: amountCop,
+        status: "open",
+        period_start: periodStart,
+        period_end: periodEnd,
+        due_date: dueDate,
+        attempts: 1,
+        last_attempt_at: now.toISOString(),
+      })
+      .select()
+      .single();
+
+    if (!insertError) {
       invoice = inserted as Record<string, unknown>;
-    }
-    if (!invoice) {
+    } else if (!isUniqueViolation(insertError)) {
+      console.error("[checkout] invoice insert falló:", insertError);
       throw new CheckoutError(500, t("gatewayError"));
+    } else {
+      // El número ya está tomado. Tres casos:
+      //  a) intento anterior RECHAZADO (failure_code) → reintento
+      //     legítimo: misma invoice, referencia con sufijo -R<n>
+      //     (esquema del cron; Wompi rechaza referencias repetidas).
+      //  b) checkout concurrente en curso o cobro PENDING (PSE) sin
+      //     cerrar → 409, no se doble-cobra.
+      //  c) paid / void / failed → ciclo cerrado → 409.
+      const { data: existingRow } = await db
+        .from("billing_invoices")
+        .select(
+          "id, number, amount_cop, status, period_start, period_end, attempts, failure_code, gateway_transaction_id",
+        )
+        .eq("number", number)
+        .maybeSingle();
+      const existing = existingRow as Record<string, unknown> | null;
+      const retryable =
+        existing != null &&
+        existing.status === "open" &&
+        existing.failure_code != null;
+      if (!existing || !retryable) {
+        throw new CheckoutError(409, t("checkoutInProgress"));
+      }
+      const attempts = Number(existing.attempts ?? 1);
+      reference = `${number}-R${attempts + 1}`;
+      const { error: bumpError } = await db
+        .from("billing_invoices")
+        .update({
+          amount_cop: amountCop,
+          attempts: attempts + 1,
+          last_attempt_at: now.toISOString(),
+          failure_code: null,
+        })
+        .eq("id", existing.id);
+      if (bumpError) {
+        console.error("[checkout] update del reintento falló:", bumpError);
+        throw new CheckoutError(500, t("gatewayError"));
+      }
+      invoice = existing;
     }
     const invoiceId = String(invoice.id);
     const snapshot: InvoiceSnapshot = {
@@ -353,7 +411,7 @@ export async function runCheckout(
 
     // 6) Primer cobro (COF recurrente: habilita los 3RI del cron).
     const charge = await gateway.charge({
-      reference: snapshot.number,
+      reference,
       amountInCents,
       customerEmail,
       sourceId: source.id,
@@ -467,8 +525,12 @@ async function activateSubscription(args: {
     return liveSubId;
   }
 
-  // Cuenta legacy sin fila de suscripción: crearla.
-  const { data: inserted } = await db
+  // Cuenta legacy sin fila de suscripción: crearla. El error del
+  // INSERT SIEMPRE se chequea (fix A2): si otra fila viva apareció en
+  // el medio, el índice único parcial (061) rechaza el INSERT — el
+  // cobro ya salió, así que la invoice se anula (void) para no dejar
+  // una paid huérfana sin suscripción, y se surfacea el conflicto.
+  const { data: inserted, error } = await db
     .from("subscriptions")
     .insert({
       account_id: accountId,
@@ -478,11 +540,26 @@ async function activateSubscription(args: {
     .select()
     .single();
   const newId = String((inserted as { id?: unknown } | null)?.id ?? "");
-  if (newId) {
+  if (error || !newId) {
+    console.error(
+      "[checkout] subscription insert falló — invoice a void:",
+      error ?? "sin id",
+    );
     await db
       .from("billing_invoices")
-      .update({ subscription_id: newId })
+      .update({
+        status: "void",
+        failure_code: "VOIDED: subscription insert failed",
+      })
       .eq("id", invoiceId);
+    if (isUniqueViolation(error)) {
+      throw new CheckoutError(409, t("alreadyActive"));
+    }
+    throw new CheckoutError(500, t("gatewayError"));
   }
+  await db
+    .from("billing_invoices")
+    .update({ subscription_id: newId })
+    .eq("id", invoiceId);
   return newId;
 }

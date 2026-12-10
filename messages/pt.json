@@ -3069,7 +3069,8 @@
       "gatewayError": "A plataforma de pagamento falhou. Tente novamente em alguns minutos.",
       "emailMissing": "Não encontramos seu e-mail; configure-o no seu perfil e tente novamente.",
       "sessionNotFound": "A sessão de checkout não existe ou expirou. Inicie o pagamento novamente.",
-      "sourceEmailMismatch": "O e-mail da forma de pagamento não corresponde ao do seu perfil."
+      "sourceEmailMismatch": "O e-mail da forma de pagamento não corresponde ao do seu perfil.",
+      "checkoutInProgress": "Já há um pagamento em andamento para este período. Aguarde alguns minutos e tente novamente."
     },
     "checkout": {
       "pageTitle": "Checkout",

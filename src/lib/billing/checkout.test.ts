@@ -8,8 +8,10 @@
  *    multiplica ×100 a centavos enteros.
  *  - Tarjeta → fuente tokenizada; si nace PENDING (3DS) se devuelve
  *    three_ds_pending SIN crear invoice ni cobrar.
- *  - La invoice se crea ANTES del cobro (su `number` es la reference
- *    única — la idempotencia de Wompi ante duplicados es 422).
+ *  - La invoice se crea ANTES del cobro con número determinístico por
+ *    cuenta+período: UNIQUE(number) es el claim atómico (A2) — un
+ *    checkout concurrente choca 23505 y aborta antes de cobrar; un
+ *    reintento tras rechazo reusa la invoice con referencia -R<n>.
  *  - APPROVED → invoice paid + suscripción activa (o INSERT para
  *    cuentas legacy sin fila) + source token persistido.
  *  - DECLINED → invoice open con failure_code; nada se activa.
@@ -17,7 +19,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CheckoutError, runCheckout } from "./checkout";
+import {
+  CheckoutError,
+  checkoutInvoiceNumber,
+  nextInvoiceNumber,
+  runCheckout,
+} from "./checkout";
 import type { PaymentGateway } from "./gateway";
 
 function makeGateway(overrides: Partial<Record<string, unknown>> = {}) {
@@ -83,7 +90,6 @@ interface DbState {
   subscriptions: Record<string, unknown>[];
   invoices: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
-  invoiceInsertFailsOnce: boolean;
   subInsertError: { code: string; message: string } | null;
   insertedSubs: Record<string, unknown>[];
   updates: { table: string; id: unknown; patch: Record<string, unknown> }[];
@@ -120,7 +126,6 @@ function makeDb(state: Partial<DbState> = {}) {
     ],
     invoices: [],
     sessions: [],
-    invoiceInsertFailsOnce: false,
     subInsertError: null,
     insertedSubs: [],
     updates: [],
@@ -173,13 +178,18 @@ function makeDb(state: Partial<DbState> = {}) {
         },
         insert: (row: Record<string, unknown>) => {
           if (table === "billing_invoices") {
-            if (s.invoiceInsertFailsOnce) {
-              s.invoiceInsertFailsOnce = false;
+            // UNIQUE(number) como en Postgres (061): el segundo INSERT
+            // con el mismo número choca 23505.
+            if (s.invoices.some((r) => r.number === row.number)) {
               return {
                 select: () => ({
                   single: async () => ({
                     data: null,
-                    error: { code: "23505", message: "duplicate key value" },
+                    error: {
+                      code: "23505",
+                      message:
+                        'duplicate key value violates unique constraint "billing_invoices_number_key"',
+                    },
                   }),
                 }),
               };
@@ -253,6 +263,26 @@ function checkoutSession(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Invoice open del período de BASE (acc-1 + 2026-12-11). */
+function openInvoiceThisPeriod(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "inv-prev",
+    account_id: "acc-1",
+    subscription_id: "sub-1",
+    number: checkoutInvoiceNumber("acc-1", "2026-12-11"),
+    amount_cop: 150_000,
+    status: "open",
+    period_start: "2026-12-11",
+    period_end: "2027-01-11",
+    due_date: "2026-12-16",
+    attempts: 1,
+    last_attempt_at: "2026-12-11T11:00:00Z",
+    gateway_transaction_id: null,
+    failure_code: null,
+    ...overrides,
+  };
+}
+
 const BASE = {
   accountId: "acc-1",
   planId: "pro",
@@ -287,7 +317,9 @@ describe("runCheckout — camino feliz", () => {
     expect(charge.currency ?? "COP").toBe("COP");
     expect(charge.recurrent).toBe(true);
     expect(charge.sourceId).toBe("src-1");
-    expect(String(charge.reference)).toMatch(/^SUB-2026-\d{6}$/);
+    // Número determinístico por cuenta+período (fix A2): el claim del
+    // período es el UNIQUE(number), no una secuencia con retry random.
+    expect(String(charge.reference)).toBe(checkoutInvoiceNumber("acc-1", "2026-12-11"));
 
     // Invoice pagada con la transacción del gateway.
     expect(state.invoices).toHaveLength(1);
@@ -644,17 +676,24 @@ describe("runCheckout — cuentas y numeración", () => {
     expect(state.invoices[0].subscription_id).toBe(state.insertedSubs[0].id);
   });
 
-  it("colisión de número de invoice → reintenta con otro número", async () => {
+  it("colisión de número (checkout concurrente) → el perdedor aborta ANTES de cobrar", async () => {
     const gw = makeGateway();
-    const { db, state } = makeDb({ invoiceInsertFailsOnce: true });
-    const res = await runCheckout({
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          // En curso: sin failure_code ni transacción todavía.
+        }),
+      ],
+    });
+    const err = await runCheckout({
       ...BASE,
       db: db as never,
       gateway: gw as unknown as PaymentGateway,
-    });
-    expect(res.status).toBe("approved");
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(409);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
     expect(state.invoices).toHaveLength(1);
-    expect(String(state.invoices[0].number)).toMatch(/^SUB-2026-\d{6}$/);
   });
 
   it("sin cardToken ni checkoutSessionId → CheckoutError 400", async () => {
@@ -669,5 +708,144 @@ describe("runCheckout — cuentas y numeración", () => {
         gateway: gw as unknown as PaymentGateway,
       }),
     ).rejects.toMatchObject({ name: "CheckoutError", status: 400 });
+  });
+});
+
+describe("runCheckout — claim atómico del período (A2)", () => {
+  it("dos runCheckout concurrentes (misma cuenta) → exactamente 1 cobro; el perdedor 409", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb();
+    const run = () =>
+      runCheckout({
+        ...BASE,
+        db: db as never,
+        gateway: gw as unknown as PaymentGateway,
+      });
+
+    const results = await Promise.allSettled([run(), run()]);
+
+    // El dinero se mueve UNA sola vez: el claim es el INSERT de la
+    // invoice con número determinístico (UNIQUE number), no el
+    // read-then-act del guard de status.
+    expect(gw.calls.filter((c) => c.name === "charge")).toHaveLength(1);
+    expect(state.invoices).toHaveLength(1);
+
+    const outcomes = results.map((r) =>
+      r.status === "fulfilled"
+        ? r.value.status
+        : (r.reason as CheckoutError).status,
+    );
+    expect(outcomes).toContain("approved");
+    expect(outcomes).toContain(409);
+  });
+
+  it("reintento tras rechazo → reusa la misma invoice con referencia -R2 (nunca una segunda factura)", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          gateway_transaction_id: "txn-old",
+          failure_code: "DECLINED: Fondos insuficientes",
+        }),
+      ],
+    });
+
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    expect(state.invoices).toHaveLength(1);
+    const charge = gw.calls.find((c) => c.name === "charge")!
+      .args as Record<string, unknown>;
+    // Misma referencia base que el cron de renovaciones: -R<n> por intento.
+    expect(charge.reference).toBe(
+      `${checkoutInvoiceNumber("acc-1", "2026-12-11")}-R2`,
+    );
+    expect(state.invoices[0].attempts).toBe(2);
+    expect(res.status === "approved" && res.invoice.id).toBe("inv-prev");
+  });
+
+  it("cobro PENDING en curso (PSE/transferencia) → 409, no se doble-cobra", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [openInvoiceThisPeriod({ gateway_transaction_id: "txn-pse" })],
+    });
+
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect((err as CheckoutError).status).toBe(409);
+    expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+    expect(state.invoices).toHaveLength(1);
+  });
+
+  it("INSERT de subscription fallido por índice único → invoice VOID + 409, nunca paid-sin-sub", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      subscriptions: [], // cuenta legacy: la fila se crea al activar
+      subInsertError: {
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "subscriptions_one_active_per_account"',
+      },
+    });
+
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(409);
+    // La invoice NO queda paid huérfana (subscriptionId: ""): se anula.
+    expect(state.invoices[0].status).toBe("void");
+    expect(state.invoices[0].failure_code).toBeTruthy();
+  });
+
+  it("INSERT de subscription fallido por otro error → invoice VOID + 500", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      subscriptions: [],
+      subInsertError: { code: "XX000", message: "boom" },
+    });
+
+    const err = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+
+    expect((err as CheckoutError).status).toBe(500);
+    expect(state.invoices[0].status).toBe("void");
+  });
+});
+
+describe("nextInvoiceNumber — convive con números determinísticos (A2)", () => {
+  it("toma el máx secuencial del año ignorando invoices de checkout (SUB-ACC-…)", async () => {
+    const rows = [
+      { number: "SUB-ACC-acc-9-20270110" }, // la más reciente: no secuencial
+      { number: "SUB-2027-000005" },
+      { number: "SUB-2026-000999" }, // otro año: no cuenta
+      { number: "SUB-2027-000004" },
+    ];
+    const db = {
+      from: () => ({
+        select: () => ({
+          order: () => ({
+            limit: () => Promise.resolve({ data: rows, error: null }),
+          }),
+        }),
+      }),
+    };
+    await expect(
+      nextInvoiceNumber(db as never, new Date("2027-01-10T12:00:00Z")),
+    ).resolves.toBe("SUB-2027-000006");
   });
 });

@@ -3069,7 +3069,8 @@
       "gatewayError": "The payment gateway failed. Please try again in a few minutes.",
       "emailMissing": "We couldn't find your email address; set it in your profile and try again.",
       "sessionNotFound": "The checkout session doesn't exist or has expired. Please start the payment again.",
-      "sourceEmailMismatch": "The payment source email doesn't match your profile email."
+      "sourceEmailMismatch": "The payment source email doesn't match your profile email.",
+      "checkoutInProgress": "A payment for this period is already in progress. Wait a few minutes and try again."
     },
     "checkout": {
       "pageTitle": "Checkout",
