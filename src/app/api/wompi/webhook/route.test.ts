@@ -48,6 +48,18 @@ const h = vi.hoisted(() => ({
   sendCalls: [] as { accountId: string; params: Record<string, unknown> }[],
   throwSend: null as Error | null,
   usageCalls: [] as [string, string][],
+  usageSettled: false,
+  /** Microtasks que el fake de incrementUsage tarda en asentar:
+   *  detecta fire-and-forget (L1) dentro de after(). */
+  usageTicks: 0,
+  // ---- fix-round I1b: hooks de fallo/carrera del driver ----
+  /** Patrón checkout.test.ts onInvoicesListSelect: escritura
+   *  concurrente entre el SELECT del lookup y el UPDATE condicional. */
+  onPaymentLinkLookup: null as (() => void) | null,
+  failLedgerInsert: false,
+  throwLedgerInsert: null as Error | null,
+  failLinkUpdate: false,
+  throwLinkSelect: null as Error | null,
 }));
 
 vi.mock("next/server", () => ({
@@ -86,6 +98,10 @@ vi.mock("@/lib/whatsapp/send-message", () => ({
 vi.mock("@/lib/billing/usage", () => ({
   incrementUsage: vi.fn(async (_db: unknown, accountId: string, metric: string) => {
     h.usageCalls.push([accountId, metric]);
+    // L1: el RPC tarda `usageTicks` microtasks en asentar — si el
+    // caller no lo espera, el settle queda colgando del callback.
+    for (let i = 0; i < h.usageTicks; i++) await Promise.resolve();
+    h.usageSettled = true;
   }),
 }));
 
@@ -96,6 +112,7 @@ vi.mock("@/lib/billing/admin-client", () => ({
       // update(condicional por los .eq encadenados) / insert, con
       // registro de patches para afirmar transiciones y efectos.
       const tracked = (
+        table: string,
         rows: Record<string, unknown>[],
         updates: { id: unknown; patch: Record<string, unknown> }[],
       ) => {
@@ -115,6 +132,9 @@ vi.mock("@/lib/billing/admin-client", () => ({
             return { data: [{ ...row }], error: null };
           }
           if (op === "update") {
+            if (table === "payment_links" && h.failLinkUpdate) {
+              return { data: null, error: { message: "link update db down" } };
+            }
             const matched = matches();
             for (const r of matched) {
               Object.assign(r, patch);
@@ -141,19 +161,34 @@ vi.mock("@/lib/billing/admin-client", () => ({
             return builder;
           },
           maybeSingle: async () => {
+            if (table === "payment_links" && h.throwLinkSelect) {
+              throw h.throwLinkSelect;
+            }
             const res = execute();
-            return { data: res.data[0] ?? null, error: null };
+            // Carrera (patrón checkout.test.ts onInvoicesListSelect):
+            // las filas YA se copiaron; el hook simula una escritura
+            // concurrente que aterriza entre este SELECT y el UPDATE.
+            if (
+              table === "payment_links" &&
+              op === "select" &&
+              h.onPaymentLinkLookup
+            ) {
+              const cb = h.onPaymentLinkLookup;
+              h.onPaymentLinkLookup = null;
+              cb();
+            }
+            return { data: res.data?.[0] ?? null, error: null };
           },
           then: (resolve: (r: ReturnType<typeof execute>) => unknown) =>
             Promise.resolve().then(() => resolve(execute())),
         };
         return builder;
       };
-      if (table === "payment_links") return tracked(h.paymentLinks, h.linkUpdates);
-      if (table === "deals") return tracked(h.deals, h.dealUpdates);
-      if (table === "conversations") return tracked(h.conversations, []);
-      if (table === "accounts") return tracked(h.accounts, []);
-      if (table === "notifications") return tracked(h.notifications, []);
+      if (table === "payment_links") return tracked(table, h.paymentLinks, h.linkUpdates);
+      if (table === "deals") return tracked(table, h.deals, h.dealUpdates);
+      if (table === "conversations") return tracked(table, h.conversations, []);
+      if (table === "accounts") return tracked(table, h.accounts, []);
+      if (table === "notifications") return tracked(table, h.notifications, []);
 
       if (table === "wompi_events") {
         return {
@@ -168,6 +203,10 @@ vi.mock("@/lib/billing/admin-client", () => ({
           ) => ({
             select: async () => {
               if (h.gate) await h.gate; // F4: bloquea el procesamiento, no la respuesta
+              if (h.throwLedgerInsert) throw h.throwLedgerInsert;
+              if (h.failLedgerInsert) {
+                return { data: null, error: { message: "ledger db down" } };
+              }
               const duplicate = h.eventIds.has(String(row.event_id));
               if (duplicate && opts?.ignoreDuplicates) {
                 return { data: [], error: null };
@@ -335,6 +374,13 @@ beforeEach(() => {
   h.sendCalls = [];
   h.throwSend = null;
   h.usageCalls = [];
+  h.usageSettled = false;
+  h.usageTicks = 0;
+  h.onPaymentLinkLookup = null;
+  h.failLedgerInsert = false;
+  h.throwLedgerInsert = null;
+  h.failLinkUpdate = false;
+  h.throwLinkSelect = null;
   h.notifications = [];
   h.paymentLinks = [
     {
@@ -718,6 +764,7 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
   it("APPROVED sobre link ya paid (re-entrega, otro event_id) → no doble notificación", async () => {
     h.paymentLinks[0].status = "paid";
     h.paymentLinks[0].paid_at = "2026-12-10T09:00:00Z";
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const ev = signedEvent(
       byoaTxn({ id: "txn-pl-101" }),
       "transaction.updated",
@@ -734,6 +781,12 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
     expect(h.sendCalls).toHaveLength(0);
     expect(h.notifications).toHaveLength(0);
     expect(h.paymentLinks[0].paid_at).toBe("2026-12-10T09:00:00Z");
+    // L2: paid vs APPROVED es carrera/re-entrega NORMAL → info, nunca
+    // CRÍTICO (el crítico es para plata sobre estados terminales no-paid).
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some((arg) => String(arg).includes("CRÍTICO")),
+    );
+    expect(critical).toBe(false);
     // El evento igual queda en el ledger, procesado.
     expect(h.events).toHaveLength(1);
     expect(h.events[0].processed_at).toBeTruthy();
@@ -850,5 +903,295 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
     // processed_at se marca: el evento SE procesó (el envío es
     // best-effort, no parte del contrato de reconciliación).
     expect(h.events[0].processed_at).toBeTruthy();
+  });
+});
+
+// ==============================================================
+// Fix-round I1b (hallazgos de code/test review sobre b57a544):
+// M1a log crítico de ledger caído, M1b processed_at NULL ante
+// error de DB, L1 await del metering, L2 semántica de estados
+// terminales, L3 401s indistinguibles, y tests de carrera /
+// aislamiento / multi-tenancy reverso.
+// ==============================================================
+describe("POST /api/wompi/webhook — fix-round I1b", () => {
+  // helpers de fixture para la cuenta B (multi-tenant)
+  function setupAccountB(withAlienRows: boolean) {
+    h.paymentLinks[1].contact_id = "c-2";
+    h.paymentLinks[1].deal_id = "d-2";
+    if (withAlienRows) {
+      // Filas cruzadas: el deal y la conversación que coinciden por id/
+      // contacto pertenecen a OTRA cuenta — sin el filtro account_id,
+      // la reconciliación los tocaría (mutación detectable).
+      h.deals = [{ id: "d-2", account_id: "acc-byoa-a", status: "open" }];
+      h.conversations = [
+        { id: "conv-x", account_id: "acc-byoa-a", contact_id: "c-2" },
+      ];
+    } else {
+      h.deals.push({ id: "d-2", account_id: "acc-byoa-b", status: "open" });
+      h.conversations.push({
+        id: "conv-2",
+        account_id: "acc-byoa-b",
+        contact_id: "c-2",
+      });
+    }
+  }
+
+  function byoaEventB(overrides: Record<string, unknown> = {}, secret = SECRET_BYOA_B) {
+    return signedEvent(
+      byoaTxn({
+        id: "txn-pl-300",
+        payment_link_id: "gwlink-B",
+        amount_in_cents: 80_000,
+        ...overrides,
+      }),
+      "transaction.updated",
+      secret,
+    );
+  }
+
+  it("(M1a) insert al ledger fallido → log CRÍTICO LEDGER_INSERT_FAILED greppable con payload de re-proceso", async () => {
+    h.failLedgerInsert = true;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200); // el acuse al gateway no cambia
+    expect(h.events).toHaveLength(0); // no quedó registrado
+    expect(h.linkUpdates).toHaveLength(0); // y por tanto no se procesó
+    expect(h.sendCalls).toHaveLength(0);
+
+    const critical = errSpy.mock.calls.find((c) =>
+      c.some((arg) => String(arg).includes("LEDGER_INSERT_FAILED")),
+    );
+    expect(critical, "flag greppable para el runbook T6.4").toBeTruthy();
+    // Payload mínimo para re-proceso manual: event_id, payment_link_id,
+    // status y cuenta.
+    const payload = critical!.map(String).find((s) => s.startsWith("{"))!;
+    expect(payload).toContain(
+      '"eventId":"transaction.updated:txn-pl-100:1747673128600"',
+    );
+    expect(payload).toContain('"paymentLinkId":"gwlink-A"');
+    expect(payload).toContain('"accountId":"acc-byoa-a"');
+    expect(payload).toContain('"txnStatus":"APPROVED"');
+    expect(payload).toContain('"linkId":"pl-1"');
+  });
+
+  it("(M1b) error de DB en el UPDATE open→paid → processed_at NULL (runbook) + CRÍTICO, sin efectos", async () => {
+    h.failLinkUpdate = true;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200);
+    // El evento SÍ está en el ledger pero SIN processed_at: esa es la
+    // marca que el runbook (T6.4) detecta para re-procesar a mano.
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0].processed_at).toBeUndefined();
+    // Ningún efecto parcial: el pago NO se acreditó.
+    expect(h.paymentLinks[0].status).toBe("open");
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some(
+        (arg) =>
+          String(arg).includes("CRÍTICO") && String(arg).includes("pl-1"),
+      ),
+    );
+    expect(critical).toBe(true);
+  });
+
+  it("(L1) el metering de usage settlea ANTES de que termine processByoaEvent", async () => {
+    h.usageTicks = 200; // RPC lento en microtasks: si nadie lo espera, no llega a asentar
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    const res = await postEvent(ev);
+    expect(res.status).toBe(200);
+    expect(h.usageCalls).toEqual([["acc-byoa-a", "payment_links"]]);
+    expect(h.usageSettled).toBe(true);
+  });
+
+  it("(L2) APPROVED sobre link en estado terminal NO-paid (canceled) → CRÍTICO, nunca paid", async () => {
+    h.paymentLinks[0].status = "canceled";
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("canceled"); // no se marca paid
+    expect(h.linkUpdates).toHaveLength(0);
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    // Plata entrando sobre un link cancelado = revisión manual.
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some(
+        (arg) =>
+          String(arg).includes("CRÍTICO") &&
+          String(arg).includes("canceled") &&
+          String(arg).includes("pl-1"),
+      ),
+    );
+    expect(critical).toBe(true);
+    // La decisión terminal SÍ se procesó (no queda para el runbook).
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0].processed_at).toBeTruthy();
+  });
+
+  it("(L3) 401 sin secret y 401 firma inválida → MISMO body (no se puede sondear existencia)", async () => {
+    // Caso 1: la cuenta del link no tiene webhook secret guardado.
+    h.secretsByAccount["acc-byoa-a"] = {
+      status: "connected",
+      publicKey: "pub_test_A",
+      privateKey: "prv_test_A",
+      webhookSecret: null,
+    };
+    const r1 = await postEvent(
+      signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A),
+    );
+
+    // Caso 2: secret guardado, pero el evento viene firmado por otra cuenta.
+    h.secretsByAccount["acc-byoa-a"] = {
+      status: "connected",
+      publicKey: "pub_test_A",
+      privateKey: "prv_test_A",
+      webhookSecret: SECRET_BYOA_A,
+    };
+    const r2 = await postEvent(
+      signedEvent(
+        byoaTxn({ id: "txn-pl-201" }),
+        "transaction.updated",
+        SECRET_BYOA_B,
+      ),
+    );
+
+    expect(r1.status).toBe(401);
+    expect(r2.status).toBe(401);
+    // Respuestas indistinguibles para un atacante no autenticado;
+    // los detalles (qué falló y de qué cuenta) viven solo en el log.
+    expect(r1.body).toEqual(r2.body);
+    expect(r1.body).toEqual({ error: "Firma inválida" });
+    expect(h.events).toHaveLength(0);
+    expect(h.linkUpdates).toHaveLength(0);
+  });
+
+  it("(T6) carrera SELECT→UPDATE: otra entrega ya pagó el link → 0 efectos y paid intacto", async () => {
+    h.onPaymentLinkLookup = () => {
+      // La copia del lookup decía 'open'; la fila real ya está paid.
+      h.paymentLinks[0].status = "paid";
+      h.paymentLinks[0].paid_at = "2026-12-11T11:59:59Z";
+    };
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200);
+    expect(h.linkUpdates).toHaveLength(0); // el UPDATE condicional no matcheó
+    expect(h.paymentLinks[0].status).toBe("paid");
+    expect(h.paymentLinks[0].paid_at).toBe("2026-12-11T11:59:59Z");
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    expect(h.events[0].processed_at).toBeTruthy();
+  });
+
+  it("(T7a) el driver lanza en el ledger → after() no escapa, webhook 2xx, error logueado", async () => {
+    h.throwLedgerInsert = new Error("driver exploded");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    // Si recordEvent estuviera fuera del try, el drain de after()
+    // rechazaría acá (mutación: catch → throw ⇒ rojo).
+    const res = await postEvent(ev);
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("open");
+    const logged = errSpy.mock.calls.some((c) =>
+      c.some((arg) => String(arg).includes("driver exploded")),
+    );
+    expect(logged).toBe(true);
+  });
+
+  it("(T7b) el driver lanza en el lookup global → no revienta el POST; fail-closed 401 + log CRÍTICO", async () => {
+    h.throwLinkSelect = new Error("db down");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
+    // Sin el try/catch del lookup, POST rechaza y Next devuelve un 500
+    // crudo (mutación ⇒ rojo). Con él: cae al flujo de suscripción,
+    // donde la firma BYOA no valida contra el secret de env → 401.
+    const res = await postEvent(ev);
+    expect(res.status).toBe(401);
+    expect(h.events).toHaveLength(0);
+    expect(h.paymentLinks[0].status).toBe("open");
+    const logged = errSpy.mock.calls.some((c) =>
+      c.some(
+        (arg) =>
+          String(arg).includes("CRÍTICO") && String(arg).includes("gwlink-A"),
+      ),
+    );
+    expect(logged).toBe(true);
+  });
+
+  it("(T8a) evento válido de la cuenta B → efectos SOLO sobre filas de B", async () => {
+    setupAccountB(false);
+    const res = await postEvent(byoaEventB());
+    expect(res.status).toBe(200);
+    expect(h.secretsCalls).toEqual(["acc-byoa-b"]);
+
+    // Link de B pagado; el de A intacto.
+    expect(h.paymentLinks[1].status).toBe("paid");
+    expect(h.paymentLinks[0].status).toBe("open");
+    // Deal de B won; el de A intacto.
+    expect(h.dealUpdates).toEqual([{ id: "d-2", patch: { status: "won" } }]);
+    expect(h.deals.find((d) => d.id === "d-1")!.status).toBe("open");
+    // WhatsApp por la conversación de B, con la cuenta de B.
+    expect(h.sendCalls).toHaveLength(1);
+    expect(h.sendCalls[0].accountId).toBe("acc-byoa-b");
+    expect(h.sendCalls[0].params.conversationId).toBe("conv-2");
+    expect(String(h.sendCalls[0].params.contentText)).toContain("$800");
+    // Alerta in-app al owner de B; usage de B.
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      account_id: "acc-byoa-b",
+      user_id: "owner-b",
+    });
+    expect(h.usageCalls).toEqual([["acc-byoa-b", "payment_links"]]);
+  });
+
+  it("(T8b) evento de B firmado con el secret de A → 401 y CERO efectos sobre datos de B", async () => {
+    setupAccountB(false);
+    const res = await postEvent(
+      byoaEventB({ id: "txn-pl-301" }, SECRET_BYOA_A),
+    );
+    expect(res.status).toBe(401);
+    expect(h.events).toHaveLength(0);
+    expect(h.paymentLinks[1].status).toBe("open");
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+  });
+
+  it("(T8c) filas cruzadas por tenant: los filtros account_id de deal y conversación son el cinturón", async () => {
+    // El deal_id y el contact_id del link de B apuntan a filas que son
+    // de la cuenta A (datos corruptos/legado): con los filtros por
+    // account_id, la reconciliación NO las toca (mutación: quitar
+    // .eq('account_id') del deal o de la conversación ⇒ rojo).
+    setupAccountB(true);
+    const res = await postEvent(byoaEventB({ id: "txn-pl-302" }));
+    expect(res.status).toBe(200);
+
+    // El pago se acredita igual (la fila del link sí es de B).
+    expect(h.paymentLinks[1].status).toBe("paid");
+    // Deal ajeno: intacto.
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.deals[0].status).toBe("open");
+    // Conversación ajena: sin envío al pagador (skip con log).
+    expect(h.sendCalls).toHaveLength(0);
+    // La alerta al owner de B igual sale, sin deep-link.
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      account_id: "acc-byoa-b",
+      user_id: "owner-b",
+      conversation_id: null,
+    });
   });
 });
