@@ -42,6 +42,7 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuBilling": "Plan & billing",
+    "menuPayments": "Payments",
     "menuSignOut": "Sign out"
   },
   "Header": {
@@ -60,6 +61,7 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuBilling": "Plan & billing",
+    "menuPayments": "Payments",
     "menuSignOut": "Sign out"
   },
   "ModeToggle": {
@@ -2447,7 +2449,8 @@
       "createFlows": "create flows",
       "createPipelines": "create pipelines",
       "createDeals": "create deals",
-      "sendMessages": "send messages"
+      "sendMessages": "send messages",
+      "editPaymentKeys": "edit the payment keys"
     }
   },
   "Presence": {
@@ -3119,6 +3122,66 @@
         "title": "Renewal charged",
         "body": "We charged {amount} COP for the {plan} plan. Your current period ends on {date}."
       }
+    }
+  },
+  "Payments": {
+    "settings": {
+      "pageTitle": "Payments with Wompi",
+      "pageDesc": "Connect your own Wompi account to charge your customers. The money goes straight to your account.",
+      "loading": "Loading your payments configuration…",
+      "loadError": "We could not load your payments configuration. Please try again.",
+      "retry": "Retry"
+    },
+    "status": {
+      "title": "Connection status",
+      "connected": "Connected",
+      "disconnected": "Not connected",
+      "publicKeyLabel": "Public key",
+      "webhookSecretSaved": "Webhook secret saved",
+      "webhookSecretMissing": "No webhook secret: payment events will not reach partrio"
+    },
+    "form": {
+      "title": "Your Wompi account keys",
+      "desc": "Paste the keys of your Wompi account. For security we never show them back: they are encrypted when saved.",
+      "privateKeyLabel": "Private key",
+      "privateKeyHint": "Find it in Wompi, API Keys section. It starts with prv_test_ or prv_prod_.",
+      "publicKeyLabel": "Public key",
+      "publicKeyHint": "It starts with pub_test_ or pub_prod_.",
+      "webhookSecretLabel": "Webhook secret (optional)",
+      "webhookSecretHint": "Leave it blank to keep the secret already saved.",
+      "adminOnly": "Only administrators can edit the payment keys.",
+      "save": "Save keys",
+      "saveSuccess": "Keys saved. Your account is now connected.",
+      "saveFailed": "We could not save the keys.",
+      "missingPrivateKey": "Enter your Wompi private key.",
+      "missingPublicKey": "Enter your Wompi public key."
+    },
+    "test": {
+      "button": "Test connection",
+      "needsKeys": "Save your keys before testing the connection.",
+      "success": "All set! Wompi accepted your keys.",
+      "failed": "We could not connect to Wompi. Check your keys and try again.",
+      "networkError": "We could not reach Wompi. Please try again."
+    },
+    "byoa": {
+      "title": "Your account, your money",
+      "body": "partrio uses your own Wompi account: your customers pay straight into your Wompi account, with no intermediaries. partrio only orchestrates the charges and shows you the status.",
+      "howTitle": "How to connect it",
+      "howStep1": "Create or sign in to your account at wompi.co.",
+      "howStep2": "In Wompi, go to the API Keys section and copy your public and private keys.",
+      "howStep3": "Paste them here and save. Use Test connection to verify everything works."
+    },
+    "api": {
+      "invalidBody": "The request body is not valid.",
+      "privateKeyRequired": "The Wompi private key is required.",
+      "publicKeyRequired": "The Wompi public key is required.",
+      "statusInvalid": "The status must be connected or disconnected.",
+      "webhookSecretInvalid": "The webhook secret must be a string or null.",
+      "privateKeyInvalid": "The private key must start with prv_test_ or prv_prod_ and be at most 512 characters.",
+      "publicKeyInvalid": "The public key must start with pub_test_ or pub_prod_ and be at most 512 characters.",
+      "testNotConnected": "This account has no Wompi keys saved yet.",
+      "testInvalidCredentials": "Wompi rejected the saved keys. Verify they belong to your account.",
+      "testFailed": "We could not verify the connection to Wompi. Try again in a few minutes."
     }
   },
   "Marketing": {

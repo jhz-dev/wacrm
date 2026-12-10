@@ -42,6 +42,7 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
     "menuBilling": "Plan y facturación",
+    "menuPayments": "Pagos",
     "menuSignOut": "Cerrar sesión"
   },
   "Header": {
@@ -60,6 +61,7 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
     "menuBilling": "Plan y facturación",
+    "menuPayments": "Pagos",
     "menuSignOut": "Cerrar sesión"
   },
   "ModeToggle": {
@@ -2447,7 +2449,8 @@
       "createFlows": "crear flujos",
       "createPipelines": "crear pipelines",
       "createDeals": "crear negocios",
-      "sendMessages": "enviar mensajes"
+      "sendMessages": "enviar mensajes",
+      "editPaymentKeys": "editar las claves de pago"
     }
   },
   "Presence": {
@@ -3119,6 +3122,66 @@
         "title": "Renovación cobrada",
         "body": "Cobramos {amount} COP por el plan {plan}. Tu período actual termina el {date}."
       }
+    }
+  },
+  "Payments": {
+    "settings": {
+      "pageTitle": "Pagos con Wompi",
+      "pageDesc": "Conecta tu propia cuenta Wompi para cobrar a tus clientes. El dinero llega directo a tu cuenta.",
+      "loading": "Cargando tu configuración de pagos…",
+      "loadError": "No pudimos cargar tu configuración de pagos. Intenta de nuevo.",
+      "retry": "Reintentar"
+    },
+    "status": {
+      "title": "Estado de la conexión",
+      "connected": "Conectada",
+      "disconnected": "No conectada",
+      "publicKeyLabel": "Llave pública",
+      "webhookSecretSaved": "Webhook secret guardado",
+      "webhookSecretMissing": "Sin webhook secret: los eventos de pagos no llegarán a partrio"
+    },
+    "form": {
+      "title": "Claves de tu cuenta Wompi",
+      "desc": "Pega las llaves de tu cuenta Wompi. Por seguridad nunca las mostramos de vuelta: al guardar quedan cifradas.",
+      "privateKeyLabel": "Llave privada",
+      "privateKeyHint": "La encuentras en Wompi, sección Llaves API. Empieza con prv_test_ o prv_prod_.",
+      "publicKeyLabel": "Llave pública",
+      "publicKeyHint": "Empieza con pub_test_ o pub_prod_.",
+      "webhookSecretLabel": "Webhook secret (opcional)",
+      "webhookSecretHint": "Déjalo en blanco para conservar el secret ya guardado.",
+      "adminOnly": "Solo los administradores pueden editar las claves de pagos.",
+      "save": "Guardar claves",
+      "saveSuccess": "Claves guardadas. Tu cuenta quedó conectada.",
+      "saveFailed": "No pudimos guardar las claves.",
+      "missingPrivateKey": "Escribe tu llave privada de Wompi.",
+      "missingPublicKey": "Escribe tu llave pública de Wompi."
+    },
+    "test": {
+      "button": "Probar conexión",
+      "needsKeys": "Guarda tus claves antes de probar la conexión.",
+      "success": "¡Listo! Wompi aceptó tus claves.",
+      "failed": "No pudimos conectar con Wompi. Revisa tus claves e intenta de nuevo.",
+      "networkError": "No pudimos comunicarnos con Wompi. Intenta de nuevo."
+    },
+    "byoa": {
+      "title": "Tu cuenta, tu dinero",
+      "body": "partrio usa tu propia cuenta Wompi: los pagos de tus clientes entran directo a tu cuenta en Wompi, sin intermediarios. partrio solo orquesta los cobros y te muestra el estado.",
+      "howTitle": "Cómo conectarla",
+      "howStep1": "Crea o entra a tu cuenta en wompi.co.",
+      "howStep2": "En Wompi, ve a la sección Llaves API y copia tus llaves pública y privada.",
+      "howStep3": "Pégalas acá y guarda. Con Probar conexión verificamos que todo funcione."
+    },
+    "api": {
+      "invalidBody": "El cuerpo de la solicitud no es válido.",
+      "privateKeyRequired": "La llave privada de Wompi es obligatoria.",
+      "publicKeyRequired": "La llave pública de Wompi es obligatoria.",
+      "statusInvalid": "El estado debe ser connected o disconnected.",
+      "webhookSecretInvalid": "El webhook secret debe ser un texto o null.",
+      "privateKeyInvalid": "La llave privada debe empezar con prv_test_ o prv_prod_ y tener como máximo 512 caracteres.",
+      "publicKeyInvalid": "La llave pública debe empezar con pub_test_ o pub_prod_ y tener como máximo 512 caracteres.",
+      "testNotConnected": "Esta cuenta todavía no tiene claves de Wompi guardadas.",
+      "testInvalidCredentials": "Wompi rechazó las claves guardadas. Verifica que pertenezcan a tu cuenta.",
+      "testFailed": "No pudimos verificar la conexión con Wompi. Intenta de nuevo en unos minutos."
     }
   },
   "Marketing": {

@@ -14,11 +14,14 @@
  * engines). UI/routes consume the safe view through an API route that
  * re-exposes only WompiConfigView, never WompiSecrets.
  *
- * ALLOWLIST: empty today. The ONLY entries ever acceptable here are
- * Next.js route handlers (src/app/**\/route.ts — server by definition),
- * and only after review confirms the handler never serializes
- * getWompiSecrets() output. Test files (*.test.ts[x]) are excluded
- * from the scan: they mock the module and never ship in a bundle.
+ * ALLOWLIST: Next.js route handlers (src/app/**\/route.ts — server by
+ * definition), and only after review confirms the handler never
+ * serializes getWompiSecrets() output. Hoy la integran las dos rutas
+ * de T3B.2 (/api/wompi/config y /api/wompi/config/test), revisadas:
+ * una solo re-expone la WompiConfigView y la otra usa los secretos
+ * in-memory para el ping sin devolverlos. Test files (*.test.ts[x])
+ * are excluded from the scan: they mock the module and never ship in
+ * a bundle.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -26,7 +29,15 @@ import { describe, expect, it } from "vitest";
 
 const srcDir = join(process.cwd(), "src");
 const SCAN_ROOTS = ["app", "components"];
-const ALLOWLIST: string[] = [];
+// Route handlers revisados (T3B.2): config/route.ts devuelve solo la
+// WompiConfigView de 4 campos de getWompiConfig/setWompiConfig;
+// config/test/route.ts usa getWompiSecrets únicamente para construir el
+// WompiClient in-memory y responde {ok} / {ok:false, reason} — ninguno
+// serializa secretos.
+const ALLOWLIST: string[] = [
+  "app/api/wompi/config/route.ts",
+  "app/api/wompi/config/test/route.ts",
+];
 
 /** Any module reference to byoa-config: static import / export-from
  *  (`from "…"`), side-effect import (`import "…"`), dynamic
