@@ -21,7 +21,13 @@ import {
   getMediaUrl,
   sendTypingIndicator,
 } from '@/lib/whatsapp/meta-api'
-import { STT_MAX_AUDIO_BYTES, sttTotalTimeoutMs, transcribeAudio } from './transcribe'
+import {
+  STT_MAX_AUDIO_BYTES,
+  TranscribeError,
+  sttConfigured,
+  sttTotalTimeoutMs,
+  transcribeAudio,
+} from './transcribe'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import type { AiConfig, ChatMessage } from './types'
 
@@ -149,18 +155,32 @@ export async function dispatchInboundToAiReply(
 
     // Voice-note inbound: download + transcribe BEFORE retrieval so the
     // transcript is the "latest user message" the knowledge base keys
-    // off, and append it as the customer's turn. Any STT failure
-    // degrades to the Spanish apology + handoff — the customer is never
-    // left on read, and the failure never escapes this function.
+    // off, and append it as the customer's turn. Failure handling splits
+    // by class: per-message failures (timeout, provider error, oversized
+    // audio, download) degrade to the Spanish apology + handoff, while
+    // DEPLOYMENT failures (STT not configured, invalid STT key) skip
+    // silently with a loud operator log — spamming every customer with
+    // "I didn't understand" and pausing every thread because the
+    // operator lost a key is worse than saying nothing. Nothing here
+    // ever throws; the webhook's 200 to Meta is untouchable.
     if (inboundAudio) {
-      const transcript = await transcribeVoiceNote(
+      const outcome = await transcribeVoiceNote(
         db,
         accountId,
         conversationId,
         inboundAudio,
         inboundMessageId,
       )
-      if (transcript === null) {
+      if (outcome.status === 'deployment_failure') {
+        console.error(
+          `[ai auto-reply] voice transcription is broken for account ${accountId} ` +
+            `(wamid ${inboundMessageId ?? 'n/a'}): ${outcome.reason}. ` +
+            `Deployment issue — check STT_API_KEY / the STT provider key. ` +
+            `Skipping silently: no customer message, no handoff, no slot consumed.`,
+        )
+        return
+      }
+      if (outcome.status === 'message_failure') {
         await degradeVoiceNoteFailure({
           db,
           config,
@@ -168,6 +188,7 @@ export async function dispatchInboundToAiReply(
           conversationId,
           contactId,
           configOwnerUserId,
+          inboundMessageId,
           messages,
           replyCount: conv.ai_reply_count ?? 0,
         })
@@ -175,7 +196,7 @@ export async function dispatchInboundToAiReply(
       }
       messages.push({
         role: 'user',
-        content: formatVoiceTranscript(transcript),
+        content: formatVoiceTranscript(outcome.transcript),
       })
     }
 
@@ -333,14 +354,35 @@ async function showTypingIndicator(
 }
 
 /**
+ * Outcome of the voice-note leg, split by failure CLASS:
+ *  - `ok`                  → transcript ready to feed the model
+ *  - `message_failure`     → this note couldn't be transcribed (timeout,
+ *                            provider error, download, MIME, size). The
+ *                            customer deserves the apology + handoff.
+ *  - `deployment_failure`  → STT itself is broken/unconfigured (no key,
+ *                            invalid key). Every voice note would fail
+ *                            identically, so: silent skip + loud
+ *                            operator log, no customer message, no
+ *                            handoff, no slot consumed.
+ */
+type VoiceNoteOutcome =
+  | { status: 'ok'; transcript: string }
+  | { status: 'message_failure' }
+  | { status: 'deployment_failure'; reason: string }
+
+/** STT error codes that mean "the deployment is broken", not "this
+ *  audio was hard". Keep in sync with FIX-review classification. */
+const DEPLOYMENT_STT_CODES: ReadonlySet<string> = new Set([
+  'stt_not_configured',
+  'stt_invalid_key',
+])
+
+/**
  * Download a voice note from Meta (the same getMediaUrl → downloadMedia
- * pair the inbound media mirror uses) and run it through STT.
- *
- * Returns the trimmed transcript, or `null` for ANY failure — missing
- * credentials, Meta 4xx, oversized audio, STT timeout/provider error,
- * empty transcript. `null` is the caller's signal to degrade (apology +
- * handoff); this function never throws, matching the dispatch's
- * best-effort contract with the webhook's 200 to Meta.
+ * pair the inbound media mirror uses) and run it through STT, all under
+ * one total-operation deadline. Never throws — every failure is
+ * classified into the `VoiceNoteOutcome` union so the dispatch can pick
+ * the apology (per-message) or the operator log (deployment).
  *
  * On success the transcript is also persisted to the inbound message's
  * `content_text` (best-effort) so the inbox shows what the customer said
@@ -352,7 +394,16 @@ async function transcribeVoiceNote(
   conversationId: string,
   audio: { mediaId: string; mimeType?: string | null },
   inboundMessageId?: string,
-): Promise<string | null> {
+): Promise<VoiceNoteOutcome> {
+  // Cheap pre-check: with no STT key the whole pipeline cannot succeed,
+  // so don't even pay Meta's resolve + download for every voice note.
+  if (!sttConfigured()) {
+    return {
+      status: 'deployment_failure',
+      reason: 'stt_not_configured: STT_API_KEY is not set',
+    }
+  }
+
   try {
     const { accessToken } = await loadAccountMetaCredentials(db, accountId)
     // One deadline for the WHOLE voice operation — Meta resolve, CDN
@@ -376,7 +427,7 @@ async function transcribeVoiceNote(
       console.warn(
         `[ai auto-reply] voice note ${audio.mediaId} is ${fileSize} bytes — over the ${STT_MAX_AUDIO_BYTES}-byte STT cap; degrading.`,
       )
-      return null
+      return { status: 'message_failure' }
     }
 
     const { buffer, contentType } = await downloadMedia({
@@ -393,7 +444,7 @@ async function transcribeVoiceNote(
     })
 
     const transcript = text.trim()
-    if (!transcript) return null
+    if (!transcript) return { status: 'message_failure' }
 
     if (inboundMessageId) {
       try {
@@ -402,6 +453,10 @@ async function transcribeVoiceNote(
           .update({ content_text: transcript })
           .eq('conversation_id', conversationId)
           .eq('message_id', inboundMessageId)
+          // Belt: the transcript belongs on the AUDIO row this dispatch
+          // is handling. Scoping by content_type means even a colliding
+          // wamid on some other row can never have its text rewritten.
+          .eq('content_type', 'audio')
         if (error) {
           console.warn(
             '[ai auto-reply] could not persist the voice transcript:',
@@ -418,24 +473,43 @@ async function transcribeVoiceNote(
       }
     }
 
-    return transcript
+    return { status: 'ok', transcript }
   } catch (err) {
+    if (
+      err instanceof TranscribeError &&
+      DEPLOYMENT_STT_CODES.has(err.code)
+    ) {
+      return {
+        status: 'deployment_failure',
+        reason: `${err.code}: ${err.message}`,
+      }
+    }
     console.warn(
       '[ai auto-reply] voice note transcription failed (degrading):',
       err instanceof Error ? err.message : err,
     )
-    return null
+    return { status: 'message_failure' }
   }
 }
 
 /**
- * The STT-failure degradation path: tell the customer (in Spanish — see
- * AUDIO_STT_FAILURE_REPLY) that the voice note wasn't understood, and
- * hand the thread to a human with the exact same contract as the
- * model-initiated handoff below: pause the bot (sticky), leave an
+ * The per-message STT-failure degradation path: tell the customer (in
+ * Spanish — see AUDIO_STT_FAILURE_REPLY) that the voice note wasn't
+ * understood, and hand the thread to a human with the same contract as
+ * the model-initiated handoff below: pause the bot (sticky), leave an
  * internal summary, route to the configured handoff agent when there is
- * one. The apology consumes a reply slot so the per-conversation cap
- * still bounds how many bot messages the thread can receive.
+ * one.
+ *
+ * Ordering is deliberate:
+ *  1. The `hasNewerInbound` guard (same one the normal send path uses):
+ *     if the customer already followed up — typically typing the note
+ *     out after getting no answer — that message's own dispatch owns
+ *     the reply. An out-of-order apology would be noise, and pausing
+ *     the bot here would rob the newer thread of its answer.
+ *  2. The atomic slot claim FIRST: losing the cap race means the bot
+ *     never speaks on this thread, so it must not be paused either —
+ *     disabling before claiming left threads bot-less AND apology-less.
+ *  3. Only with a claimed slot: pause + summary + assignment + send.
  */
 async function degradeVoiceNoteFailure(args: {
   db: ReturnType<typeof supabaseAdmin>
@@ -444,6 +518,7 @@ async function degradeVoiceNoteFailure(args: {
   conversationId: string
   contactId: string
   configOwnerUserId: string
+  inboundMessageId?: string
   messages: ChatMessage[]
   replyCount: number
 }): Promise<void> {
@@ -454,21 +529,20 @@ async function degradeVoiceNoteFailure(args: {
     conversationId,
     contactId,
     configOwnerUserId,
+    inboundMessageId,
     messages,
     replyCount,
   } = args
 
-  const summary = buildHandoffSummary({ messages, replyCount })
-  await db
-    .from('conversations')
-    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
-    .eq('id', conversationId)
-  if (config.handoffAgentId) {
-    await db
-      .from('conversations')
-      .update({ assigned_agent_id: config.handoffAgentId })
-      .eq('id', conversationId)
-      .is('assigned_agent_id', null)
+  if (
+    inboundMessageId &&
+    (await hasNewerInbound(db, conversationId, inboundMessageId))
+  ) {
+    console.info(
+      `[ai auto-reply] skipping the STT-failure apology for ${inboundMessageId}: ` +
+        `a newer inbound arrived on conversation ${conversationId} and its own dispatch owns the reply.`,
+    )
+    return
   }
 
   const { data: claimed, error: claimErr } = await db.rpc(
@@ -483,6 +557,19 @@ async function degradeVoiceNoteFailure(args: {
     return
   }
   if (claimed !== true) return
+
+  const summary = buildHandoffSummary({ messages, replyCount })
+  await db
+    .from('conversations')
+    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+    .eq('id', conversationId)
+  if (config.handoffAgentId) {
+    await db
+      .from('conversations')
+      .update({ assigned_agent_id: config.handoffAgentId })
+      .eq('id', conversationId)
+      .is('assigned_agent_id', null)
+  }
 
   await engineSendText({
     accountId,
