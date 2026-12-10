@@ -1,0 +1,109 @@
+// ============================================================
+// Pricing público — mapeo de filas `plans` al tier de la landing.
+//
+// La página /pricing es pública y sin auth: lee la tabla `plans`
+// con el cliente SSR (la RLS `plans_read_active` de 061 permite el
+// SELECT de planes activos a cualquier rol, incluso anónimo). Las
+// filas llegan en snake_case y este módulo las convierte al
+// `PricingTier` de dominio que renderizan los componentes
+// presentacionales, filtrando cualquier basura (ids fuera del
+// catálogo, precios malformed, módulos fuera del enum) para que el
+// render nunca rompa.
+//
+// Fallback: si la DB no responde, la página usa `catalogTiers()` —
+// el espejo TS del seed 061 (`@/lib/billing/plans`), cuya paridad
+// con la migración ya garantiza `plans.test.ts`.
+// ============================================================
+
+import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
+import {
+  isModuleId,
+  isPlanId,
+  type ModuleId,
+  type PlanId,
+} from '@/lib/billing/types';
+
+/** Fila de `plans` tal cual la devuelve Supabase (snake_case). */
+export interface PlanRow {
+  id: string;
+  name: string;
+  price_cop_monthly: number;
+  price_cop_yearly: number | null;
+  modules: string[] | null;
+  max_agents: number | null;
+  max_conversations_mo: number | null;
+  sort_order: number;
+}
+
+/** Tier listo para render: dominio camelCase + trial por tier (D3). */
+export interface PricingTier {
+  id: PlanId;
+  name: string;
+  /** Pesos colombianos; se formatea con formatCurrency(_, "COP"). */
+  priceCopMonthly: number;
+  priceCopYearly: number | null;
+  /** Solo ModuleIds válidos, en el orden en que vinieron. */
+  modules: ModuleId[];
+  /** null = sin límite. */
+  maxAgents: number | null;
+  maxConversationsMo: number | null;
+  /** 15 Starter / 20 Pro y Business (D3) — siempre del catálogo. */
+  trialDays: number;
+  sortOrder: number;
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Una fila → tier; null si no es un plan publicable. */
+export function toPricingTier(row: PlanRow): PricingTier | null {
+  if (!row || !isPlanId(row.id)) return null;
+  const monthly = finiteOrNull(row.price_cop_monthly);
+  if (monthly == null || monthly < 0) return null;
+  const yearly = finiteOrNull(row.price_cop_yearly);
+  const modules = Array.isArray(row.modules)
+    ? row.modules.filter(isModuleId)
+    : [];
+  return {
+    id: row.id,
+    name: typeof row.name === 'string' && row.name ? row.name : row.id,
+    priceCopMonthly: monthly,
+    priceCopYearly: yearly != null && yearly >= 0 ? yearly : null,
+    modules,
+    maxAgents: finiteOrNull(row.max_agents),
+    maxConversationsMo: finiteOrNull(row.max_conversations_mo),
+    trialDays: TRIAL_DAYS[row.id],
+    sortOrder: finiteOrNull(row.sort_order) ?? 0,
+  };
+}
+
+/** Filas → tiers publicables, descartando inválidas y por sort_order. */
+export function toPricingTiers(
+  rows: PlanRow[] | null | undefined
+): PricingTier[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map(toPricingTier)
+    .filter((tier): tier is PricingTier => tier !== null)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+/**
+ * El catálogo TS (espejo testeado del seed 061) como PricingTier[].
+ * Fallback de /pricing cuando la consulta a Supabase falla: mejor
+ * mostrar los precios del espejo que una página vacía.
+ */
+export function catalogTiers(): PricingTier[] {
+  return PLANS.map((plan, index) => ({
+    id: plan.id,
+    name: plan.name,
+    priceCopMonthly: plan.priceCopMonthly,
+    priceCopYearly: plan.priceCopYearly,
+    modules: [...plan.modules],
+    maxAgents: plan.maxAgents,
+    maxConversationsMo: plan.maxConversationsMo,
+    trialDays: TRIAL_DAYS[plan.id],
+    sortOrder: index + 1,
+  }));
+}

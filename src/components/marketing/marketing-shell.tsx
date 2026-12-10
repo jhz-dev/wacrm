@@ -1,0 +1,92 @@
+import Link from 'next/link';
+import { getTranslations } from 'next-intl/server';
+
+import type { ReactNode } from 'react';
+
+// ============================================================
+// Shell público de marketing — header + footer propios, sin nada
+// del chrome del dashboard (sidebar, presence, toasts de cuenta).
+//
+// Paleta fija de marca (no usa los tokens de tema del dashboard,
+// que el usuario puede cambiar): #065F46 esmeralda, #92400E ámbar
+// oscuro, #FFFBEB crema, #D97706 ámbar. Móvil-first: el nav se
+// colapsa a lo esencial en pantallas chicas.
+// ============================================================
+
+export async function MarketingShell({ children }: { children: ReactNode }) {
+  const t = await getTranslations('Marketing');
+  const year = new Date().getFullYear();
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FFFBEB]">
+      <header className="sticky top-0 z-40 border-b border-[#065F46]/10 bg-[#FFFBEB]/95 backdrop-blur">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link
+            href="/"
+            className="text-xl font-bold tracking-tight text-[#065F46]"
+          >
+            partrio
+          </Link>
+          <nav className="flex items-center gap-2 sm:gap-4">
+            <Link
+              href="/pricing"
+              className="rounded-md px-2 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3"
+            >
+              {t('nav.pricing')}
+            </Link>
+            <Link
+              href="/login"
+              className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:block"
+            >
+              {t('nav.login')}
+            </Link>
+            <Link
+              href="/signup"
+              className="rounded-lg bg-[#065F46] px-3 py-2 text-sm font-semibold text-[#FFFBEB] transition-colors hover:bg-[#065F46]/90 sm:px-4"
+            >
+              {t('nav.cta')}
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main className="flex-1">{children}</main>
+
+      <footer className="bg-[#065F46] text-[#FFFBEB]">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
+          <div className="max-w-sm">
+            <p className="text-lg font-bold tracking-tight">partrio</p>
+            <p className="mt-2 text-sm text-[#FFFBEB]/80">
+              {t('footer.tagline')}
+            </p>
+          </div>
+          <nav className="flex flex-col gap-2 text-sm">
+            <Link
+              href="/pricing"
+              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+            >
+              {t('footer.pricing')}
+            </Link>
+            <Link
+              href="/login"
+              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+            >
+              {t('footer.login')}
+            </Link>
+            <Link
+              href="/signup"
+              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+            >
+              {t('footer.signup')}
+            </Link>
+          </nav>
+        </div>
+        <div className="border-t border-[#FFFBEB]/15">
+          <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-[#FFFBEB]/70 sm:px-6">
+            {t('footer.rights', { year })}
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}

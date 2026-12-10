@@ -1,0 +1,151 @@
+// ============================================================
+// toPricingTier(s) — mapeo defensivo de filas `plans` (snake_case,
+// vienen de Supabase) al PricingTier de dominio que renderiza la
+// página pública /pricing.
+//
+// La página es pública y sin auth: cualquier basura que traiga la
+// tabla (ids desconocidos, precios malformed, módulos fuera del
+// enum) se filtra acá, no en el render. El catálogo TS (PLANS,
+// espejo testeado del seed 061) sirve de fallback cuando la DB no
+// responde — catalogTiers() lo expone como PricingTier[].
+// ============================================================
+import { describe, expect, it } from 'vitest';
+
+import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
+import {
+  catalogTiers,
+  toPricingTier,
+  toPricingTiers,
+  type PlanRow,
+} from './pricing';
+
+/** Fila base válida (réplica del seed 061, plan starter). */
+function starterRow(overrides: Partial<PlanRow> = {}): PlanRow {
+  return {
+    id: 'starter',
+    name: 'Starter',
+    price_cop_monthly: 90_000,
+    price_cop_yearly: 900_000,
+    modules: ['crm_ai', 'collections'],
+    max_agents: 2,
+    max_conversations_mo: 1_000,
+    sort_order: 1,
+    ...overrides,
+  };
+}
+
+describe('toPricingTier', () => {
+  it('mapea una fila starter del seed a su tier con trial de 15 días (D3)', () => {
+    const tier = toPricingTier(starterRow());
+    expect(tier).toEqual({
+      id: 'starter',
+      name: 'Starter',
+      priceCopMonthly: 90_000,
+      priceCopYearly: 900_000,
+      modules: ['crm_ai', 'collections'],
+      maxAgents: 2,
+      maxConversationsMo: 1_000,
+      trialDays: TRIAL_DAYS.starter,
+      sortOrder: 1,
+    });
+  });
+
+  it.each([
+    ['pro', 20],
+    ['business', 20],
+  ] as const)('%s recibe %i días de trial', (id, days) => {
+    const tier = toPricingTier(
+      starterRow({ id, name: id, modules: ['crm_ai'] })
+    );
+    expect(tier?.trialDays).toBe(days);
+  });
+
+  it('rechaza ids de plan desconocidos', () => {
+    expect(toPricingTier(starterRow({ id: 'gold' }))).toBeNull();
+    expect(toPricingTier(starterRow({ id: '' }))).toBeNull();
+  });
+
+  it('rechaza precios inválidos', () => {
+    expect(
+      toPricingTier(starterRow({ price_cop_monthly: Number.NaN }))
+    ).toBeNull();
+    expect(toPricingTier(starterRow({ price_cop_monthly: -1 }))).toBeNull();
+    expect(
+      toPricingTier(starterRow({ price_cop_monthly: Number.POSITIVE_INFINITY }))
+    ).toBeNull();
+  });
+
+  it('filtra módulos fuera del enum pero conserva los válidos', () => {
+    const tier = toPricingTier(
+      starterRow({ modules: ['crm_ai', 'nómina', 'collections'] })
+    );
+    expect(tier?.modules).toEqual(['crm_ai', 'collections']);
+  });
+
+  it('tolera modules null como lista vacía', () => {
+    expect(toPricingTier(starterRow({ modules: null }))?.modules).toEqual([]);
+  });
+
+  it('normaliza límites no numéricos a null (sin límite)', () => {
+    const tier = toPricingTier(
+      starterRow({ max_agents: null, max_conversations_mo: null })
+    );
+    expect(tier?.maxAgents).toBeNull();
+    expect(tier?.maxConversationsMo).toBeNull();
+  });
+
+  it('acepta price_cop_yearly null (solo mensual)', () => {
+    expect(
+      toPricingTier(starterRow({ price_cop_yearly: null }))?.priceCopYearly
+    ).toBeNull();
+  });
+});
+
+describe('toPricingTiers', () => {
+  const proRow = starterRow({
+    id: 'pro',
+    name: 'Pro',
+    price_cop_monthly: 150_000,
+    sort_order: 2,
+  });
+  const businessRow = starterRow({
+    id: 'business',
+    name: 'Business',
+    price_cop_monthly: 200_000,
+    sort_order: 3,
+  });
+
+  it('mapea las 3 filas del seed', () => {
+    const tiers = toPricingTiers([starterRow(), proRow, businessRow]);
+    expect(tiers.map((t) => t.id)).toEqual(['starter', 'pro', 'business']);
+  });
+
+  it('ordena por sort_order aunque la consulta venga desordenada', () => {
+    const tiers = toPricingTiers([businessRow, starterRow(), proRow]);
+    expect(tiers.map((t) => t.id)).toEqual(['starter', 'pro', 'business']);
+  });
+
+  it('descarta filas inválidas sin tirar las buenas', () => {
+    const tiers = toPricingTiers([starterRow({ id: 'gold' }), proRow]);
+    expect(tiers.map((t) => t.id)).toEqual(['pro']);
+  });
+
+  it('lista vacía ante entrada vacía o nula', () => {
+    expect(toPricingTiers([])).toEqual([]);
+    expect(toPricingTiers(null)).toEqual([]);
+  });
+});
+
+describe('catalogTiers (fallback sin DB)', () => {
+  it('expone el catálogo PLANS completo, en orden y con sus trials', () => {
+    const tiers = catalogTiers();
+    expect(tiers.map((t) => t.id)).toEqual(PLANS.map((p) => p.id));
+    for (const tier of tiers) {
+      const plan = PLANS.find((p) => p.id === tier.id);
+      expect(tier.priceCopMonthly).toBe(plan?.priceCopMonthly);
+      expect(tier.priceCopYearly).toBe(plan?.priceCopYearly);
+      expect(tier.modules).toEqual(plan?.modules);
+      expect(tier.trialDays).toBe(TRIAL_DAYS[tier.id]);
+    }
+  });
+});
