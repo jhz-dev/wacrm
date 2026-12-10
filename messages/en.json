@@ -2908,7 +2908,8 @@
       "copyFailed": "copy failed",
       "invalidActiveConfig": "Cannot keep automation active with invalid configuration",
       "invalidActivateConfig": "Cannot activate automation with invalid configuration",
-      "nameTriggerRequired": "name and trigger_type are required"
+      "nameTriggerRequired": "name and trigger_type are required",
+      "timeBasedRejected": "time_based automations only run via the scheduled cron drain and cannot be triggered manually"
     },
     "contacts": {
       "tagIdRequired": "tag_id required"

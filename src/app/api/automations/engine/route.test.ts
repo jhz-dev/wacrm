@@ -53,3 +53,25 @@ describe('POST /api/automations/engine rate limit', () => {
     expect(h.runAutomationsForTrigger).toHaveBeenCalledTimes(30)
   })
 })
+
+// I2c FIX 1 (Ley 2300): el dispatch manual de time_based ejecutaba TODAS
+// las automations time-based al instante (cobranza fuera de ventana) y
+// sus pendings volvían a dispararse después (doble envío). La ruta lo
+// rechaza de forma explícita; la única vía es el drain del cron.
+describe('POST /api/automations/engine — time_based rechazado', () => {
+  it('400 con mensaje del catálogo y sin despachar', async () => {
+    const res = (await POST(
+      new Request('http://t/api/automations/engine', {
+        method: 'POST',
+        body: JSON.stringify({ trigger_type: 'time_based', contact_id: 'c-1' }),
+      }),
+    )) as unknown as { status: number; body: Record<string, unknown> }
+
+    expect(res.status).toBe(400)
+    // La suite corre contra messages/en.json (NEXT_PUBLIC_APP_LOCALE=en).
+    expect(res.body.error).toBe(
+      'time_based automations only run via the scheduled cron drain and cannot be triggered manually',
+    )
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+  })
+})

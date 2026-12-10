@@ -2908,7 +2908,8 @@
       "copyFailed": "falha ao duplicar",
       "invalidActiveConfig": "Não é possível manter a automação ativa com configuração inválida",
       "invalidActivateConfig": "Não é possível ativar a automação com configuração inválida",
-      "nameTriggerRequired": "Nome e gatilho são obrigatórios"
+      "nameTriggerRequired": "Nome e gatilho são obrigatórios",
+      "timeBasedRejected": "Automações time_based só rodam pelo cron agendado; não podem ser disparadas manualmente"
     },
     "contacts": {
       "tagIdRequired": "tag_id é obrigatório"

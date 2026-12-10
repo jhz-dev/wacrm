@@ -2908,7 +2908,8 @@
       "copyFailed": "복제하지 못했습니다",
       "invalidActiveConfig": "잘못된 설정으로는 자동화를 활성 상태로 유지할 수 없습니다",
       "invalidActivateConfig": "잘못된 설정으로는 자동화를 활성화할 수 없습니다",
-      "nameTriggerRequired": "이름과 트리거는 필수입니다"
+      "nameTriggerRequired": "이름과 트리거는 필수입니다",
+      "timeBasedRejected": "time_based 자동화는 예약된 크론 드레인으로만 실행되며 수동으로 트리거할 수 없습니다"
     },
     "contacts": {
       "tagIdRequired": "tag_id는 필수입니다"

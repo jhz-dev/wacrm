@@ -2908,7 +2908,8 @@
       "copyFailed": "error al duplicar",
       "invalidActiveConfig": "No se puede mantener la automatización activa con una configuración no válida",
       "invalidActivateConfig": "No se puede activar la automatización con una configuración no válida",
-      "nameTriggerRequired": "El nombre y el disparador son obligatorios"
+      "nameTriggerRequired": "El nombre y el disparador son obligatorios",
+      "timeBasedRejected": "Las automatizaciones time_based solo se ejecutan vía el cron programado; no se pueden disparar manualmente"
     },
     "contacts": {
       "tagIdRequired": "tag_id es obligatorio"

@@ -533,6 +533,70 @@ describe("triggerMatches — tag_added", () => {
   });
 });
 
+// I2c FIX 1 (Ley 2300): time_based NUNCA se despacha por eventos. Su
+// único camino de ejecución es el drain del cron sobre
+// automation_pending_executions (run_at ya ajustado a la ventana legal).
+// Antes, el fall-through `return true` de triggerMatches permitía que un
+// POST manual {"trigger_type":"time_based"} ejecutara TODAS las
+// automations time-based al instante — las de cobranza fuera de ventana
+// — y sus pendings volvían a dispararse después (doble envío).
+describe("triggerMatches — time_based", () => {
+  function automation(triggerType: Automation["trigger_type"]): Automation {
+    return {
+      id: "a1",
+      account_id: ACCOUNT,
+      user_id: "u1",
+      name: "reminder",
+      trigger_type: triggerType,
+      trigger_config: { deal_id: "d1", source: "collections_reminder" },
+      is_active: true,
+      execution_count: 0,
+      created_at: "",
+      updated_at: "",
+    };
+  }
+
+  it("time_based → false, venga el contexto que venga", () => {
+    expect(triggerMatches(automation("time_based"), {})).toBe(false);
+    expect(triggerMatches(automation("time_based"), { message_text: "hola" })).toBe(false);
+    expect(triggerMatches(automation("time_based"), undefined)).toBe(false);
+  });
+
+  it("el fall-through de los demás triggers NO se rompe (mutación → rojo)", () => {
+    // Si el fix se pasara de rosca y eliminara el `return true` genérico,
+    // estos triggers sin predicado de contenido dejarían de matchear.
+    expect(triggerMatches(automation("new_message_received"), { message_text: "hi" })).toBe(true);
+    expect(triggerMatches(automation("first_inbound_message"), {})).toBe(true);
+    expect(triggerMatches(automation("new_contact_created"), {})).toBe(true);
+    expect(triggerMatches(automation("conversation_assigned"), { agent_id: "u9" })).toBe(true);
+  });
+});
+
+describe("runAutomationsForTrigger — time_based no despacha (I2c FIX 1)", () => {
+  it("un dispatch manual time_based NO ejecuta la automation de cobranza", async () => {
+    h.state.owned = { id: "c1" };
+    h.state.automations = [
+      {
+        ...automationWithUpdateStep(),
+        trigger_type: "time_based",
+        trigger_config: { deal_id: "d1", source: "collections_reminder" },
+      },
+    ];
+    h.state.steps = [updateStep()];
+
+    await runAutomationsForTrigger({
+      accountId: ACCOUNT,
+      triggerType: "time_based",
+      contactId: "c1",
+      context: {},
+    });
+
+    // triggerMatches rechaza → no hay log de ejecución ni step corrido.
+    expect(h.state.logInserts).toHaveLength(0);
+    expect(h.state.updateCalls).toHaveLength(0);
+  });
+});
+
 describe("tag_added — conversation policy", () => {
   it("records a clear failed step when the contact has no conversation", async () => {
     h.state.owned = { id: "c1" };
@@ -942,12 +1006,16 @@ describe("wait_for_reply", () => {
   });
 
   it("fails the run instead of parking when there is no contact (issue #642)", async () => {
-    h.state.automations = [menuAutomation({ trigger_type: "time_based" })];
+    // trigger_type default (new_message_received): este test solía usar
+    // time_based como trigger conveniente, pero desde I2c FIX 1
+    // time_based NUNCA matchea un dispatch de eventos — su único camino
+    // es el drain del cron.
+    h.state.automations = [menuAutomation()];
     h.state.steps = userMenu();
 
     await runAutomationsForTrigger({
       accountId: ACCOUNT,
-      triggerType: "time_based",
+      triggerType: "new_message_received",
       contactId: null,
       context: { conversation_id: "conv1" },
     });
