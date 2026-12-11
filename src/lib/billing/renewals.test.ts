@@ -692,7 +692,7 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
     expect(state.notifications).toHaveLength(1);
   });
 
-  it("aviso preexistente del día (otra corrida) → no vuelve a notificar", async () => {
+  it("aviso preexistente dentro del bucket (otra corrida) → no vuelve a notificar", async () => {
     const { db, state } = makeDb({
       subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
       notifications: [
@@ -710,6 +710,67 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
     const report = await runDailyBilling(db, null, NOW);
     expect(report.trialReminders).toBe(0);
     expect(state.notifications).toHaveLength(1);
+  });
+
+  // L1: el dedupe por día UTC (dateOnly) permitía duplicados cuando dos
+  // corridas caían a lado y lado de la medianoche UTC. El bucket es una
+  // ventana rodante de 20h sobre created_at: mayor que cualquier
+  // separación de doble corrida same-day, menor que la separación
+  // mínima entre dos avisos legítimos D-3→D-1 (~24h+).
+  it("dos corridas que cruzan medianoche UTC → UNA sola notificación (bucket 20h)", async () => {
+    const NOW1 = new Date("2027-01-10T23:00:00Z");
+    const NOW2 = new Date("2027-01-11T01:00:00Z"); // 2h después, otro día UTC
+    const { db, state } = makeDb({
+      // trial_ends_at elegido para que ceil dé 3 en ambas corridas
+      // (2d22h y 2d20h restantes → ventana (2d,3d] de D-3).
+      subscriptions: [trialingSub("2027-01-13T21:00:00Z")],
+      nowIso: NOW1.toISOString(), // la DB sella created_at con NOW()
+    });
+    const first = await runDailyBilling(db, null, NOW1);
+    const second = await runDailyBilling(db, null, NOW2);
+    expect(first.trialReminders).toBe(1);
+    expect(second.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(1);
+  });
+
+  it("aviso de hace 19h → dentro del bucket, no duplica", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+      notifications: [
+        {
+          id: "n-1",
+          account_id: "acc-1",
+          user_id: "user-1",
+          type: "billing_trial_reminder",
+          title: "x",
+          body: "y",
+          created_at: "2027-01-09T17:00:00Z", // NOW - 19h
+        },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(1);
+  });
+
+  it("aviso de hace 21h → fuera del bucket, permite el aviso nuevo", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+      notifications: [
+        {
+          id: "n-1",
+          account_id: "acc-1",
+          user_id: "user-1",
+          type: "billing_trial_reminder",
+          title: "x",
+          body: "y",
+          created_at: "2027-01-09T15:00:00Z", // NOW - 21h
+        },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(2);
   });
 
   it("un billing_trial_ended anterior NO cuenta como aviso preventivo (dedupe por type)", async () => {
