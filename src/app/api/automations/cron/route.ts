@@ -8,6 +8,7 @@ import {
   resumePendingExecution,
 } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { isWithinLegalWindow, nextLegalSlot } from '@/lib/collections/schedule'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -42,19 +43,58 @@ export async function GET(request: Request) {
   const requeued = await requeueStalledExecutions()
 
   const admin = supabaseAdmin()
+  const now = new Date()
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')
     .eq('status', 'pending')
-    .lte('run_at', new Date().toISOString())
+    .lte('run_at', now.toISOString())
     .order('run_at', { ascending: true })
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued })
+  if (!due || due.length === 0) {
+    return NextResponse.json({ processed: 0, expired, requeued, deferred: 0 })
+  }
+
+  // I2c FIX 3 (Ley 2300 de 2023): el run_at de los recordatorios de
+  // cobranza se ajusta a la ventana legal al PROGRAMAR, pero el cron
+  // drena lo vencido cuando PUEDE. Con downtime/backlog (el cron cae un
+  // viernes y vuelve el domingo) un drenaje ciego enviaría cobranza
+  // fuera de ventana. Las filas de collections (marker
+  // trigger_config.source='collections_reminder', 069) se REPROGRAMAN
+  // al próximo slot legal en vez de drenarse; las demás automations no
+  // son comunicaciones de cobranza y se drenan como siempre.
+  //
+  // Nota backlog: varias filas diferidas en el mismo lote comparten el
+  // próximo slot (p. ej. lun 07:00) y saldrán juntas en ese drenaje —
+  // la ley acota la ventana horaria, no el burst; caso raro y acotado.
+  const collectionsIds = await loadCollectionsAutomationIds(admin, due)
+  const withinWindow = isWithinLegalWindow(now)
+
+  let deferred = 0
+  const drainable: typeof due = []
+  for (const row of due) {
+    if (collectionsIds.has(row.automation_id as string) && !withinWindow) {
+      // Update condicionado a status='pending': si una carrera lo cambió,
+      // no pisa nada (0 filas afectadas).
+      const { error: deferErr } = await admin
+        .from('automation_pending_executions')
+        .update({ run_at: nextLegalSlot(now).toISOString() })
+        .eq('id', row.id as string)
+        .eq('status', 'pending')
+      if (deferErr) {
+        console.error('[automations cron] defer fuera de ventana falló:', deferErr)
+        continue
+      }
+      deferred++
+      continue
+    }
+    drainable.push(row)
+  }
 
   let processed = 0
-  for (const row of due) {
+  for (const row of drainable) {
     if (!(await claimPendingExecution(row.id as string))) continue
 
     await resumePendingExecution({
@@ -75,5 +115,36 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued })
+  return NextResponse.json({ processed, expired, requeued, deferred })
+}
+
+/**
+ * Ids de las automations del lote que son recordatorios de cobranza
+ * (marker trigger_config.source='collections_reminder', el mismo que
+ * acota el unique index de 069). Falla ABIERTO: si el lookup revienta,
+ * no se puede distinguir cobranza de lo demás y el drain continúa como
+ * siempre (la ventana al programar sigue siendo el primer cinturón) —
+ * frenar TODO el cron por un error transitorio castigaría a las
+ * automations que no son de cobranza.
+ */
+async function loadCollectionsAutomationIds(
+  admin: ReturnType<typeof supabaseAdmin>,
+  due: Array<Record<string, unknown>>,
+): Promise<Set<string>> {
+  const ids = [...new Set(due.map((r) => r.automation_id as string))]
+  if (ids.length === 0) return new Set()
+  const { data: autos, error } = await admin
+    .from('automations')
+    .select('id, trigger_config')
+    .in('id', ids)
+  if (error) {
+    console.error('[automations cron] lookup del marker collections falló:', error)
+    return new Set()
+  }
+  const set = new Set<string>()
+  for (const a of (autos ?? []) as Array<{ id: string; trigger_config: unknown }>) {
+    const cfg = a.trigger_config as { source?: string } | null
+    if (cfg?.source === 'collections_reminder') set.add(a.id)
+  }
+  return set
 }
