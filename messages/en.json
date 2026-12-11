@@ -2558,6 +2558,15 @@
       "askEmail": "Thanks {name}! What's your work email?",
       "askCompany": "Almost done — what's your company name?",
       "handoffNote": "New lead — name={name}, email={email}, company={company}."
+    },
+    "collections_reminder": {
+      "name": "Payment reminders",
+      "description": "Walks a pending payment with a warm tone: pre-due reminder, payment link or instructions, and post-due follow-ups. Actual timing (day -2, +1 and +3) is scheduled by scheduleCollectionReminders inside the legal window of Colombia's Law 2300 of 2023 (Mon-Fri 7:00-19:00, Sat 8:00-15:00, Bogota time).",
+      "reminderPre": "Hi 👋 A friendly reminder that payment for \"{dealTitle}\" is due soon ({dueDate}). If you have any questions or need another option, just reply to this message and we will gladly help.",
+      "linkMessage": "You can pay securely online here: {paymentUrl}. Already paid? Thank you! 🙌 You can ignore this message.",
+      "instructionsMessage": "You can pay using the details we shared with you. Need them again or prefer another method? Reply to this message and we will sort it out together.",
+      "followUp1": "Hi again 👋 Payment for \"{dealTitle}\" is past due and we have not seen it yet. Is anything getting in the way? Reply to this message and we will find the best option together.",
+      "followUp3": "Hi 👋 A few days have passed since \"{dealTitle}\" was due. We want to help you resolve this stress-free: reply to this message and let us talk it through."
     }
   },
   "LibErrors": {
@@ -2899,7 +2908,8 @@
       "copyFailed": "copy failed",
       "invalidActiveConfig": "Cannot keep automation active with invalid configuration",
       "invalidActivateConfig": "Cannot activate automation with invalid configuration",
-      "nameTriggerRequired": "name and trigger_type are required"
+      "nameTriggerRequired": "name and trigger_type are required",
+      "timeBasedRejected": "time_based automations only run via the scheduled cron drain and cannot be triggered manually"
     },
     "contacts": {
       "tagIdRequired": "tag_id required"
@@ -3301,6 +3311,28 @@
       "createFailed": "We could not create the payment link",
       "cancel": "Cancel",
       "invalidAmount": "Enter a valid amount greater than zero"
+    },
+    "reminders": {
+      "names": {
+        "pre_due": "Collections: {title} — pre-due reminder",
+        "post_due_1": "Collections: {title} — follow-up day +1",
+        "post_due_3": "Collections: {title} — follow-up day +3"
+      },
+      "description": "Reminder scheduled by partrio inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
+      "messages": {
+        "pre_due": {
+          "link": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. You can pay securely here: {url}. Already paid? Thank you! You can ignore this message.",
+          "noLink": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. If you need the payment link or have any questions, reply to this message and we will gladly help."
+        },
+        "post_due_1": {
+          "link": "Hi again 👋 Payment for \"{title}\" is past due and we have not seen it yet. You can pay here: {url}. Need another option? Reply to this message and we will help.",
+          "noLink": "Hi again 👋 Payment for \"{title}\" is past due and we have not seen it yet. Reply to this message and we will send you the payment link or find another option together."
+        },
+        "post_due_3": {
+          "link": "Hi 👋 A few days have passed since \"{title}\" was due. We want to help you resolve this stress-free: you can pay here: {url}, or reply to this message and we will talk it through.",
+          "noLink": "Hi 👋 A few days have passed since \"{title}\" was due. We want to help you resolve this stress-free: reply to this message and we will find the best option together."
+        }
+      }
     }
   }
 }

@@ -254,6 +254,21 @@ export function DealForm({
       toast.error(t("toastFailedStatus"));
       return;
     }
+    // Won/lost → cancelar los recordatorios de cobranza programados
+    // (Ley 2300: no seguir cobrando un deal cerrado). Best-effort y no
+    // bloqueante: `automation_pending_executions` es service-role only,
+    // así que el bridge es la ruta de cancelación; si falla, la UI no
+    // se enterca y el guard de ventana legal del cron sigue protegiendo.
+    if (status === "won" || status === "lost") {
+      void fetch("/api/collections/reminders/cancel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          dealId: deal.id,
+          reason: status === "won" ? "deal_won" : "deal_lost",
+        }),
+      }).catch(() => {});
+    }
     toast.success(
       status === "won" ? t("toastMarkedWon") : status === "lost" ? t("toastMarkedLost") : t("toastReopened"),
     );
@@ -270,6 +285,17 @@ export function DealForm({
       toast.error(t("toastFailedDelete"));
       return;
     }
+    // I2c FIX 4: al borrar el deal, cancelar sus recordatorios de
+    // cobranza. Las automations referencian el deal SOLO por JSONB
+    // (trigger_config->>deal_id) — no hay FK que las cascade — y sin
+    // esto los pendings huérfanos seguirían cobrando un deal
+    // inexistente. Best-effort y no bloqueante, igual que en
+    // handleStatusChange.
+    void fetch("/api/collections/reminders/cancel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dealId: deal.id, reason: "deal_deleted" }),
+    }).catch(() => {});
     toast.success(t("toastDeleted"));
     setConfirmDelete(false);
     onOpenChange(false);

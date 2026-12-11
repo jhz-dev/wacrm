@@ -30,6 +30,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { isUniqueViolation } from "@/lib/contacts/dedupe";
 import { getT } from "@/lib/i18n/translate";
 import { canonicalUrl } from "@/lib/marketing/seo";
@@ -40,6 +41,8 @@ import {
   WompiApiError,
 } from "@/lib/wompi/client";
 import { sendMessageToConversation } from "@/lib/whatsapp/send-message";
+
+import { scheduleCollectionReminders } from "./reminders";
 
 const t = getT("Collections.api");
 
@@ -61,11 +64,12 @@ const SKU_MAX_LENGTH = 36;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Tope del concepto del cobro (J2 FIX 3): `name` viaja a Wompi, al
- *  ledger y al checkout del cliente — sin cota, un caller (o un modelo)
- *  podría pegar un texto arbitrariamente largo en los tres. Slice SECO
- *  tras trim (sin indicador "…"): 100 chars alcanzan de sobra para un
- *  concepto y un truncamiento con adornos ensucia la reconciliación. */
+/** Tope del concepto del cobro (J2 FIX 3, re-aplicado en el merge de I2):
+ *  `name` viaja a Wompi, al ledger y al checkout del cliente — sin cota,
+ *  un caller (o un modelo) podría pegar un texto arbitrariamente largo en
+ *  los tres. Slice SECO tras trim (sin indicador "…"): 100 chars alcanzan
+ *  de sobra para un concepto y un truncamiento con adornos ensucia la
+ *  reconciliación. */
 export const LINK_NAME_MAX_LENGTH = 100;
 
 /**
@@ -272,10 +276,13 @@ export async function createCollectionLink(
     return { status: "contact_not_found" };
   }
 
+  // Vencimiento del deal (DATE 'YYYY-MM-DD') para los recordatorios de
+  // cobranza (T3B.5 FIX 1). Se captura en la verificación de tenancy.
+  let dealDueDate: string | null = null;
   if (dealId) {
     const { data: deal } = await db
       .from("deals")
-      .select("id")
+      .select("id, expected_close_date")
       .eq("id", dealId)
       .eq("account_id", accountId)
       .eq("contact_id", contactId)
@@ -283,6 +290,7 @@ export async function createCollectionLink(
     if (!deal) {
       return { status: "deal_not_found" };
     }
+    dealDueDate = (deal.expected_close_date as string | null) ?? null;
   }
 
   let conversation: string | null = null;
@@ -432,6 +440,37 @@ export async function createCollectionLink(
           linkId: localId,
           gatewayLinkId,
           conversationId: conversation,
+          accountId,
+          error: (err as Error)?.message,
+        }),
+      );
+    }
+  }
+
+  // 4) Recordatorios de cobranza (T3B.5): con el link YA creado, si el
+  //    deal tiene vencimiento se programa la secuencia Ley 2300 (día
+  //    -2/+1/+3 vía nextLegalSlot). Best-effort puro: scheduleCollection-
+  //    Reminders no lanza por contrato y este try/catch es el segundo
+  //    cinturón — NADA de esto puede romper la creación del link.
+  //
+  //    db del ENGINE (service-role), no el del caller: la ruta pasa un
+  //    cliente SSR con RLS y `automation_pending_executions` no tiene
+  //    políticas para usuarios autenticados (006) — el insert moriría
+  //    en silencio. El engine de automations escribe esas filas con su
+  //    propio admin-client; acá usamos exactamente ese cliente.
+  if (dealId && dealDueDate) {
+    try {
+      await scheduleCollectionReminders({
+        db: supabaseAdmin(),
+        accountId,
+        dealId,
+        dueDate: dealDueDate,
+      });
+    } catch (err) {
+      console.error(
+        "[collections createCollectionLink] reminder scheduling failed:",
+        JSON.stringify({
+          dealId,
           accountId,
           error: (err as Error)?.message,
         }),

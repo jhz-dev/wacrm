@@ -62,6 +62,7 @@
 
 import { supabaseAdmin } from '@/lib/billing/admin-client';
 import { incrementUsage } from '@/lib/billing/usage';
+import { cancelCollectionReminders } from '@/lib/collections/reminders';
 import { formatCop } from '@/lib/currency';
 import { getT } from '@/lib/i18n/translate';
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
@@ -370,6 +371,16 @@ async function markDealWon(db: Db, link: ByoaLinkRow): Promise<void> {
         error
       );
     }
+    // Pago confirmado → stop si deal won (T3B.5 FIX 2): cancelar los
+    // recordatorios de cobranza programados. Corre aunque el update de
+    // arriba haya fallado (el cliente YA pagó; seguir cobrando sería
+    // peor). cancelCollectionReminders nunca lanza.
+    await cancelCollectionReminders({
+      db,
+      accountId: link.account_id,
+      dealId: link.deal_id,
+      reason: 'deal_won',
+    });
   } catch (err) {
     console.error(
       `[wompi webhook][BYOA] deal won lanzó (deal ${link.deal_id}):`,

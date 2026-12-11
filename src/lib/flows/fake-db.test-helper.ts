@@ -101,6 +101,27 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
         if (operator === "eq") filters.push((r) => readColumn(r, column) === value);
         return builder;
       },
+      // Comparaciones (gte/gt/lte/lt) — mismas semánticas de orden que
+      // order(): números por valor, resto por string (fechas ISO
+      // incluidas, ordenan igual que TIMESTAMPTZ). null/undefined al
+      // final → siempre falsy contra cualquier comparador, como el
+      // NULL de Postgres.
+      gte: (column: string, value: unknown) => {
+        filters.push((r) => compareValues(readColumn(r, column), value) >= 0);
+        return builder;
+      },
+      gt: (column: string, value: unknown) => {
+        filters.push((r) => compareValues(readColumn(r, column), value) > 0);
+        return builder;
+      },
+      lte: (column: string, value: unknown) => {
+        filters.push((r) => compareValues(readColumn(r, column), value) <= 0);
+        return builder;
+      },
+      lt: (column: string, value: unknown) => {
+        filters.push((r) => compareValues(readColumn(r, column), value) < 0);
+        return builder;
+      },
       order: (column: string, opts?: { ascending?: boolean }) => {
         orderSpecs.push({ column, ascending: opts?.ascending ?? true });
         return builder;

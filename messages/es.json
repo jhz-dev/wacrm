@@ -2558,6 +2558,15 @@
       "askEmail": "¡Gracias, {name}! ¿Cuál es tu email de trabajo?",
       "askCompany": "Casi terminamos: ¿cómo se llama tu empresa?",
       "handoffNote": "Nuevo lead: nombre={name}, email={email}, empresa={company}."
+    },
+    "collections_reminder": {
+      "name": "Recordatorios de cobranza",
+      "description": "Acompaña un pago pendiente con tono cálido: recordatorio antes del vencimiento, enlace o instrucciones de pago y seguimientos después. La programación real (día -2, +1 y +3) la hace scheduleCollectionReminders dentro de la ventana legal de la Ley 2300 de 2023 (lun-vie 7:00-19:00, sáb 8:00-15:00, hora de Bogotá).",
+      "reminderPre": "Hola 👋 Te recordamos que el pago de «{dealTitle}» vence pronto ({dueDate}). Si tienes alguna duda o necesitas otra opción, responde este mensaje y con gusto te ayudamos.",
+      "linkMessage": "Puedes pagar de forma segura en línea aquí: {paymentUrl}. Si ya pagaste, ¡gracias! 🙌 Ignora este mensaje.",
+      "instructionsMessage": "Para pagar, puedes usar los datos que te compartimos. ¿Necesitas que te los enviemos de nuevo o prefieres otro método? Responde este mensaje y lo resolvemos juntos.",
+      "followUp1": "Hola de nuevo 👋 El pago de «{dealTitle}» venció y aún no lo vemos reflejado. ¿Te ayudamos con algo? Responde este mensaje y buscamos juntos la mejor opción.",
+      "followUp3": "Hola 👋 Han pasado unos días desde el vencimiento de «{dealTitle}». Queremos ayudarte a resolverlo sin estrés: responde este mensaje y lo conversamos."
     }
   },
   "LibErrors": {
@@ -2899,7 +2908,8 @@
       "copyFailed": "error al duplicar",
       "invalidActiveConfig": "No se puede mantener la automatización activa con una configuración no válida",
       "invalidActivateConfig": "No se puede activar la automatización con una configuración no válida",
-      "nameTriggerRequired": "El nombre y el disparador son obligatorios"
+      "nameTriggerRequired": "El nombre y el disparador son obligatorios",
+      "timeBasedRejected": "Las automatizaciones time_based solo se ejecutan vía el cron programado; no se pueden disparar manualmente"
     },
     "contacts": {
       "tagIdRequired": "tag_id es obligatorio"
@@ -3301,6 +3311,28 @@
       "createFailed": "No pudimos crear el link de pago",
       "cancel": "Cancelar",
       "invalidAmount": "Escribí un monto válido mayor que cero"
+    },
+    "reminders": {
+      "names": {
+        "pre_due": "Cobranza: {title} — recordatorio previo",
+        "post_due_1": "Cobranza: {title} — seguimiento día +1",
+        "post_due_3": "Cobranza: {title} — seguimiento día +3"
+      },
+      "description": "Recordatorio programado por partrio dentro de la ventana legal de cobranza (Ley 2300 de 2023, arts. 3 y 5).",
+      "messages": {
+        "pre_due": {
+          "link": "Hola 👋 Te recordamos que el pago de «{title}» vence el {due}. Puedes pagarlo de forma segura aquí: {url}. Si ya pagaste, ¡gracias! Ignora este mensaje.",
+          "noLink": "Hola 👋 Te recordamos que el pago de «{title}» vence el {due}. Si necesitas el enlace de pago o tienes alguna duda, responde este mensaje y con gusto te ayudamos."
+        },
+        "post_due_1": {
+          "link": "Hola de nuevo 👋 El pago de «{title}» venció y aún no lo vemos reflejado. Puedes pagarlo aquí: {url}. ¿Necesitas otra opción? Responde este mensaje y te ayudamos.",
+          "noLink": "Hola de nuevo 👋 El pago de «{title}» venció y aún no lo vemos reflejado. Responde este mensaje y te enviamos el enlace de pago o buscamos otra opción juntos."
+        },
+        "post_due_3": {
+          "link": "Hola 👋 Han pasado unos días desde el vencimiento de «{title}». Queremos ayudarte a resolverlo sin estrés: puedes pagar aquí: {url}, o responder este mensaje y lo conversamos.",
+          "noLink": "Hola 👋 Han pasado unos días desde el vencimiento de «{title}». Queremos ayudarte a resolverlo sin estrés: responde este mensaje y buscamos juntos la mejor opción."
+        }
+      }
     }
   }
 }

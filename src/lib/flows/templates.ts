@@ -61,7 +61,7 @@ export interface FlowTemplate {
   name: string;
   description: string;
   /** Used by the gallery to surface a relevant icon. lucide-react name. */
-  icon: "MessageSquare" | "HelpCircle" | "UserPlus";
+  icon: "MessageSquare" | "HelpCircle" | "UserPlus" | "Banknote";
   trigger_type: "keyword" | "first_inbound_message" | "manual";
   trigger_config: KeywordTriggerConfig | Record<string, unknown>;
   entry_node_id: string;
@@ -298,6 +298,156 @@ const LEAD_CAPTURE: FlowTemplate = {
 };
 
 // ============================================================
+// 4. Cobranza (M4) — payment reminders under Ley 2300/2023
+// ============================================================
+/**
+ * Journey de cobranza de tono cálido (nada de lenguaje jurídico ni
+ * amenazas — la Ley 2300 de 2023 también prohíbe la cobranza
+ * intimidatoria):
+ *
+ *   1. Guarda "stop si deal won": si vars.deal_status === 'won', end.
+ *   2. Recordatorio pre-vencimiento (día -2 del vencimiento).
+ *   3. Envío del payment link existente (vars.payment_url) o, si no
+ *      hay link, mensaje con instrucciones de pago.
+ *   4. Follow-ups post-vencimiento (día +1 y +3), cada uno precedido
+ *      por su propia guarda de deal won.
+ *
+ * IMPORTANTE — el engine de flows NO tiene nodos de delay: la
+ * temporización real (día -2, +1, +3) la calcula
+ * `scheduleCollectionReminders` (src/lib/collections/reminders.ts) con
+ * `nextLegalSlot` — ventana legal lun-vie 7:00-19:00, sáb 8:00-15:00,
+ * America/Bogota — y la ejecuta vía `automation_pending_executions` +
+ * el cron de automations. Esta plantilla es la estructura de copy y
+ * guardas que la galería permite clonar; ejecutada a mano envía la
+ * secuencia completa en un solo paso (cada send_message auto-avanza).
+ */
+const COLLECTIONS_REMINDER: FlowTemplate = {
+  slug: "collections_reminder",
+  name: t("collections_reminder.name"),
+  description: t("collections_reminder.description"),
+  icon: "Banknote",
+  trigger_type: "manual",
+  trigger_config: {},
+  entry_node_id: "start",
+  nodes: [
+    {
+      node_key: "start",
+      node_type: "start",
+      config: { next_node_key: "check_won_pre" },
+    },
+    {
+      node_key: "check_won_pre",
+      node_type: "condition",
+      config: {
+        subject: "var",
+        subject_key: "deal_status",
+        operator: "equals",
+        value: "won",
+        true_next: "end_won",
+        false_next: "reminder_pre",
+      } as ConditionNodeConfig,
+    },
+    {
+      node_key: "reminder_pre",
+      node_type: "send_message",
+      config: {
+        // Los literales {{vars.*}} viajan como VALORES ICU — el molde de
+        // lead_capture.askEmail: el parser ICU rechaza llaves crudas en
+        // el mensaje (ver docstring de src/lib/i18n/translate.ts).
+        text: t("collections_reminder.reminderPre", {
+          dealTitle: "{{vars.deal_title}}",
+          dueDate: "{{vars.due_date}}",
+        }),
+        next_node_key: "check_link",
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: "check_link",
+      node_type: "condition",
+      config: {
+        subject: "var",
+        subject_key: "payment_url",
+        operator: "present",
+        true_next: "send_link",
+        false_next: "send_instructions",
+      } as ConditionNodeConfig,
+    },
+    {
+      node_key: "send_link",
+      node_type: "send_message",
+      config: {
+        text: t("collections_reminder.linkMessage", {
+          paymentUrl: "{{vars.payment_url}}",
+        }),
+        next_node_key: "check_won_followups",
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: "send_instructions",
+      node_type: "send_message",
+      config: {
+        text: t("collections_reminder.instructionsMessage"),
+        next_node_key: "check_won_followups",
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: "check_won_followups",
+      node_type: "condition",
+      config: {
+        subject: "var",
+        subject_key: "deal_status",
+        operator: "equals",
+        value: "won",
+        true_next: "end_won",
+        false_next: "follow_up_1",
+      } as ConditionNodeConfig,
+    },
+    {
+      node_key: "follow_up_1",
+      node_type: "send_message",
+      config: {
+        text: t("collections_reminder.followUp1", {
+          dealTitle: "{{vars.deal_title}}",
+        }),
+        next_node_key: "check_won_final",
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: "check_won_final",
+      node_type: "condition",
+      config: {
+        subject: "var",
+        subject_key: "deal_status",
+        operator: "equals",
+        value: "won",
+        true_next: "end_won",
+        false_next: "follow_up_3",
+      } as ConditionNodeConfig,
+    },
+    {
+      node_key: "follow_up_3",
+      node_type: "send_message",
+      config: {
+        text: t("collections_reminder.followUp3", {
+          dealTitle: "{{vars.deal_title}}",
+        }),
+        next_node_key: "end_done",
+      } as SendMessageNodeConfig,
+    },
+    {
+      node_key: "end_won",
+      node_type: "end",
+      config: {},
+    },
+    {
+      node_key: "end_done",
+      node_type: "end",
+      config: {},
+    },
+  ],
+};
+
+// ============================================================
 // Registry
 // ============================================================
 
@@ -305,6 +455,7 @@ const TEMPLATES: Record<string, FlowTemplate> = {
   welcome_menu: WELCOME_MENU,
   faq_bot: FAQ_BOT,
   lead_capture: LEAD_CAPTURE,
+  collections_reminder: COLLECTIONS_REMINDER,
 };
 
 export function getFlowTemplate(slug: string): FlowTemplate | null {

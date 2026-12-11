@@ -1120,6 +1120,16 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
     return Boolean(tagId && cfg?.tag_id && cfg.tag_id === tagId)
   }
 
+  // I2c FIX 1 (Ley 2300): time_based NUNCA matchea un dispatch de
+  // eventos. Su único camino de ejecución es el drain del cron sobre
+  // `automation_pending_executions` (cuyos run_at ya fueron ajustados a
+  // la ventana legal de cobranza). Sin este guard, el fall-through de
+  // abajo permitía que un POST manual a /api/automations/engine con
+  // {"trigger_type":"time_based"} ejecutara TODAS las automations
+  // time-based al instante — las de cobranza fuera de ventana — y sus
+  // pendings se dispararían de nuevo en el run_at (doble envío).
+  if (automation.trigger_type === 'time_based') return false
+
   return true
 }
 
