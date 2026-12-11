@@ -59,8 +59,13 @@ vi.mock("@/lib/auth/account", async (importOriginal) => {
   return { ...actual, requireRole: vi.fn(actual.requireRole) };
 });
 
-vi.mock("@/lib/wompi/byoa-config", () => ({
-  getWompiConfig: vi.fn(async () => ({ status: h.wompiStatus })),
+// La detección en vivo vive en lib/onboarding/detect (frontera
+// server-only de byoa-config); la ruta la consume ya resuelta.
+vi.mock("@/lib/onboarding/detect", () => ({
+  detectOnboardingSteps: vi.fn(async () => ({
+    whatsapp: h.whatsappConnected,
+    payments: h.wompiStatus === "connected",
+  })),
 }));
 
 // isVertical REAL (la validación del body es parte del contrato);

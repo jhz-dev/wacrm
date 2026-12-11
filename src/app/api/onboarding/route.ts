@@ -34,6 +34,7 @@ import {
 } from "@/lib/ai/vertical-knowledge";
 import { getCurrentAccount, requireRole, toErrorResponse } from "@/lib/auth/account";
 import { getT } from "@/lib/i18n/translate";
+import { detectOnboardingSteps } from "@/lib/onboarding/detect";
 import {
   isOnboardingFinished,
   normalizeOnboardingState,
@@ -42,7 +43,6 @@ import {
   type OnboardingState,
 } from "@/lib/onboarding/state";
 import { checkRateLimit, RATE_LIMITS, rateLimitResponse } from "@/lib/rate-limit";
-import { getWompiConfig } from "@/lib/wompi/byoa-config";
 
 const t = getT("Api");
 
@@ -50,26 +50,10 @@ export async function GET() {
   try {
     const ctx = await getCurrentAccount();
 
-    // Detección en vivo, fail-closed a false (ver banner del módulo).
-    let whatsapp = false;
-    try {
-      const { data } = await ctx.supabase
-        .from("whatsapp_config")
-        .select("id")
-        .eq("account_id", ctx.accountId)
-        .eq("status", "connected")
-        .maybeSingle();
-      whatsapp = data !== null;
-    } catch (err) {
-      console.error("[onboarding] detección de WhatsApp falló:", err);
-    }
-
-    let payments = false;
-    try {
-      payments = (await getWompiConfig(ctx.accountId)).status === "connected";
-    } catch (err) {
-      console.error("[onboarding] detección de BYOA falló:", err);
-    }
+    // Detección en vivo (fail-closed a false) — delegada en
+    // lib/onboarding/detect para respetar la frontera server-only de
+    // byoa-config (byoa-boundary.test.ts).
+    const detected = await detectOnboardingSteps(ctx.supabase, ctx.accountId);
 
     const { data: account } = await ctx.supabase
       .from("accounts")
@@ -79,7 +63,6 @@ export async function GET() {
     const state = normalizeOnboardingState(
       (account as { onboarding_state?: unknown } | null)?.onboarding_state,
     );
-    const detected = { whatsapp, payments };
 
     return NextResponse.json({
       state,
