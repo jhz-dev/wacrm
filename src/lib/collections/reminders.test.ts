@@ -284,6 +284,37 @@ describe("cancelCollectionReminders (FIX 2: won/lost post-programación deja de 
     expect(res).toEqual({ canceledAutomations: 0, canceledPendings: 0 });
   });
 
+  it("I2c FIX 4: borrar el deal (deal_deleted) → pendings cancelados y el cron no los drena", async () => {
+    // deals borra en cascada filas ancladas por FK, pero las automations
+    // de cobranza solo referencian el deal por JSONB (trigger_config) —
+    // sin cancelación explícita los pendings huérfanos seguirían
+    // enviando recordatorios de un deal que ya no existe.
+    const tables = seededTables();
+    const db = createFakeDb(tables) as unknown as SupabaseClient;
+
+    const res = await cancelCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      reason: "deal_deleted",
+      now: NOW,
+    });
+
+    expect(res).toEqual({ canceledAutomations: 2, canceledPendings: 2 });
+    const pendings = rows(tables, "automation_pending_executions");
+    expect(pendings.find((p) => p.id === "p-1")!.status).toBe("expired");
+    expect(pendings.find((p) => p.id === "p-2")!.status).toBe("expired");
+    const cfg = rows(tables, "automations").find((a) => a.id === "auto-1")!
+      .trigger_config as Row;
+    expect(cfg.canceled).toBe("deal_deleted");
+
+    // Drain del cron (status='pending' && run_at vencido): nada del deal.
+    const drainable = pendings.filter(
+      (p) => p.status === "pending" && (p.run_at as string) <= "2027-01-01T00:00:00.000Z",
+    );
+    expect(drainable.map((p) => p.id)).toEqual(["p-other"]);
+  });
+
   it("driver roto → failed:true, NUNCA lanza (best-effort como el engine)", async () => {
     const db = {
       from: () => {

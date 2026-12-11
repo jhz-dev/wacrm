@@ -106,6 +106,16 @@ describe("POST /api/collections/reminders/cancel", () => {
     expect((auto.trigger_config as Record<string, unknown>).canceled).toBe("deal_lost");
   });
 
+  it("reason deal_deleted (I2c FIX 4: delete del deal) viaja a trigger_config.canceled", async () => {
+    const res = await post({ dealId: "deal-1", reason: "deal_deleted" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ canceledAutomations: 1, canceledPendings: 1 });
+    const auto = (tables.automations ?? [])[0] as Record<string, unknown>;
+    expect((auto.trigger_config as Record<string, unknown>).canceled).toBe("deal_deleted");
+    const pending = (tables.automation_pending_executions ?? [])[0] as Record<string, unknown>;
+    expect(pending.status).toBe("expired");
+  });
+
   it("sin dealId → 400", async () => {
     const res = await post({});
     expect(res.status).toBe(400);
