@@ -52,8 +52,9 @@ UI (`/pipelines` → nuevo pipeline con sus etapas) o por psql:
 OWNER=$(psqlq "SELECT owner_user_id FROM accounts WHERE id='<acc_id>';")
 psqlq "INSERT INTO pipelines (user_id, account_id, name) VALUES ('$OWNER','<acc_id>','Ventas');"
 PID=$(psqlq "SELECT id FROM pipelines WHERE account_id='<acc_id>' ORDER BY created_at LIMIT 1;")
-psqlq "INSERT INTO pipeline_stages (pipeline_id, name, position) VALUES
-       ('$PID','Nuevo',0),('$PID','Negociación',1),('$PID','Ganado',2);"
+# pipeline_stages.color es NOT NULL sin default — omitirlo rompe el INSERT.
+psqlq "INSERT INTO pipeline_stages (pipeline_id, name, position, color) VALUES
+       ('$PID','Nuevo',0,'#3b82f6'),('$PID','Negociación',1,'#f59e0b'),('$PID','Ganado',2,'#22c55e');"
 ```
 
 > `<acc_id>` se obtiene tras el paso 1 con:
