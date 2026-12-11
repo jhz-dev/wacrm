@@ -374,12 +374,34 @@ async function applyTemperatureTags(
   }
 }
 
+/**
+ * Sanea una razón antes de escribirla en `deals.notes` (FIX 5). Las
+ * razones pueden venir del modelo (contenido no confiable): sin esto, un
+ * newline o carácter de control rompería el formato de la nota, y una
+ * razón kilométrica inflaría el campo. Strip de controles + colapso de
+ * espacios + cap a `MAX_RAZON_CHARS`.
+ */
+export const MAX_RAZON_CHARS = 120
+export function sanitizeLeadRazon(razon: string): string {
+  const cleaned = String(razon)
+    // Newlines, tabs y demás C0/C1 + DEL → espacio (la nota es una línea).
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned.length > MAX_RAZON_CHARS
+    ? cleaned.slice(0, MAX_RAZON_CHARS - 1).trimEnd() + '…'
+    : cleaned
+}
+
 function buildNotes(result: QualifyLeadResult): string {
   const temperature = temperatureOf(result.score)
-  const razones = result.razones.length > 0 ? result.razones.join('; ') : 'sin razones'
+  const razones = result.razones
+    .map(sanitizeLeadRazon)
+    .filter(Boolean)
+    .join('; ')
   return (
     `Calificación ${new Date().toISOString()}: score ${result.score}/100 (${temperature}). ` +
-    `Razones: ${razones}. Sugerencia: ${result.sugerencia}.`
+    `Razones: ${razones || 'sin razones'}. Sugerencia: ${result.sugerencia}.`
   )
 }
 

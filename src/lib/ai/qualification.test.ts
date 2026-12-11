@@ -32,6 +32,7 @@ import {
   ensureTemperatureTags,
   parseQualificationJson,
   qualifyLead,
+  sanitizeLeadRazon,
   scoreFromKeywords,
   temperatureOf,
 } from './qualification'
@@ -680,5 +681,36 @@ describe('createOrUpdateLeadDeal — respeta la sugerencia (FIX 4)', () => {
     })
     expect(state.dealInserts).toEqual([])
     expect(state.contactTagUpserts.length).toBeGreaterThan(0)
+  })
+})
+
+describe('buildNotes — saneado de razones (FIX 5)', () => {
+  it('sanitizeLeadRazon capa a 120 y strip de newlines/controles', () => {
+    const s = sanitizeLeadRazon('x'.repeat(500) + '\n\u0000\u001F\t')
+    expect(s.length).toBeLessThanOrEqual(120)
+    expect(s).not.toMatch(/[\u0000-\u001F\u007F]/)
+    expect(s).not.toContain('\n')
+  })
+
+  it('sanitizeLeadRazon no altera una razón corta limpia', () => {
+    expect(sanitizeLeadRazon('  preguntó por precio  ')).toBe('preguntó por precio')
+  })
+
+  it('razón de 500 chars con saltos → deals.notes sin \\n y capada', async () => {
+    const { db, state } = makeDb()
+    const longRazon = 'a'.repeat(250) + '\n' + 'b'.repeat(250)
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 80,
+        razones: [longRazon],
+        sugerencia: 'crear_deal',
+        tags: ['lead_caliente'],
+      },
+    })
+    const notes = String(state.dealInserts[0].notes)
+    expect(notes).not.toContain('\n')
+    // Si no se capara, la nota tendría ~500+ chars solo de razón.
+    expect(notes.length).toBeLessThan(320)
   })
 })
