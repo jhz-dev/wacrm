@@ -3227,7 +3227,7 @@
     "notifications": {
       "trialReminder": {
         "title": "Tu trial termina pronto",
-        "body": "Te quedan {days} días de trial del plan {plan}. Agrega un método de pago en Plan y facturación para seguir sin interrupciones."
+        "body": "{days, plural, one {Te queda # día de trial del plan {plan}. Agrega un método de pago en Plan y facturación para seguir sin interrupciones.} other {Te quedan # días de trial del plan {plan}. Agrega un método de pago en Plan y facturación para seguir sin interrupciones.}}"
       },
       "trialEnded": {
         "title": "Tu prueba gratuita terminó",

@@ -51,6 +51,60 @@ describe("confirmVertical — camino feliz", () => {
   });
 });
 
+describe("confirmVertical — idempotencia del clonado (L4)", () => {
+  it("alreadyConfirmed → NO clona (POST /api/flows inserta un draft nuevo por llamada) y completa igual", async () => {
+    const cloneFlowTemplate = vi.fn(async () => undefined);
+    const completeVertical = vi.fn(async () => undefined);
+
+    const result = await confirmVertical({
+      vertical: "gym",
+      businessName: "Gym Norte",
+      alreadyConfirmed: true,
+      cloneFlowTemplate,
+      completeVertical,
+    });
+
+    expect(cloneFlowTemplate).not.toHaveBeenCalled();
+    expect(completeVertical).toHaveBeenCalledWith("gym", "Gym Norte");
+    expect(result).toEqual({ cloned: true, completed: true, errors: [] });
+  });
+
+  it("doble confirmación de la misma vertical → UN solo flow clonado", async () => {
+    let clonedFlows = 0;
+    const actions = {
+      cloneFlowTemplate: vi.fn(async () => {
+        clonedFlows += 1;
+      }),
+      completeVertical: vi.fn(async () => undefined),
+    };
+
+    // Primera confirmación: la cuenta no tenía vertical → clona.
+    await confirmVertical({ vertical: "clinic", businessName: "C", ...actions });
+    expect(clonedFlows).toBe(1);
+
+    // Reintento (doble click, segunda pestaña, retry tras partial):
+    // el wizard ya vio state.vertical='clinic' → alreadyConfirmed.
+    await confirmVertical({
+      vertical: "clinic",
+      businessName: "C",
+      alreadyConfirmed: true,
+      ...actions,
+    });
+    expect(clonedFlows).toBe(1);
+  });
+
+  it("alreadyConfirmed ausente/false → clona (camino por defecto intacto)", async () => {
+    const cloneFlowTemplate = vi.fn(async () => undefined);
+    await confirmVertical({
+      vertical: "shop",
+      businessName: "S",
+      cloneFlowTemplate,
+      completeVertical: vi.fn(async () => undefined),
+    });
+    expect(cloneFlowTemplate).toHaveBeenCalledWith("vertical_shop");
+  });
+});
+
 describe("confirmVertical — fallos absorbidos (best-effort)", () => {
   it("clone roto → igual completa el paso y reporta el fallo", async () => {
     const completeVertical = vi.fn(async () => undefined);
