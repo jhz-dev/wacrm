@@ -49,6 +49,11 @@ import {
   type CollectionLinkFailure,
 } from "@/lib/collections/payment-links";
 import { getT } from "@/lib/i18n/translate";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
 
 const t = getT("Collections.api");
 const tAuth = getT("LibErrors.auth");
@@ -88,6 +93,15 @@ export async function POST(request: Request) {
         tAuth("requiresRole", { min: tAuth("roleNames.admin") }),
       );
     }
+
+    // Ruta de dinero (T6.2): mutación admin presupuestada — cada POST
+    // crea un cobro real en la cuenta Wompi del cliente; un script en
+    // loop debe acotarse ANTES de tocar el gateway.
+    const rateLimit = checkRateLimit(
+      `wompi-payment-links:${ctx.userId}`,
+      RATE_LIMITS.adminAction,
+    );
+    if (!rateLimit.success) return rateLimitResponse(rateLimit);
 
     let body: Record<string, unknown>;
     try {
@@ -171,6 +185,13 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const ctx = await requireModule("collections");
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario.
+    const rateLimit = checkRateLimit(
+      `wompi-payment-links-read:${ctx.userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!rateLimit.success) return rateLimitResponse(rateLimit);
 
     const params = new URL(request.url).searchParams;
     const limit = Math.min(

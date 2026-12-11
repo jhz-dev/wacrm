@@ -18,6 +18,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
+import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
 import enMessages from "@app-messages";
 
 const h = vi.hoisted(() => ({
@@ -39,9 +40,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
+    json: (
+      body: unknown,
+      init?: { status?: number; headers?: Record<string, string> },
+    ) => ({
       body,
       status: init?.status ?? 200,
+      headers: init?.headers ?? {},
     }),
   },
 }));
@@ -108,6 +113,7 @@ import { GET, POST, MAX_AMOUNT_CENTS, buildLinkSku, parseAmountCents } from "./r
 
 type Res = {
   status: number;
+  headers?: Record<string, string>;
   body: {
     id?: string;
     url?: string;
@@ -173,6 +179,7 @@ async function get(query = ""): Promise<Res> {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  __resetRateLimitForTests();
   h.moduleAllowed = true;
   h.secrets = {
     status: "connected",
@@ -691,5 +698,32 @@ describe("POST /api/wompi/payment-links — tope de name (J2 FIX 3)", () => {
     const res = await post({ ...VALID_BODY, name: exactName });
     expect(res.status).toBe(201);
     expect(String(h.createLinkInputs[0].name)).toBe(exactName);
+  });
+});
+
+describe("/api/wompi/payment-links — rate limit de ruta de dinero (T6.2)", () => {
+  it("POST: presupuesto de mutación admin agotado → 429 sin tocar Wompi", async () => {
+    for (let i = 0; i < RATE_LIMITS.adminAction.limit; i++) {
+      const res = await post(VALID_BODY);
+      expect(res.status).toBe(201);
+    }
+    expect(h.createLinkInputs).toHaveLength(RATE_LIMITS.adminAction.limit);
+
+    const limited = await post(VALID_BODY);
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+    // El cobro N+1 nunca llega al gateway ni al ledger.
+    expect(h.createLinkInputs).toHaveLength(RATE_LIMITS.adminAction.limit);
+    expect(tables.payment_links).toHaveLength(RATE_LIMITS.adminAction.limit);
+  });
+
+  it("GET: presupuesto de lecturas agotado → 429 con Retry-After", async () => {
+    for (let i = 0; i < RATE_LIMITS.billingRead.limit; i++) {
+      const res = await get();
+      expect(res.status).toBe(200);
+    }
+    const limited = await get();
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
   });
 });

@@ -8,6 +8,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
+
 const h = vi.hoisted(() => ({
   role: "admin" as string,
   profileEmail: "owner@example.com" as string | null,
@@ -28,9 +30,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
+    json: (
+      body: unknown,
+      init?: { status?: number; headers?: Record<string, string> },
+    ) => ({
       body,
       status: init?.status ?? 200,
+      headers: init?.headers ?? {},
     }),
   },
 }));
@@ -103,7 +109,7 @@ import { CheckoutError } from "@/lib/billing/checkout";
 import { WompiNotConfiguredError } from "@/lib/wompi/client";
 import { GET, POST } from "./route";
 
-type Res = { status: number; body: Record<string, unknown> };
+type Res = { status: number; headers?: Record<string, string>; body: Record<string, unknown> };
 
 function post(body: Record<string, unknown>) {
   return POST(
@@ -123,6 +129,7 @@ const VALID_BODY = {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  __resetRateLimitForTests();
   h.role = "admin";
   h.profileEmail = "owner@example.com";
   h.gatewayThrows = null;
@@ -240,5 +247,31 @@ describe("POST /api/billing/checkout", () => {
     h.role = "viewer";
     const res = await post(VALID_BODY);
     expect(res.status).toBe(403);
+  });
+});
+
+describe("/api/billing/checkout — rate limit de ruta de dinero (T6.2)", () => {
+  it("GET: presupuesto de lecturas agotado → 429 con Retry-After", async () => {
+    for (let i = 0; i < RATE_LIMITS.billingRead.limit; i++) {
+      const res = (await GET()) as unknown as Res;
+      expect(res.status).toBe(200);
+    }
+    const limited = (await GET()) as unknown as Res;
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+  });
+
+  it("POST: presupuesto de mutación admin agotado → 429 sin tocar runCheckout", async () => {
+    for (let i = 0; i < RATE_LIMITS.adminAction.limit; i++) {
+      const res = await post(VALID_BODY);
+      expect(res.status).toBe(200);
+    }
+    expect(h.checkoutArgs).toHaveLength(RATE_LIMITS.adminAction.limit);
+
+    const limited = await post(VALID_BODY);
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+    // El cobro N-ésimo+1 nunca llega a la orquestación.
+    expect(h.checkoutArgs).toHaveLength(RATE_LIMITS.adminAction.limit);
   });
 });

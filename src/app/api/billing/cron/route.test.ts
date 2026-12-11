@@ -109,3 +109,26 @@ describe("GET /api/billing/cron", () => {
     expect(h.runCalls[0].gateway).toBeNull();
   });
 });
+
+describe("GET /api/billing/cron — SIN rate limit (D2b, espejo del webhook)", () => {
+  it("el handler no cablea checkRateLimit (scan estático anti-regresión)", async () => {
+    // La exclusión es deliberada (ver RATE_LIMITS.billingRead): lo llama
+    // un pinger externo con x-cron-secret (timingSafeEqual), la corrida
+    // es idempotente y un 429 dejaría renovaciones/dunning sin correr.
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const source = readFileSync(
+      join(process.cwd(), "src/app/api/billing/cron/route.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/checkRateLimit|rateLimitResponse|RATE_LIMITS/);
+  });
+
+  it("ráfagas del pinger nunca reciben 429: la guarda es el x-cron-secret", async () => {
+    for (let i = 0; i < 200; i++) {
+      const res = await get("cron-secret-test");
+      expect(res.status).toBe(200);
+    }
+    expect(h.runCalls).toHaveLength(200);
+  });
+});

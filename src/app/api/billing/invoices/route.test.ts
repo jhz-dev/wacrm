@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb } from "@/lib/flows/fake-db.test-helper";
+import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
 
 const h = vi.hoisted(() => ({
   ctx: null as unknown,
@@ -17,9 +18,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
+    json: (
+      body: unknown,
+      init?: { status?: number; headers?: Record<string, string> },
+    ) => ({
       body,
       status: init?.status ?? 200,
+      headers: init?.headers ?? {},
     }),
   },
 }));
@@ -44,11 +49,13 @@ import { GET } from "./route";
 
 type Res = {
   status: number;
+  headers?: Record<string, string>;
   body: { invoices?: Record<string, unknown>[]; error?: string };
 };
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  __resetRateLimitForTests();
   h.throwUnauthorized = false;
   h.throwForbidden = false;
   const db = createFakeDb({
@@ -121,5 +128,17 @@ describe("GET /api/billing/invoices", () => {
     const res = (await GET()) as unknown as Res;
     expect(res.status).toBe(403);
     expect(res.body.error).toBeTruthy();
+  });
+});
+
+describe("GET /api/billing/invoices — rate limit (T6.2)", () => {
+  it("presupuesto de lecturas agotado → 429 con Retry-After", async () => {
+    for (let i = 0; i < RATE_LIMITS.billingRead.limit; i++) {
+      const res = (await GET()) as unknown as Res;
+      expect(res.status).toBe(200);
+    }
+    const limited = (await GET()) as unknown as Res;
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
   });
 });

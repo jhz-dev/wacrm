@@ -1195,3 +1195,34 @@ describe("POST /api/wompi/webhook — fix-round I1b", () => {
     });
   });
 });
+
+describe("POST /api/wompi/webhook — SIN rate limit (T6.2)", () => {
+  it("ráfagas de Wompi nunca reciben 429: la protección es la firma", async () => {
+    // El webhook lo golpea Wompi (no usuarios logueados), con reintentos
+    // y ráfagas fuera de nuestro control. Un presupuesto por IP/usuario
+    // dejaría caer eventos legítimos — una invoice pagada perdida es peor
+    // que un 401. Su guarda es verifyEventSignature, y acá la fijamos:
+    // 200 eventos con firma inválida son 200×401, jamás un 429.
+    for (let i = 0; i < 200; i++) {
+      const res = (await POST(
+        eventRequest({
+          event: "transaction.updated",
+          data: {},
+          timestamp: i,
+          signature: { properties: [], checksum: "checksum-invalido" },
+        }),
+      )) as unknown as { status: number };
+      expect(res.status).toBe(401);
+    }
+  });
+
+  it("el handler no cablea checkRateLimit (scan estático anti-regresión)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const source = readFileSync(
+      join(process.cwd(), "src/app/api/wompi/webhook/route.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/checkRateLimit|rateLimitResponse|RATE_LIMITS/);
+  });
+});

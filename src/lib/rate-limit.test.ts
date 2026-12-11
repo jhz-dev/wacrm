@@ -112,6 +112,19 @@ describe("RATE_LIMITS presets", () => {
     // 429 and its recipients are written off as failed (issue #472).
     expect(RATE_LIMITS.broadcast.limit).toBeGreaterThanOrEqual(45);
   });
+
+  it("billingRead budgets money-route reads at 120/min per user", async () => {
+    __resetRateLimitForTests();
+    const { RATE_LIMITS } = await import("./rate-limit");
+    // The billing page fans out plans + subscription + usage + invoices
+    // on load, each with its own per-route bucket: 120/min ≈ 2 req/s
+    // sustained per route leaves ample polling headroom while bounding
+    // a runaway script scraping pricing/invoice data.
+    expect(RATE_LIMITS.billingRead.limit).toBe(120);
+    expect(RATE_LIMITS.billingRead.windowMs).toBe(60_000);
+    // Admin money mutations reuse the adminAction budget (30/min).
+    expect(RATE_LIMITS.adminAction.limit).toBe(30);
+  });
 });
 
 afterEach(() => {
