@@ -87,4 +87,19 @@ describe('Spanish messages in their UI context', () => {
     );
     expect(original.body).toBe('Original English body');
   });
+
+  // L3: el body del aviso preventivo D-3/D-1 usa ICU plural — con
+  // interpolación plana decía "Te quedan 1 días".
+  it('renders the trial reminder body with Spanish ICU plural', () => {
+    const t = translator('Billing.notifications');
+    expect(t('trialReminder.body', { days: 1, plan: 'Pro' })).toContain(
+      'Te queda 1 día de trial del plan Pro'
+    );
+    expect(t('trialReminder.body', { days: 3, plan: 'Pro' })).toContain(
+      'Te quedan 3 días de trial del plan Pro'
+    );
+    expect(t('trialReminder.body', { days: 1, plan: 'Pro' })).not.toMatch(
+      /plural|other|#|{/
+    );
+  });
 });

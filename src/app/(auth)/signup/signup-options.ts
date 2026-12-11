@@ -27,9 +27,13 @@ export function buildSignupOptions(input: SignupOptionsInput): {
   // link por sesión y redirige a `next` (issue #592). El origen debe
   // estar permitido en Authentication → URL Configuration → Redirect
   // URLs; ver docs/auth-emails.md.
+  // T5.2: el signup sin invitación aterriza en el wizard de
+  // onboarding (/onboarding), no directo al dashboard — el criterio
+  // de aceptación #1 del Scope arranca en "registro → trial →
+  // conectar WhatsApp → conectar Wompi → vertical".
   const next = input.inviteToken
     ? `/join/${encodeURIComponent(input.inviteToken)}`
-    : "/dashboard";
+    : "/onboarding";
 
   return {
     data: {

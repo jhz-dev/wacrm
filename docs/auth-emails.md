@@ -14,7 +14,7 @@ forwards to the page the flow needs:
 
 | Flow | Started from | Link returns to |
 |---|---|---|
-| Email confirmation after sign-up | `/signup` | `/auth/callback?next=/dashboard` (or `/join/<token>` when signing up from an invite) |
+| Email confirmation after sign-up | `/signup` | `/auth/callback?next=/onboarding` (or `/join/<token>` when signing up from an invite) |
 | Password reset | `/forgot-password` | `/auth/callback?next=/reset-password` |
 
 "The app's own origin" is the origin the browser loaded the page from

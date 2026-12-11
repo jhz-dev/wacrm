@@ -7,6 +7,9 @@
 //
 // Pasos (plan T3A.4 + D9 confirmada 2026-12-10):
 //   1. trials vencidos → past_due + notificación al owner
+//   1b. trials por vencer → aviso preventivo D-3/D-1 al owner
+//       (T5.2; type billing_trial_reminder de 072, dedupe por bucket
+//       rodante de 20h — L1)
 //   2. cancel_at_period_end vencidas → canceled (sin cobrar)
 //   3. vencidas sin fuente tokenizada → past_due + notificación
 //   4. vencidas con fuente → invoice del período nuevo + cobro 3RI
@@ -33,6 +36,7 @@ import {
   plusDays,
   plusOneMonth,
 } from "./checkout";
+import { trialDaysLeft } from "./trial-banner";
 import { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.notifications");
@@ -43,11 +47,27 @@ const t = getT("Billing.notifications");
 // existentes desde renewals.
 export { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS };
 
+/** T5.2: días restantes en los que el cron manda el aviso preventivo
+ *  de fin de trial (D-3 y D-1, calculados con el mismo ceil de
+ *  `trialDaysLeft` que usa el banner del dashboard). */
+export const TRIAL_REMINDER_DAYS = [3, 1] as const;
+
+/** L1: ventana rodante de dedupe de los avisos preventivos. El dedupe
+ *  por día UTC (date_trunc/dateOnly) duplicaba cuando dos corridas
+ *  caían a lado y lado de la medianoche UTC. 20h es mayor que
+ *  cualquier separación de doble corrida same-day (incluyendo cruce
+ *  de medianoche) y menor que la separación mínima entre dos avisos
+ *  legítimos D-3→D-1 (~24h+: la ventana (2d,3d] y la (0d,1d] se
+ *  solapan como mucho tras ~24h de corrida a corrida). */
+export const TRIAL_REMINDER_DEDUPE_HOURS = 20;
+
 const LIVE_FOR_RENEWAL = ["active", "past_due"] as const;
 
 export interface RenewalReport {
   gatewayConfigured: boolean;
   trialsExpired: number;
+  /** Avisos preventivos D-3/D-1 enviados en esta corrida (T5.2). */
+  trialReminders: number;
   canceled: number;
   renewalsApproved: number;
   pendingCharges: number;
@@ -100,12 +120,16 @@ async function getPlanRow(
 }
 
 /** Notificación in-app al owner de la cuenta (mecanismo de 027; los
- *  tipos billing_* existen desde 063). Best-effort: nunca rompe la
- *  corrida. */
+ *  tipos billing_* existen desde 063 y billing_trial_reminder desde
+ *  072). Best-effort: nunca rompe la corrida. */
 async function notifyOwner(
   db: SupabaseClient,
   accountId: string,
-  type: "billing_trial_ended" | "billing_payment_failed" | "billing_renewal_paid",
+  type:
+    | "billing_trial_ended"
+    | "billing_trial_reminder"
+    | "billing_payment_failed"
+    | "billing_renewal_paid",
   title: string,
   body: string,
 ): Promise<void> {
@@ -138,6 +162,7 @@ export async function runDailyBilling(
   const report: RenewalReport = {
     gatewayConfigured: gateway !== null,
     trialsExpired: 0,
+    trialReminders: 0,
     canceled: 0,
     renewalsApproved: 0,
     pendingCharges: 0,
@@ -180,6 +205,75 @@ export async function runDailyBilling(
       t("trialEnded.body", { plan: plan?.name ?? row.plan_id }),
     );
     report.trialsExpired++;
+  }
+
+  // ------------------------------------------------------------
+  // 1b) Avisos preventivos de fin de trial (T5.2): D-3 y D-1 antes
+  //     de trial_ends_at, in-app al owner. Ventana disjunta del paso
+  //     1 (acá el trial aún NO venció: trial_ends_at > now).
+  //     Idempotencia: dedupe por BUCKET rodante — si la cuenta ya
+  //     tiene un billing_trial_reminder creado en las últimas
+  //     TRIAL_REMINDER_DEDUPE_HOURS, no se duplica (L1: el bucket por
+  //     día UTC duplicaba al cruzar medianoche). El dedupe es por
+  //     type: un billing_trial_ended previo no cuenta como aviso
+  //     preventivo. CONCURRENCIA: es check-then-insert sin unique que
+  //     lo respalde (notifications no tiene clave natural por aviso);
+  //     dos corridas SIMULTÁNEAS pueden colarse y dejar como mucho 2
+  //     notificaciones idénticas el mismo día — acotado y aceptable
+  //     (el cron corre una vez al día; un índice unique sobre
+  //     date_trunc('day') no cerraría el cruce de medianoche, que es
+  //     justo el bug que motiva el bucket).
+  // ------------------------------------------------------------
+  const reminderDedupeSince = new Date(
+    now.getTime() - TRIAL_REMINDER_DEDUPE_HOURS * 3_600_000,
+  ).toISOString();
+  const { data: upcomingRows } = await db
+    .from("subscriptions")
+    .select("id, account_id, plan_id, trial_ends_at")
+    .eq("status", "trialing")
+    .gt("trial_ends_at", nowIso);
+
+  for (const row of (upcomingRows ?? []) as {
+    id: string;
+    account_id: string;
+    plan_id: string;
+    trial_ends_at: string | null;
+  }[]) {
+    // L2: try/catch POR FILA (patrón del loop 2-5): un error transitorio
+    // del dedupe SELECT no aborta la corrida — sin él, las cuentas
+    // siguientes perdían SU aviso para siempre (al día siguiente
+    // daysLeft ya no está en {3,1}).
+    try {
+      if (!row.trial_ends_at) continue;
+      const daysLeft = trialDaysLeft(row.trial_ends_at, now);
+      if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
+        continue;
+      }
+      const { data: alreadyNotified } = await db
+        .from("notifications")
+        .select("id")
+        .eq("account_id", row.account_id)
+        .eq("type", "billing_trial_reminder")
+        .gte("created_at", reminderDedupeSince);
+      if ((alreadyNotified ?? []).length > 0) continue;
+      const plan = await getPlanRow(db, row.plan_id);
+      await notifyOwner(
+        db,
+        row.account_id,
+        "billing_trial_reminder",
+        t("trialReminder.title"),
+        t("trialReminder.body", {
+          days: daysLeft,
+          plan: plan?.name ?? row.plan_id,
+        }),
+      );
+      report.trialReminders++;
+    } catch (err) {
+      console.error(
+        `[renewals] aviso preventivo de trial falló para sub ${row.id}:`,
+        err,
+      );
+    }
   }
 
   // ------------------------------------------------------------

@@ -1,4 +1,73 @@
 {
+  "Onboarding": {
+    "trialBanner": {
+      "trialTitle": "{days, plural, one {# day left of your {plan} trial} other {# days left of your {plan} trial}}",
+      "trialCta": "Subscribe now",
+      "pastDueTitle": "You have a pending payment",
+      "pastDueBody": "Your {plan} subscription is suspended after a failed charge. Update your payment method to reactivate it.",
+      "pastDueCta": "Review billing"
+    },
+    "pageTitle": "Set up your account",
+    "pageSubtitle": "Three recommended steps so the AI can start serving your customers. You can skip them and finish later.",
+    "stepOf": "Step {current} of {total}",
+    "skip": "Skip for now",
+    "skipping": "Skipping…",
+    "continue": "Continue",
+    "back": "Back",
+    "retry": "Retry",
+    "loadFailed": "We couldn't load the initial setup.",
+    "skipFailed": "We couldn't skip the wizard. Please try again.",
+    "steps": {
+      "whatsapp": {
+        "title": "Connect your WhatsApp",
+        "description": "Link the WhatsApp Business number where your customers write to you.",
+        "action": "Open WhatsApp settings",
+        "done": "WhatsApp connected",
+        "pending": "Not connected yet"
+      },
+      "payments": {
+        "title": "Connect Wompi",
+        "description": "Load your Wompi keys (BYOA) to create payment links and reconcile payments automatically.",
+        "action": "Open payment settings",
+        "done": "Wompi connected",
+        "pending": "Not connected yet"
+      },
+      "vertical": {
+        "title": "Choose your business type",
+        "description": "We seed your knowledge base with the typical questions of your industry and create a starter flow ready to edit.",
+        "businessNameLabel": "Business name",
+        "businessNamePlaceholder": "e.g. Northside Gym",
+        "confirm": "Confirm and finish",
+        "confirming": "Setting up…",
+        "done": "Business configured",
+        "pending": "Choose an option to continue",
+        "partialWarning": "Done, but some optional actions failed. You can redo them later from Flows and AI Knowledge without duplicating anything."
+      }
+    },
+    "verticals": {
+      "gym": {
+        "name": "Gym",
+        "description": "Plans, classes, schedules and renewals."
+      },
+      "classes": {
+        "name": "Classes & courses",
+        "description": "Spots, schedules, levels and enrollment."
+      },
+      "clinic": {
+        "name": "Clinic",
+        "description": "Appointments, specialties and reminders."
+      },
+      "shop": {
+        "name": "Shop",
+        "description": "Catalog, orders, shipping and payments."
+      }
+    },
+    "finished": {
+      "title": "All set!",
+      "description": "Your account is configured. When a customer writes on WhatsApp, the AI will answer with your business info.",
+      "action": "Go to dashboard"
+    }
+  },
   "LoginPage": {
     "titleAccept": "Sign in to accept",
     "titleWelcome": "Welcome back",
@@ -2835,6 +2904,9 @@
     }
   },
   "Api": {
+    "onboarding": {
+      "invalidBody": "Body must include a valid 'vertical' or 'skipped': true"
+    },
     "common": {
       "notFound": "Not found",
       "invalidJson": "Invalid JSON",
@@ -3153,6 +3225,10 @@
       "expInvalid": "Check the expiry date (MM/YY format)."
     },
     "notifications": {
+      "trialReminder": {
+        "title": "Your trial ends soon",
+        "body": "{days, plural, one {You have # day left on your {plan} trial. Add a payment method in Plan & billing to keep everything running without interruptions.} other {You have # days left on your {plan} trial. Add a payment method in Plan & billing to keep everything running without interruptions.}}"
+      },
       "trialEnded": {
         "title": "Your free trial has ended",
         "body": "Your {plan} plan trial expired. Add a payment method under Plan & billing to keep using the modules."

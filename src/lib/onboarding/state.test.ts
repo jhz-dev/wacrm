@@ -1,0 +1,196 @@
+/**
+ * Modelo de estado del wizard de onboarding (T5.2).
+ *
+ * El estado persiste en `accounts.onboarding_state` (JSONB, 071) —
+ * un documento chico por cuenta. La DB no impone schema: estas
+ * funciones puras son la única autoridad de forma. Reglas:
+ *
+ *  - Los pasos 1 (WhatsApp) y 2 (Wompi BYOA) NO se marcan a mano:
+ *    su `done` sale del estado DETECTADO en vivo (whatsapp_config
+ *    conectado / credenciales BYOA conectadas). Mentirían menos que
+ *    la detección y se auto-corrigen si el usuario desconecta.
+ *  - El paso 3 (vertical) sí persiste: `vertical` elegido +
+ *    `completedAt`.
+ *  - El wizard es skippable: `skipped: true` lo da por cerrado sin
+ *    exigir pasos (recomendado, no obligatorio).
+ *  - `normalizeOnboardingState` acepta `unknown` (lo que venga del
+ *    JSONB) y devuelve SIEMPRE un estado válido — campos basura se
+ *    descartan, nunca lanzan.
+ */
+import { describe, expect, it } from "vitest";
+
+import { isVertical } from "@/lib/ai/vertical-knowledge";
+import {
+  ONBOARDING_STEPS,
+  isOnboardingFinished,
+  normalizeOnboardingState,
+  stepStatus,
+  withSkipped,
+  withVerticalCompleted,
+  type OnboardingDetected,
+} from "./state";
+
+const NOW = "2027-01-10T12:00:00.000Z";
+
+describe("normalizeOnboardingState", () => {
+  it("null/undefined/{} → estado vacío", () => {
+    for (const raw of [null, undefined, {}, "garbage", 42, []]) {
+      expect(normalizeOnboardingState(raw)).toEqual({});
+    }
+  });
+
+  it("conserva vertical válido + businessName + skipped + completedAt", () => {
+    const raw = {
+      vertical: "clinic",
+      businessName: "Consultorio Dra. Ruiz",
+      skipped: true,
+      completedAt: NOW,
+      basura: { no: "viaja" },
+    };
+    expect(normalizeOnboardingState(raw)).toEqual({
+      vertical: "clinic",
+      businessName: "Consultorio Dra. Ruiz",
+      skipped: true,
+      completedAt: NOW,
+    });
+  });
+
+  it("descarta vertical inválido (no lanza)", () => {
+    expect(normalizeOnboardingState({ vertical: "astrologia" })).toEqual({});
+    expect(isVertical("gym")).toBe(true); // sanity: el guard real existe
+  });
+
+  it("descarta tipos equivocados campo por campo", () => {
+    const raw = {
+      vertical: 7,
+      businessName: false,
+      skipped: "yes",
+      completedAt: 123,
+    };
+    expect(normalizeOnboardingState(raw)).toEqual({});
+  });
+});
+
+describe("stepStatus — done por paso", () => {
+  const detected: OnboardingDetected = { whatsapp: false, payments: false };
+
+  it("los 3 pasos del wizard, en orden", () => {
+    expect(ONBOARDING_STEPS).toEqual(["whatsapp", "payments", "vertical"]);
+    expect(stepStatus({}, detected).map((s) => s.id)).toEqual([
+      "whatsapp",
+      "payments",
+      "vertical",
+    ]);
+  });
+
+  it("whatsapp/payments salen de la detección en vivo, no del JSONB", () => {
+    const steps = stepStatus({}, { whatsapp: true, payments: false });
+    expect(steps[0]).toEqual({ id: "whatsapp", done: true });
+    expect(steps[1]).toEqual({ id: "payments", done: false });
+  });
+
+  it("vertical sale del estado persistido", () => {
+    expect(stepStatus({}, detected)[2].done).toBe(false);
+    expect(stepStatus({ vertical: "gym" }, detected)[2].done).toBe(true);
+  });
+
+  it("skipped NO marca pasos individuales como done (solo cierra el wizard)", () => {
+    const steps = stepStatus({ skipped: true }, detected);
+    expect(steps.every((s) => !s.done)).toBe(true);
+  });
+});
+
+describe("isOnboardingFinished", () => {
+  const allConnected: OnboardingDetected = { whatsapp: true, payments: true };
+
+  it("estado vacío sin conectar → pendiente", () => {
+    expect(isOnboardingFinished({}, { whatsapp: false, payments: false })).toBe(
+      false,
+    );
+  });
+
+  it("los 3 pasos done → terminado", () => {
+    expect(
+      isOnboardingFinished({ vertical: "shop" }, allConnected),
+    ).toBe(true);
+  });
+
+  it("skipped → terminado aunque falten pasos", () => {
+    expect(isOnboardingFinished({ skipped: true }, { whatsapp: false, payments: false })).toBe(
+      true,
+    );
+  });
+
+  it("conexiones solas sin vertical → pendiente", () => {
+    expect(isOnboardingFinished({}, allConnected)).toBe(false);
+  });
+});
+
+describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
+  it("withVerticalCompleted setea vertical, businessName y completedAt", () => {
+    const next = withVerticalCompleted({}, "classes", "  Yoga Norte  ", NOW);
+    expect(next).toEqual({
+      vertical: "classes",
+      businessName: "Yoga Norte",
+      completedAt: NOW,
+    });
+  });
+
+  it("withVerticalCompleted preserva campos previos y es inmutable", () => {
+    const prev = { skipped: true, businessName: "Viejo" };
+    const next = withVerticalCompleted(prev, "gym", "Nuevo", NOW);
+    expect(prev).toEqual({ skipped: true, businessName: "Viejo" });
+    expect(next.businessName).toBe("Nuevo");
+    expect(next.vertical).toBe("gym");
+  });
+
+  it("businessName vacío → null (no persiste string en blanco)", () => {
+    const next = withVerticalCompleted({}, "clinic", "   ", NOW);
+    expect(next.businessName ?? null).toBeNull();
+  });
+
+  it("withSkipped marca skipped + completedAt", () => {
+    expect(withSkipped({}, NOW)).toEqual({ skipped: true, completedAt: NOW });
+  });
+
+  // K2c FIX 1a: skip DESPUÉS de cerrado es no-op — ni pisa el
+  // completedAt de la confirmación ni le agrega skipped encima.
+  it("skip después de vertical confirmada → no-op (no toca completedAt ni agrega skipped)", () => {
+    const completed = {
+      vertical: "gym" as const,
+      businessName: "Gym Norte",
+      completedAt: "2027-01-01T00:00:00Z",
+    };
+    const next = withSkipped(completed, NOW);
+    expect(next).toEqual(completed);
+    expect(next.skipped).toBeUndefined();
+    expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+
+  it("skip después de skip → no-op (completedAt original intacto)", () => {
+    const skipped = { skipped: true, completedAt: "2027-01-01T00:00:00Z" };
+    const next = withSkipped(skipped, NOW);
+    expect(next).toEqual(skipped);
+    expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+});
+
+describe("isOnboardingFinished — completedAt huérfano (K2c FIX 1b)", () => {
+  it("completedAt sin vertical y sin skipped → SIGUE pendiente", () => {
+    expect(
+      isOnboardingFinished(
+        { completedAt: "2027-01-01T00:00:00Z" },
+        { whatsapp: true, payments: true },
+      ),
+    ).toBe(false);
+  });
+
+  it("completedAt huérfano con pasos sin conectar → pendiente", () => {
+    expect(
+      isOnboardingFinished(
+        { completedAt: "2027-01-01T00:00:00Z" },
+        { whatsapp: false, payments: false },
+      ),
+    ).toBe(false);
+  });
+});
