@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   // Collections tooling (T4.4): gating por módulo + executor de la tool.
   hasModule: vi.fn(),
   executeCreatePaymentLink: vi.fn(),
+  // Calificación de leads (T4.5): best-effort tras responder.
+  qualifyLead: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -37,6 +39,7 @@ vi.mock('./context', () => ({ buildConversationContext: h.buildConversationConte
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/billing/subscription', () => ({ hasModule: h.hasModule }))
+vi.mock('./qualification', () => ({ qualifyLead: h.qualifyLead }))
 vi.mock('./tools/payment-link', async (importOriginal) => {
   // La definición REAL de la tool viaja al assert (name/parameters);
   // solo el executor (DB/Wompi) se fakea.
@@ -224,6 +227,13 @@ beforeEach(() => {
   // Sin módulo por defecto: el dispatch histórico no ofrece tools.
   h.hasModule.mockResolvedValue(false)
   h.executeCreatePaymentLink.mockResolvedValue({ ok: true, url: 'https://x' })
+  h.qualifyLead.mockReset()
+  h.qualifyLead.mockResolvedValue({
+    score: 50,
+    razones: [],
+    sugerencia: 'tag',
+    tags: ['lead_tibio'],
+  })
 })
 
 afterEach(() => {
@@ -874,5 +884,62 @@ describe('dispatchInboundToAiReply — toolDeps con guard de turno obsoleto (J2 
       hasNewerInbound?: unknown
     }
     expect(deps.hasNewerInbound).toBeUndefined()
+  })
+})
+
+describe('dispatchInboundToAiReply — calificación de leads (T4.5)', () => {
+  /** hasModule que dice true SOLO para crm_ai (collections sigue off). */
+  function crmAiOnly() {
+    h.hasModule.mockImplementation(async (_acct: string, mod: string) => mod === 'crm_ai')
+  }
+
+  it('con crm_ai → qualifyLead corre tras responder, con el texto del cliente', async () => {
+    crmAiOnly()
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalled()
+    expect(h.qualifyLead).toHaveBeenCalledTimes(1)
+    expect(h.qualifyLead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        text: 'hi',
+      }),
+    )
+    // Lleva la config de IA ya cargada (no la re-resuelve).
+    const args = h.qualifyLead.mock.calls[0][0] as { config: AiConfig }
+    expect(args.config.model).toBe('gpt-test')
+  })
+
+  it('sin crm_ai → no se califica (fail-closed por módulo)', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+  })
+
+  it('qualifyLead que lanza → el dispatch NO se rompe (la respuesta ya salió)', async () => {
+    crmAiOnly()
+    h.qualifyLead.mockRejectedValue(new Error('qualification exploded'))
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
+  it('hasModule(crm_ai) que rechaza → fail-closed silencioso, dispatch ok', async () => {
+    h.hasModule.mockImplementation(async (_acct: string, mod: string) => {
+      if (mod === 'crm_ai') throw new Error('billing db down')
+      return false
+    })
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalled()
+  })
+
+  it('en handoff NO se califica (solo tras responder de verdad)', async () => {
+    crmAiOnly()
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
   })
 })

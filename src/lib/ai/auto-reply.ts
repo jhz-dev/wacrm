@@ -36,6 +36,7 @@ import {
 } from './vision'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { hasModule } from '@/lib/billing/subscription'
+import { qualifyLead } from './qualification'
 import {
   PAYMENT_LINK_TOOL,
   executeCreatePaymentLink,
@@ -408,6 +409,30 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+
+    // Calificación de leads (T4.5): TRAS responder y solo con el módulo
+    // crm_ai contratado. Doble red best-effort: `hasModule` ya falla
+    // cerrado (false ante cualquier error de billing) con un `.catch`
+    // por si rechazara, y `qualifyLead` nunca lanza — el try/catch es
+    // la garantía final de que un fallo de calificación no puede
+    // manchar el dispatch (la respuesta al cliente ya salió).
+    try {
+      if (await hasModule(accountId, 'crm_ai').catch(() => false)) {
+        await qualifyLead({
+          db,
+          accountId,
+          conversationId,
+          contactId,
+          text: latestUserMessage(messages),
+          config,
+        })
+      }
+    } catch (err) {
+      console.warn(
+        '[ai auto-reply] lead qualification failed (best-effort):',
+        err instanceof Error ? err.message : err,
+      )
+    }
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
