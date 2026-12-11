@@ -21,10 +21,22 @@ import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/billing/admin-client";
 import { getCurrentSubscription } from "@/lib/billing/subscription";
 import { currentPeriodKey, getMonthlyUsage } from "@/lib/billing/usage";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
 
 export async function GET() {
   try {
     const ctx = await getCurrentAccount();
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario.
+    const limit = checkRateLimit(
+      `billing-usage:${ctx.userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
 
     const [sub, counters] = await Promise.all([
       getCurrentSubscription(ctx.accountId),

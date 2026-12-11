@@ -195,6 +195,17 @@ export const RATE_LIMITS = {
   whatsappHealth: { limit: 30, windowMs: 60_000 },
   whatsappMedia: { limit: 240, windowMs: 60_000 },
   automationTrigger: { limit: 30, windowMs: 60_000 },
+  /** Money-route READS (billing pages + wompi BYOA config/links), per
+   *  user, one bucket per route. The billing page fans out plans +
+   *  subscription + usage + invoices on load and revalidates on focus,
+   *  so 120/min ≈ 2 req/s sustained is ample for a live UI (even
+   *  polling) while bounding a script scraping pricing/invoice data.
+   *  Mutations on these routes reuse `adminAction` (30/min) — they're
+   *  admin-only money decisions (checkout, save BYOA keys, create a
+   *  payment link), clicks-only in the UI. `/api/wompi/webhook` is
+   *  deliberately EXCLUDED from both: Wompi calls it with its own
+   *  retry bursts and its guard is the event signature, not a budget. */
+  billingRead: { limit: 120, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

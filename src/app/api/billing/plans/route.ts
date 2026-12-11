@@ -14,12 +14,25 @@ import { NextResponse } from "next/server";
 
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { getT } from "@/lib/i18n/translate";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
 
 const t = getT("Api");
 
 export async function GET() {
   try {
     const ctx = await getCurrentAccount();
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario — un
+    // script desbocado no puede martillar el catálogo sin cota.
+    const limit = checkRateLimit(
+      `billing-plans:${ctx.userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
 
     const { data, error } = await ctx.supabase
       .from("plans")

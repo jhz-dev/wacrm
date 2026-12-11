@@ -9,7 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { __resetRateLimitForTests } from "@/lib/rate-limit";
+import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
 
 const h = vi.hoisted(() => ({
   authError: "none" as "none" | "unauthorized",
@@ -31,9 +31,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
+    json: (
+      body: unknown,
+      init?: { status?: number; headers?: Record<string, string> },
+    ) => ({
       body,
       status: init?.status ?? 200,
+      headers: init?.headers ?? {},
     }),
   },
 }));
@@ -72,7 +76,11 @@ vi.mock("@/lib/wompi/byoa-config", () => ({
 import { GET, POST } from "./route";
 import { requireRole } from "@/lib/auth/account";
 
-type Res = { status: number; body: Record<string, unknown> };
+type Res = {
+  status: number;
+  headers?: Record<string, string>;
+  body: Record<string, unknown>;
+};
 
 /** Cliente SSR falso para el getCurrentAccount REAL: auth.getUser +
  *  perfiles + accounts, mismo encadenado select().eq().maybeSingle(). */
@@ -352,5 +360,34 @@ describe("integración con el guard real (requireRole)", () => {
     });
     expect(res.status).toBe(403);
     expect(h.setCalls).toEqual([]);
+  });
+});
+
+describe("/api/wompi/config — rate limit de ruta de dinero (T6.2)", () => {
+  it("GET: presupuesto de lecturas agotado → 429 con Retry-After", async () => {
+    for (let i = 0; i < RATE_LIMITS.billingRead.limit; i++) {
+      const res = (await GET()) as unknown as Res;
+      expect(res.status).toBe(200);
+    }
+    const limited = (await GET()) as unknown as Res;
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+    // El 429 sale antes de tocar byoa-config de nuevo.
+    expect(h.getConfigCalls).toHaveLength(RATE_LIMITS.billingRead.limit);
+  });
+
+  it("POST: presupuesto de mutación admin agotado → 429 sin guardar", async () => {
+    h.role = "admin";
+    const body = { privateKey: "prv_test_1", publicKey: "pub_test_1" };
+    for (let i = 0; i < RATE_LIMITS.adminAction.limit; i++) {
+      const res = await post(body);
+      expect(res.status).toBe(200);
+    }
+    expect(h.setCalls).toHaveLength(RATE_LIMITS.adminAction.limit);
+
+    const limited = await post(body);
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+    expect(h.setCalls).toHaveLength(RATE_LIMITS.adminAction.limit);
   });
 });

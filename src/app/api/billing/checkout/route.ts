@@ -23,6 +23,11 @@ import { CheckoutError, runCheckout } from "@/lib/billing/checkout";
 import { getPaymentGateway } from "@/lib/billing/gateway";
 import { getT } from "@/lib/i18n/translate";
 import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
+import {
   WompiApiError,
   WompiNotConfiguredError,
   wompiConfigFromEnv,
@@ -32,7 +37,14 @@ const t = getT("Billing.checkoutErrors");
 
 export async function GET() {
   try {
-    await requireRole("admin");
+    const { userId } = await requireRole("admin");
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario.
+    const limit = checkRateLimit(
+      `billing-checkout-read:${userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
 
     let cfg;
     try {
@@ -68,6 +80,14 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const ctx = await requireRole("admin");
+
+    // Ruta de dinero (T6.2): mutación admin presupuestada — acota un
+    // script en loop o una sesión comprometida intentando cobros.
+    const limit = checkRateLimit(
+      `billing-checkout:${ctx.userId}`,
+      RATE_LIMITS.adminAction,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
 
     const body = (await request.json().catch(() => null)) as {
       planId?: unknown;

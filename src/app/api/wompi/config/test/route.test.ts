@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { __resetRateLimitForTests } from "@/lib/rate-limit";
+import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
 import enMessages from "../../../../../../messages/en.json";
 
 const h = vi.hoisted(() => ({
@@ -30,9 +30,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
+    json: (
+      body: unknown,
+      init?: { status?: number; headers?: Record<string, string> },
+    ) => ({
       body,
       status: init?.status ?? 200,
+      headers: init?.headers ?? {},
     }),
   },
 }));
@@ -62,7 +66,11 @@ vi.mock("@/lib/wompi/byoa-config", () => ({
 import { byoaBaseUrl, POST } from "./route";
 import { requireRole } from "@/lib/auth/account";
 
-type Res = { status: number; body: Record<string, unknown> };
+type Res = {
+  status: number;
+  headers?: Record<string, string>;
+  body: Record<string, unknown>;
+};
 
 /** Cliente SSR falso para el guard real (molde config/route.test.ts). */
 function makeFakeSupabase() {
@@ -246,5 +254,21 @@ describe("integración con el guard real (requireRole)", () => {
     const res = await post();
     expect(res.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/wompi/config/test — rate limit (T6.2)", () => {
+  it("presupuesto de mutación admin agotado → 429 sin ping al gateway", async () => {
+    for (let i = 0; i < RATE_LIMITS.adminAction.limit; i++) {
+      const res = await post();
+      expect(res.status).toBe(200);
+    }
+    const callsAtLimit = h.calls.length;
+
+    const limited = await post();
+    expect(limited.status).toBe(429);
+    expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+    // El ping N+1 nunca sale a la red.
+    expect(h.calls).toHaveLength(callsAtLimit);
   });
 });
