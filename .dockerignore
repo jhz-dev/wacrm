@@ -9,7 +9,7 @@ supabase
 *.md
 !README.md
 .env*
-!.env.local.example
+!.env.example
 Dockerfile
 docker-compose*.yml
 .dockerignore
