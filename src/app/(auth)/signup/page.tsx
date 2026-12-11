@@ -19,7 +19,7 @@ import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PLANS } from "@/lib/billing/plans";
 import type { PlanId } from "@/lib/billing/types";
-import { formatCurrency } from "@/lib/currency";
+import { formatCop } from "@/lib/currency";
 import { buildSignupOptions } from "./signup-options";
 
 // `useSearchParams` opts the component out of static prerendering
@@ -259,7 +259,12 @@ function SignupPageInner() {
                           {p.name}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {formatCurrency(p.priceCopMonthly, "COP")}
+                          {/* FIX F4: formatCop (es-CO pineado) en vez de
+                              formatCurrency (locale del runtime): el server
+                              rendía "COP 90,000" y el browser "$ 90.000" →
+                              hydration mismatch en cada carga. Mismo
+                              formateador que la UI pública de /pricing. */}
+                          {formatCop(p.priceCopMonthly)}
                           {tb("settings.perMonth")}
                         </span>
                         <span className="text-xs text-muted-foreground">
