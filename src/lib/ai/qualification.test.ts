@@ -636,3 +636,49 @@ describe('carreras concurrentes — 23505 → upsert post-conflicto (FIX 2)', ()
     expect(state.tags).toHaveLength(3)
   })
 })
+
+describe('createOrUpdateLeadDeal — respeta la sugerencia (FIX 4)', () => {
+  it("sugerencia 'tag' → aplica tags pero NO crea deal", async () => {
+    const { db, state } = makeDb()
+    const out = await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 20, razones: [], sugerencia: 'tag', tags: ['lead_frio'] },
+    })
+    expect(out).toBeNull()
+    expect(state.dealInserts).toEqual([])
+    // Las tags de temperatura sí se aplican (útiles sin deal).
+    expect(state.contactTagUpserts.length).toBeGreaterThan(0)
+  })
+
+  it("sugerencia 'crear_deal' → crea el deal", async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 80, razones: [], sugerencia: 'crear_deal', tags: ['lead_caliente'] },
+    })
+    expect(state.dealInserts).toHaveLength(1)
+  })
+
+  it("sugerencia 'actualizar_deal' → corre el path de deal (crea si no existe)", async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 80, razones: [], sugerencia: 'actualizar_deal', tags: ['lead_caliente'] },
+    })
+    expect(state.dealInserts).toHaveLength(1)
+  })
+
+  it("lead frío por keywords (sugerencia 'tag') → qualifyLead etiqueta sin crear deal", async () => {
+    h.generateReply.mockRejectedValue(new Error('provider down'))
+    const { db, state } = makeDb()
+    await qualifyLead({
+      db,
+      ...BASE,
+      text: 'hola', // frío, sin intención de compra
+      config: aiConfig(),
+      customerTurnCount: 3, // fuerza el tick de frecuencia
+    })
+    expect(state.dealInserts).toEqual([])
+    expect(state.contactTagUpserts.length).toBeGreaterThan(0)
+  })
+})

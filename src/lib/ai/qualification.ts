@@ -241,20 +241,13 @@ export function parseQualificationJson(
       ? 'crear_deal'
       : 'tag'
 
-  const tags = Array.isArray(obj.tags)
-    ? obj.tags.filter(
-        (tag): tag is TemperatureTag =>
-          typeof tag === 'string' &&
-          (TEMPERATURE_TAGS as readonly string[]).includes(tag.toLowerCase()),
-      )
-    : []
-
   return {
     score,
     razones: razones.length > 0 ? razones : fallback.razones,
     sugerencia,
     // La temperatura efectiva siempre es coherente con el score final
-    // (una IA que dice 88 y etiqueta lead_frio se corrige sola).
+    // (una IA que dice 88 y etiqueta lead_frio se corrige sola). Por eso
+    // no leemos obj.tags: la deriva el score, no el modelo.
     tags: [temperatureOf(score)],
   }
 }
@@ -391,14 +384,22 @@ function buildNotes(result: QualifyLeadResult): string {
 }
 
 /**
- * Crea o actualiza el deal de lead del contacto en el PIPELINE DEFAULT
- * de la cuenta. "Default" = el pipeline más antiguo (created_at asc):
- * no existe columna is_default en el schema y crear pipelines acá
- * excedería el mandato best-effort — sin pipeline, el efecto se saltea
- * (las tags igual se aplican antes). Idempotencia por
- * (account_id, contact_id, title=LEAD_DEAL_TITLE): segunda corrida
- * actualiza notas, nunca duplica. value SIEMPRE 0 (el valor real lo
- * pone el equipo al calificar el deal a mano). Nunca lanza.
+ * Aplica el efecto CRM de la calificación. SIEMPRE aplica la tag de
+ * temperatura del contacto; el deal solo cuando la sugerencia lo pide.
+ *
+ * FIX 4 — respeta `result.sugerencia`:
+ *   - 'tag'                        → solo tags, SIN deal (lead frío /
+ *                                      informativo: no ensuciamos el
+ *                                      pipeline con un deal que no amerita).
+ *   - 'crear_deal'/'actualizar_deal'→ tags + deal.
+ *
+ * El deal va al PIPELINE DEFAULT de la cuenta = el más antiguo
+ * (created_at asc): no existe columna is_default en el schema y crear
+ * pipelines acá excedería el mandato best-effort — sin pipeline, el deal
+ * se saltea (las tags igual se aplican antes). Idempotencia por
+ * (account_id, contact_id, title=LEAD_DEAL_TITLE) + unique partial index
+ * (migración 070): segunda corrida actualiza notas, nunca duplica. value
+ * SIEMPRE 0 (el valor real lo pone el equipo al calificar a mano). Nunca lanza.
  */
 export async function createOrUpdateLeadDeal(
   db: SupabaseClient,
@@ -421,7 +422,8 @@ export async function createOrUpdateLeadDeal(
       return null
     }
 
-    // Tags primero: aun sin pipeline/stage la temperatura queda aplicada.
+    // Tags primero: la temperatura es útil independiente de si hay deal,
+    // y aun sin pipeline/stage queda aplicada.
     const temperature = temperatureOf(result.score)
     await applyTemperatureTags(db, {
       accountId,
@@ -429,6 +431,13 @@ export async function createOrUpdateLeadDeal(
       contactId,
       temperature,
     })
+
+    // FIX 4: respetar la sugerencia. 'tag' ⇒ el lead no amerita deal
+    // (frío / solo informativo): etiquetamos y cortamos acá. Solo
+    // 'crear_deal' / 'actualizar_deal' continúan al pipeline + deal.
+    if (result.sugerencia === 'tag') {
+      return null
+    }
 
     const { data: pipeline } = await db
       .from('pipelines')
