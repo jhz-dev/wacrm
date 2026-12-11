@@ -56,6 +56,12 @@ interface DispatchArgs {
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
   configOwnerUserId: string
+  /** Timestamp (ms) en que arrancó el trabajo del `after()` del webhook.
+   *  Se propaga a `qualifyLead` para que la calificación (que corre al
+   *  final, tras el reply) mida el remanente del presupuesto de 60 s y se
+   *  saltee si no alcanza (FIX 1c). Opcional: si no viene, el dispatch usa
+   *  su propia hora de entrada. */
+  startedAt?: number
   /** Meta's wamid of the customer message we're replying to. When set,
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
@@ -122,6 +128,12 @@ export async function dispatchInboundToAiReply(
     inboundAudio,
     inboundImage,
   } = args
+
+  // Punto de partida del presupuesto del `after()` (FIX 1c): lo que el
+  // caller nos pase (idealmente el inicio del bloque after) o, si no, la
+  // entrada al dispatch. Se le pasa a qualifyLead para que mida el
+  // remanente antes de arrancar una 2da llamada de LLM.
+  const dispatchStartedAt = args.startedAt ?? Date.now()
 
   try {
     const db = supabaseAdmin()
@@ -425,6 +437,7 @@ export async function dispatchInboundToAiReply(
           contactId,
           text: latestUserMessage(messages),
           config,
+          startedAt: dispatchStartedAt,
         })
       }
     } catch (err) {

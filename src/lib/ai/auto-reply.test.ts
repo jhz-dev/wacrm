@@ -907,8 +907,10 @@ describe('dispatchInboundToAiReply — calificación de leads (T4.5)', () => {
       }),
     )
     // Lleva la config de IA ya cargada (no la re-resuelve).
-    const args = h.qualifyLead.mock.calls[0][0] as { config: AiConfig }
+    const args = h.qualifyLead.mock.calls[0][0] as { config: AiConfig; startedAt?: number }
     expect(args.config.model).toBe('gpt-test')
+    // FIX 1c: propaga el timestamp de inicio para el chequeo de budget.
+    expect(typeof args.startedAt).toBe('number')
   })
 
   it('sin crm_ai → no se califica (fail-closed por módulo)', async () => {

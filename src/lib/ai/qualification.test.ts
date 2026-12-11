@@ -14,16 +14,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AiConfig } from './types'
 
-const h = vi.hoisted(() => ({ generateReply: vi.fn() }))
+const h = vi.hoisted(() => ({
+  generateReply: vi.fn(),
+  logAiUsage: vi.fn(),
+  incrementUsage: vi.fn(),
+}))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+vi.mock('./usage', () => ({ logAiUsage: h.logAiUsage }))
+vi.mock('@/lib/billing/usage', () => ({ incrementUsage: h.incrementUsage }))
 
 import {
   LEAD_DEAL_TITLE,
+  QUALIFY_EVERY_N_TURNS,
+  QUALIFY_MIN_REMAINING_MS,
+  AFTER_BUDGET_MS,
   createOrUpdateLeadDeal,
   ensureTemperatureTags,
   parseQualificationJson,
   qualifyLead,
   scoreFromKeywords,
+  temperatureOf,
 } from './qualification'
 
 interface FakeState {
@@ -158,6 +168,9 @@ function makeDb() {
         }
         case 'contact_tags':
           return {
+            select: () => ({
+              eq: () => Promise.resolve({ data: state.contactTags, error: null }),
+            }),
             upsert: (row: Record<string, unknown>) => {
               state.contactTagUpserts.push(row)
               state.contactTags.push(row)
@@ -203,6 +216,8 @@ const BASE = {
 
 beforeEach(() => {
   h.generateReply.mockReset()
+  h.logAiUsage.mockReset()
+  h.incrementUsage.mockReset()
 })
 
 describe('scoreFromKeywords — fallback determinístico', () => {
@@ -325,6 +340,142 @@ describe('qualifyLead', () => {
     await expect(
       qualifyLead({ db, ...BASE, text: 'quiero precios', config: aiConfig() }),
     ).resolves.toBeTruthy()
+  })
+})
+
+describe('qualifyLead — gate de frecuencia/cambio + budget + tracking (FIX 1)', () => {
+  const VALID_JSON =
+    '{"score": 50, "razones": ["x"], "sugerencia": "tag", "tags": ["lead_tibio"]}'
+
+  it('6 turnos consecutivos estables → como máximo 2 llamadas de LLM (cada N=3)', async () => {
+    h.generateReply.mockResolvedValue({
+      text: VALID_JSON,
+      handoff: false,
+      usage: null,
+      modelUsed: 'gpt-test',
+    })
+    const { db } = makeDb()
+    for (let turn = 1; turn <= 6; turn++) {
+      await qualifyLead({
+        db,
+        ...BASE,
+        text: 'hola buenas',
+        config: aiConfig(),
+        customerTurnCount: turn,
+      })
+    }
+    // Solo los turnos 3 y 6 son múltiplo de QUALIFY_EVERY_N_TURNS.
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+  })
+
+  it('turno que NO es múltiplo de N pero cambió de temperatura → igual califica', async () => {
+    h.generateReply.mockResolvedValue({
+      text: VALID_JSON,
+      handoff: false,
+      usage: null,
+      modelUsed: 'gpt-test',
+    })
+    const { db, state } = makeDb()
+    // Contacto ya etiquetado lead_frio.
+    state.tags = [
+      { id: 'tag-frio', name: 'lead_frio' },
+      { id: 'tag-tibio', name: 'lead_tibio' },
+      { id: 'tag-caliente', name: 'lead_caliente' },
+    ]
+    state.contactTags = [{ contact_id: 'contact-1', tag_id: 'tag-frio' }]
+    await qualifyLead({
+      db,
+      ...BASE,
+      text: 'quiero agendar una cita urgente hoy, ¿cuánto cuesta?',
+      config: aiConfig(),
+      customerTurnCount: 1, // no es múltiplo de 3
+    })
+    // keyword → caliente ≠ frio guardado ⇒ gate de cambio abre.
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+  })
+
+  it('budget corto del after() → saltea el LLM y el efecto CRM', async () => {
+    const { db, state } = makeDb()
+    const startedAt = Date.now() - (AFTER_BUDGET_MS - QUALIFY_MIN_REMAINING_MS + 2_000)
+    const result = await qualifyLead({
+      db,
+      ...BASE,
+      text: 'quiero agendar una cita urgente hoy',
+      config: aiConfig(),
+      startedAt,
+      customerTurnCount: 3,
+    })
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(state.dealInserts).toEqual([])
+    // Devuelve el fallback determinístico (caliente por keywords).
+    expect(result.score).toBeGreaterThanOrEqual(70)
+  })
+
+  it('budget holgado → sí llama al LLM', async () => {
+    h.generateReply.mockResolvedValue({
+      text: VALID_JSON,
+      handoff: false,
+      usage: null,
+      modelUsed: 'gpt-test',
+    })
+    const { db } = makeDb()
+    await qualifyLead({
+      db,
+      ...BASE,
+      text: 'hola',
+      config: aiConfig(),
+      startedAt: Date.now(),
+      customerTurnCount: 3,
+    })
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+  })
+
+  it('tracking: la llamada de calificación pasa por logAiUsage (modelo usado) e incrementUsage', async () => {
+    const usage = { promptTokens: 12, completionTokens: 7, totalTokens: 19 }
+    h.generateReply.mockResolvedValue({
+      text: VALID_JSON,
+      handoff: false,
+      usage,
+      modelUsed: 'gpt-qualification-model',
+    })
+    const { db } = makeDb()
+    await qualifyLead({
+      db,
+      ...BASE,
+      text: 'hola',
+      config: aiConfig(),
+      customerTurnCount: 3,
+    })
+    expect(h.logAiUsage).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        mode: 'auto_reply',
+        provider: 'openai',
+        model: 'gpt-qualification-model',
+        usage,
+      }),
+    )
+    expect(h.incrementUsage).toHaveBeenCalledWith(db, 'acct-1', 'ai_messages')
+  })
+
+  it('si el gate saltea la calificación, NO hay tracking de uso (no se llamó al LLM)', async () => {
+    const { db } = makeDb()
+    await qualifyLead({
+      db,
+      ...BASE,
+      text: 'hola',
+      config: aiConfig(),
+      customerTurnCount: 1, // no múltiplo de 3, sin tag previa ⇒ skip
+    })
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.logAiUsage).not.toHaveBeenCalled()
+    expect(h.incrementUsage).not.toHaveBeenCalled()
+  })
+
+  it('QUALIFY_EVERY_N_TURNS es 3', () => {
+    expect(QUALIFY_EVERY_N_TURNS).toBe(3)
   })
 })
 

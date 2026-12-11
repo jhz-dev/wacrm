@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { generateReply } from './generate'
+import { logAiUsage } from './usage'
+import { incrementUsage } from '@/lib/billing/usage'
 import type { AiConfig } from './types'
 
 // ============================================================
@@ -47,6 +49,31 @@ const TEMPERATURE_COLORS: Record<TemperatureTag, string> = {
 export const HOT_THRESHOLD = 70
 export const WARM_THRESHOLD = 40
 
+// ------------------------------------------------------------
+// Gate de costo (FIX 1) — la calificación es una 2da llamada de LLM
+// por inbound, así que se dispara con parcimonia.
+// ------------------------------------------------------------
+
+/** Re-calificar como mucho cada N turnos del cliente en la conversación. */
+export const QUALIFY_EVERY_N_TURNS = 3
+
+/**
+ * Presupuesto total del bloque `after()` del webhook (coincide con
+ * `export const maxDuration = 60` de src/app/api/whatsapp/webhook/route.ts).
+ * La calificación corre AL FINAL del dispatch (tras enviar la respuesta),
+ * así que usa el remanente de ese presupuesto.
+ */
+export const AFTER_BUDGET_MS = 60_000
+
+/**
+ * Remanente mínimo del `after()` para animarse a calificar. Una llamada
+ * de LLM + sus DB reads pueden tardar varios segundos; si queda menos que
+ * esto, se saltea la calificación (el reply del cliente ya salió, la
+ * calificación es enriquecimiento diferido y se recupera en el próximo
+ * turno que abra el gate).
+ */
+export const QUALIFY_MIN_REMAINING_MS = 10_000
+
 export type QualificationSuggestion = 'crear_deal' | 'actualizar_deal' | 'tag'
 
 export interface QualifyLeadResult {
@@ -62,6 +89,13 @@ export function temperatureOf(score: number): TemperatureTag {
   if (score >= HOT_THRESHOLD) return 'lead_caliente'
   if (score >= WARM_THRESHOLD) return 'lead_tibio'
   return 'lead_frio'
+}
+
+/** Orden de "calor" para comparar temperaturas (frio < tibio < caliente). */
+const TEMPERATURE_RANK: Record<TemperatureTag, number> = {
+  lead_frio: 0,
+  lead_tibio: 1,
+  lead_caliente: 2,
 }
 
 // ------------------------------------------------------------
@@ -435,6 +469,76 @@ export async function createOrUpdateLeadDeal(
 }
 
 // ------------------------------------------------------------
+// Gate de costo — lecturas baratas pre-LLM (FIX 1)
+// ------------------------------------------------------------
+
+/**
+ * Cantidad de turnos del cliente en la conversación. Fail-safe: si el
+ * count falla devuelve null (el gate lo trata como "tick de frecuencia",
+ * o sea fail-open hacia calificar — una lectura rota no debe desactivar la
+ * calificación para siempre). Es un COUNT head indexado, baratísimo
+ * comparado con la llamada de LLM que gating.
+ */
+async function countCustomerTurns(
+  db: SupabaseClient,
+  conversationId: string,
+): Promise<number | null> {
+  try {
+    const { count, error } = await db
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('conversation_id', conversationId)
+      .eq('sender_type', 'customer')
+    if (error) return null
+    return typeof count === 'number' ? count : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Temperatura YA guardada del contacto (lead_caliente/tibio/frio) o null
+ * si no tiene ninguna. Dos point-lookups sin embed join (el repo evita
+ * los embeds de PostgREST por el schema cache rancio, issue #294):
+ * tags de la cuenta + contact_tags del contacto, intersectados en memoria.
+ * Fail-safe: cualquier error ⇒ null (gate de cambio cerrado).
+ */
+async function getCurrentTemperature(
+  db: SupabaseClient,
+  accountId: string,
+  contactId: string,
+): Promise<TemperatureTag | null> {
+  try {
+    const { data: tagRows, error: tagErr } = await db
+      .from('tags')
+      .select('id, name')
+      .eq('account_id', accountId)
+    if (tagErr || !Array.isArray(tagRows)) return null
+    const tempIdToName = new Map<string, TemperatureTag>()
+    for (const row of tagRows as { id: string; name: string }[]) {
+      const key = String(row.name).trim().toLowerCase()
+      if ((TEMPERATURE_TAGS as readonly string[]).includes(key)) {
+        tempIdToName.set(row.id, key as TemperatureTag)
+      }
+    }
+    if (tempIdToName.size === 0) return null
+
+    const { data: ctRows, error: ctErr } = await db
+      .from('contact_tags')
+      .select('tag_id')
+      .eq('contact_id', contactId)
+    if (ctErr || !Array.isArray(ctRows)) return null
+    for (const row of ctRows as { tag_id: string }[]) {
+      const temp = tempIdToName.get(row.tag_id)
+      if (temp) return temp
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+// ------------------------------------------------------------
 // Orquestador
 // ------------------------------------------------------------
 
@@ -442,6 +546,31 @@ export async function createOrUpdateLeadDeal(
  * Califica el lead del texto reciente de la conversación y aplica el
  * efecto CRM (deal + tags). IA asistida con fallback determinístico;
  * NUNCA lanza — el caller (auto-reply) lo consume best-effort.
+ *
+ * GATE DE COSTO (FIX 1) — la calificación es una SEGUNDA llamada de LLM
+ * por inbound, así que se dispara con parcimonia. Regla (la que menos
+ * llamadas deja manteniendo utilidad):
+ *
+ *   1. Budget: si el remanente del `after()` del webhook es < 10 s, se
+ *      saltea TODO (reply ya salió; la calificación es enriquecimiento
+ *      diferido que el próximo turno recupera).
+ *   2. Frecuencia: se re-califica cada `QUALIFY_EVERY_N_TURNS` (3) turnos
+ *      del cliente — un refresco periódico aunque las keywords parezcan
+ *      estables (la IA puede matizar lo que el regex no ve).
+ *   3. Upgrade de temperatura: si la temperatura barata por keywords es
+ *      MÁS CALIENTE que la tag ya guardada del contacto, se re-califica YA
+ *      (un lead que se calienta a media conversación no espera al próximo
+ *      tick — no queremos perder una venta). Solo upgrade, no cualquier
+ *      diferencia: la tag guardada la fija el resultado (a veces la IA), y
+ *      comparar sin dirección haría que un desacuerdo keyword↔IA re-dispare
+ *      el LLM cada turno. Los enfriamientos esperan al próximo tick.
+ *      Contacto sin tag previa ⇒ este gate no abre; la primera calificación
+ *      ocurre en el primer tick (turno N).
+ *
+ * Si ni (2) ni (3) abren, se saltea el LLM Y el efecto CRM y devuelve el
+ * fallback determinístico sin side-effects. Cuando el LLM sí corre, su
+ * gasto pasa por `logAiUsage` + `incrementUsage(ai_messages)` igual que
+ * el reply principal (FIX 1b), con el modelo que realmente atendió.
  */
 export async function qualifyLead(args: {
   db: SupabaseClient
@@ -451,6 +580,13 @@ export async function qualifyLead(args: {
   /** Transcripto / texto reciente de la conversación (turnos del cliente). */
   text: string
   config: AiConfig
+  /** Timestamp de inicio del dispatch (ms). Con él se calcula el remanente
+   *  del `after()` y se saltea la calificación si no alcanza (FIX 1c).
+   *  Omitido ⇒ no se hace chequeo de budget. */
+  startedAt?: number
+  /** Turnos del cliente inyectables (tests). Omitido ⇒ se cuentan de la
+   *  DB (FIX 1a). */
+  customerTurnCount?: number
 }): Promise<QualifyLeadResult> {
   const { db, accountId, conversationId, contactId, config } = args
   const text = (args.text ?? '').trim()
@@ -461,14 +597,71 @@ export async function qualifyLead(args: {
   }
 
   const fallback = scoreFromKeywords(text)
-  let result = fallback
 
+  // (c) Budget del after(): el reply ya salió; si queda poco tiempo no
+  //     arrancamos una 2da llamada de LLM que podría morir a mitad y
+  //     quemar cuota igual. Skip completo, devolvemos el fallback.
+  if (args.startedAt !== undefined) {
+    const remaining = AFTER_BUDGET_MS - (Date.now() - args.startedAt)
+    if (remaining < QUALIFY_MIN_REMAINING_MS) {
+      console.info(
+        `[ai qualification] budget restante del after() ${remaining}ms ` +
+          `(< ${QUALIFY_MIN_REMAINING_MS}ms) — calificación salteada.`,
+      )
+      return fallback
+    }
+  }
+
+  // (a) Gate de frecuencia + cambio de temperatura (lecturas baratas).
+  const keywordTemp = temperatureOf(fallback.score)
+  const turnCount =
+    args.customerTurnCount ?? (await countCustomerTurns(db, conversationId))
+  // turnCount null (count falló) ⇒ fail-open: tratamos como tick para no
+  //   desactivar la calificación permanentemente por una lectura rota.
+  const frequencyTick =
+    turnCount === null ||
+    (turnCount > 0 && turnCount % QUALIFY_EVERY_N_TURNS === 0)
+  const storedTemp = await getCurrentTemperature(db, accountId, contactId)
+  // El gate de cambio abre SOLO ante un UPGRADE (el lead se calienta según
+  // las keywords respecto de la tag guardada). Por qué no "cualquier
+  // diferencia": la tag guardada la fija el resultado (a veces la IA, que
+  // puede disentir de las keywords en texto estable); si comparamos
+  // keyword≠guardada sin dirección, un desacuerdo sistemático keyword↔IA
+  // re-dispararía el LLM CADA turno — exactamente el cost-bug que FIX 1
+  // evita. Con "solo upgrade" el gate converge: tras guardar, las keywords
+  // estables ya no abren, y un lead que se calienta a media conversación
+  // se re-califica al toque (la utilidad que importa: no perder una venta).
+  // Los enfriamientos esperan al próximo tick de frecuencia (barato).
+  const temperatureUpgraded =
+    storedTemp !== null &&
+    TEMPERATURE_RANK[keywordTemp] > TEMPERATURE_RANK[storedTemp]
+
+  if (!frequencyTick && !temperatureUpgraded) {
+    // Ni tick ni upgrade: no llamamos al LLM ni escribimos CRM.
+    return fallback
+  }
+
+  let result = fallback
   try {
     const gen = await generateReply({
       config,
       systemPrompt: QUALIFICATION_PROMPT_ES,
       messages: [{ role: 'user', content: `Conversación reciente:\n\n${text}` }],
     })
+    // (b) Tracking: la calificación también quema la clave BYO y cuenta
+    //     contra la cuota. Mismo contrato que el reply principal —
+    //     fire-and-forget, jamás lanza. `modelUsed` (no `config.model`)
+    //     para que la atribución de costo refleje el modelo real.
+    void logAiUsage(db, {
+      accountId,
+      conversationId,
+      mode: 'auto_reply',
+      provider: config.provider,
+      model: gen.modelUsed ?? config.model,
+      usage: gen.usage ?? null,
+    })
+    void incrementUsage(db, accountId, 'ai_messages')
+
     const parsed = parseQualificationJson(gen.text, fallback)
     if (parsed) {
       result = parsed
