@@ -22,16 +22,21 @@
  * Cobertura de tablas: las de billing (subscriptions, usage_counters,
  * billing_invoices, plans) Y las de BYOA (payment_links, wompi_configs).
  *
+ * POST /api/billing/checkout (D2b FIX 4) corre la orquestación REAL
+ * (runCheckout) contra el fake fiel compartido con checkout.test.ts
+ * (checkout-db.test-helper: .eq() encadenados, UNIQUE(number),
+ * UPDATE condicional). Sus queries internas by-id (updates de invoice/
+ * sub cuyo id proviene de un select scoped) no llevan account_id
+ * explícito: la propiedad ahí es de PROVENANCE — ningún filtro
+ * id/number puede apuntar a una fila de la otra cuenta.
+ *
  * Capas REALES (sin reimplementar política en mocks): guards de
  * src/lib/auth/account, require-module, subscription/usage cores,
  * byoa-config con encrypt/decrypt real (ENCRYPTION_KEY del vitest
- * config) y el core collections/payment-links. Solo se fakean la DB
- * (wrapper sobre fake-db.test-helper que REGISTRA filtros), el cliente
- * HTTP de Wompi y el envío de WhatsApp — los dos bordes de red.
- *
- * /api/billing/checkout no entra en la batería: su orquestación
- * (runCheckout) tiene suite propia con gateway+DB falsos
- * (checkout.test.ts) y no opera sobre tablas tenant-compartidas acá.
+ * config), el core collections/payment-links y runCheckout. Solo se
+ * fakean la DB (wrapper sobre fake-db.test-helper que REGISTRA
+ * filtros), el cliente HTTP de Wompi, el gateway de plataforma y el
+ * envío de WhatsApp — los bordes de red.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +51,7 @@ const h = vi.hoisted(() => ({
   session: "A" as "A" | "B",
   admin: null as unknown,
   ssr: null as unknown,
+  gateway: null as unknown,
   clientKeysCalls: [] as Record<string, unknown>[],
   sendCalls: [] as { accountId: string; params: Record<string, unknown> }[],
   gatewaySeq: 0,
@@ -109,10 +115,18 @@ vi.mock("@/lib/whatsapp/send-message", () => ({
   ),
 }));
 
+// Borde de red 3: gateway de plataforma del checkout propio (D2b FIX 4).
+// El fake compartido con checkout.test.ts registra createSource/getSource/
+// charge para assertear que una sesión jamás cobra datos de la otra.
+vi.mock("@/lib/billing/gateway", () => ({
+  getPaymentGateway: vi.fn(() => h.gateway),
+}));
+
 import { GET as getPlans } from "@/app/api/billing/plans/route";
 import { GET as getSubscription } from "@/app/api/billing/subscription/route";
 import { GET as getUsage } from "@/app/api/billing/usage/route";
 import { GET as getInvoices } from "@/app/api/billing/invoices/route";
+import { POST as postCheckout } from "@/app/api/billing/checkout/route";
 import {
   GET as getPaymentLinks,
   POST as postPaymentLink,
@@ -122,6 +136,10 @@ import {
   POST as postWompiConfig,
 } from "@/app/api/wompi/config/route";
 import { currentPeriodKey } from "@/lib/billing/usage";
+import {
+  makeCheckoutDb,
+  makeFakeGateway,
+} from "@/lib/billing/checkout-db.test-helper";
 
 type Res = { status: number; body: Record<string, unknown> };
 
@@ -340,6 +358,8 @@ function seed() {
       user_id: `user-${s}`,
       account_id: `acc-${s}`,
       account_role: "admin",
+      // checkout POST lee el email del perfil del caller (recibo).
+      email: `owner-${s.toLowerCase()}@example.com`,
     })),
     accounts: (["A", "B"] as const).map((s) => ({
       id: `acc-${s}`,
@@ -507,6 +527,7 @@ beforeEach(() => {
   h.clientKeysCalls = [];
   h.sendCalls = [];
   h.gatewaySeq = 0;
+  h.gateway = makeFakeGateway();
   seed();
 });
 
@@ -718,6 +739,325 @@ describe.each(["A", "B"] as SessionKey[])(
 
       expectScopedQueries(s);
       expect(rowsOf(other)).toEqual(otherBefore);
+    });
+  },
+);
+
+// ------------------------------------------------------------
+// POST /api/billing/checkout (D2b FIX 4) — runCheckout REAL contra
+// el fake fiel compartido con checkout.test.ts. Las queries internas
+// by-id (update de invoice/sub cuyo id provino de un select scoped)
+// no llevan account_id explícito: la propiedad es de PROVENANCE —
+// ningún filtro id/number puede apuntar a una fila de la otra cuenta.
+// ------------------------------------------------------------
+
+type CheckoutState = ReturnType<typeof makeCheckoutDb>["state"];
+
+type GatewayCalls = { calls: { name: string; args: unknown }[] };
+
+/** Wrapper genérico de registro: envuelve cualquier builder del fake
+ *  de checkout (incluida la chain que devuelve update()) y vuelca sus
+ *  filtros/ops al mismo log de QueryRecord de la batería. */
+function wrapLogged(
+  obj: Record<string, unknown>,
+  rec: QueryRecord,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): any {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const w: Record<string, any> = {};
+  for (const key of Object.keys(obj)) {
+    const val = obj[key];
+    if (typeof val !== "function") {
+      w[key] = val;
+      continue;
+    }
+    w[key] = (...args: unknown[]) => {
+      if (key === "eq" || key === "in" || key === "like" || key === "is") {
+        rec.filters.push([args[0] as string, args[1]]);
+      }
+      if (key === "insert") {
+        rec.op = "insert";
+        rec.values = args[0];
+      }
+      if (key === "update") {
+        rec.op = "update";
+        rec.values = args[0];
+      }
+      if (key === "delete") rec.op = "delete";
+      const out = (val as (...a: unknown[]) => unknown)(...args);
+      if (out === obj) return w;
+      // update() devuelve una chain aparte (eq/select/then propios):
+      // se envuelve con el MISMO record para capturar sus filtros.
+      if (key === "update" && out && typeof out === "object") {
+        return wrapLogged(out as Record<string, unknown>, rec);
+      }
+      return out;
+    };
+  }
+  return w;
+}
+
+/** Las DOS cuentas en el fake de checkout: subs trialing (un checkout
+ *  aprobado las activa), una invoice paid por cuenta (ruido ajeno que
+ *  no debe tocarse) y una checkout_session pending por cuenta (para el
+ *  intento de resume cruzado). */
+function seedCheckoutDb(): CheckoutState {
+  const { db, state } = makeCheckoutDb({
+    plans: [
+      {
+        id: "pro",
+        name: "Pro",
+        price_cop_monthly: 150000,
+        price_cop_yearly: 1500000,
+        modules: ["crm_ai", "collections", "scheduling"],
+        max_agents: null,
+        max_conversations_mo: null,
+        is_active: true,
+      },
+      {
+        id: "starter",
+        name: "Starter",
+        price_cop_monthly: 90000,
+        price_cop_yearly: 900000,
+        modules: ["crm_ai", "collections"],
+        max_agents: 2,
+        max_conversations_mo: 1000,
+        is_active: true,
+      },
+    ],
+    subscriptions: (["A", "B"] as const).map((k) => ({
+      id: `sub-${k}`,
+      account_id: `acc-${k}`,
+      plan_id: k === "A" ? "pro" : "starter",
+      status: "trialing",
+      trial_ends_at: "2099-12-30T00:00:00Z",
+      current_period_start: "2026-12-01T00:00:00Z",
+      current_period_end: "2026-12-30T00:00:00Z",
+      cancel_at_period_end: false,
+      payment_provider: "wompi",
+      gateway_source_token: null,
+      gateway_customer_id: null,
+    })),
+    invoices: (["A", "B"] as const).map((k, i) => ({
+      id: `inv-seed-${k}`,
+      account_id: `acc-${k}`,
+      subscription_id: `sub-${k}`,
+      number: `SUB-2026-00000${i + 1}`,
+      amount_cop: 150000,
+      status: "paid",
+      period_start: "2026-11-01",
+      period_end: "2026-11-30",
+      due_date: "2026-12-05",
+      attempts: 1,
+      paid_at: "2026-12-01T10:00:00Z",
+      last_attempt_at: "2026-12-01T10:00:00Z",
+      gateway_transaction_id: `txn-seed-${k}`,
+      failure_code: null,
+    })),
+    sessions: (["A", "B"] as const).map((k) => ({
+      id: `ses-${k}`,
+      account_id: `acc-${k}`,
+      plan_id: "pro",
+      payment_source_id: `src-3ds-${k}`,
+      status: "pending",
+      created_at: "2026-12-11T11:59:00Z",
+      expires_at: "2099-01-01T00:00:00Z",
+    })),
+  });
+
+  h.admin = {
+    from: (table: string) => {
+      const rec: QueryRecord = {
+        db: "admin",
+        table,
+        filters: [],
+        op: "select",
+      };
+      queryLog.push(rec);
+      return wrapLogged(
+        db.from(table) as unknown as Record<string, unknown>,
+        rec,
+      );
+    },
+    rpc: async (fn: string, params: Record<string, unknown>) => {
+      rpcCalls.push({ fn, params });
+      return fn === "account_has_module"
+        ? { data: true, error: null }
+        : { data: null, error: null };
+    },
+  };
+  return state;
+}
+
+/** Snapshot deep-clonado de TODAS las filas del checkout que pertenecen
+ *  a la cuenta `o` — para el deep-equal de no-mutación. */
+function otherCheckoutRows(state: CheckoutState, o: SessionKey) {
+  const acc = `acc-${o}`;
+  const owned = (rows: Record<string, unknown>[]) =>
+    structuredClone(rows.filter((r) => r.account_id === acc));
+  return {
+    invoices: owned(state.invoices),
+    subscriptions: owned(state.subscriptions),
+    sessions: owned(state.sessions),
+  };
+}
+
+/** Propiedad de filtros/provenance sobre las tablas del checkout:
+ *  insert → account_id propio; select/update → o lleva filtro
+ *  account_id propio, o cada filtro id/number apunta a una fila que NO
+ *  es de la otra cuenta (los by-id updates legítimos usan ids que un
+ *  select scoped resolvió antes). */
+function expectCheckoutTenancy(state: CheckoutState, s: SessionKey) {
+  const session = SESSIONS[s];
+  const other = OTHER[s];
+
+  const otherKeys = new Set<string>();
+  for (const rows of [state.invoices, state.subscriptions, state.sessions]) {
+    for (const r of rows) {
+      if (r.account_id !== `acc-${other}`) continue;
+      otherKeys.add(String(r.id));
+      if (r.number != null) otherKeys.add(String(r.number));
+    }
+  }
+
+  const checkoutTables = new Set([
+    "billing_invoices",
+    "subscriptions",
+    "checkout_sessions",
+  ]);
+  const checked = queryLog.filter(
+    (r) => r.db === "admin" && checkoutTables.has(r.table),
+  );
+  expect(checked.length).toBeGreaterThan(0);
+
+  for (const rec of checked) {
+    if (rec.op === "insert") {
+      const values = (
+        Array.isArray(rec.values) ? rec.values[0] : rec.values
+      ) as Record<string, unknown>;
+      expect(
+        values?.account_id,
+        `insert de ${rec.table} con cuenta ajena o sin cuenta: ${JSON.stringify(values)}`,
+      ).toBe(session.accountId);
+      continue;
+    }
+    if (
+      rec.filters.some(([c, v]) => c === "account_id" && v === session.accountId)
+    ) {
+      continue; // query scoped explícita — siempre legal
+    }
+    for (const [col, val] of rec.filters) {
+      if (col === "account_id") {
+        expect(
+          val,
+          `${rec.table} ${rec.op} filtró por cuenta ajena`,
+        ).toBe(session.accountId);
+      }
+      if (col === "id" || col === "number") {
+        expect(
+          otherKeys.has(String(val)),
+          `${rec.table} ${rec.op} apuntó a fila de la otra cuenta (${col}=${String(val)})`,
+        ).toBe(false);
+      }
+    }
+  }
+}
+
+describe.each(["A", "B"] as SessionKey[])(
+  "propiedad cross-tenant — POST /api/billing/checkout, sesión %s (D2b FIX 4)",
+  (s) => {
+    const other = OTHER[s];
+    const me = SESSIONS[s];
+
+    async function checkout(body: Record<string, unknown>): Promise<Res> {
+      return (await postCheckout(
+        new Request("http://t/api/billing/checkout", {
+          method: "POST",
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json" },
+        }),
+      )) as unknown as Res;
+    }
+
+    it("cobro aprobado crea invoice y activa la sub SOLO de la cuenta propia", async () => {
+      h.session = s;
+      const state = seedCheckoutDb();
+      const before = otherCheckoutRows(state, other);
+
+      const res = await checkout({
+        planId: "pro",
+        cardToken: "tok_test_1",
+        acceptanceToken: "tok-terms",
+        acceptPersonalAuth: "tok-habeas",
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe("approved");
+      // La suscripción activada es la propia — jamás la ajena.
+      expect(res.body.subscriptionId).toBe(`sub-${s}`);
+      expect(
+        state.subscriptions.find((r) => r.id === `sub-${s}`)?.status,
+      ).toBe("active");
+      expect(
+        state.subscriptions.find((r) => r.id === `sub-${other}`)?.status,
+      ).toBe("trialing");
+
+      // Invoice nueva: de mi cuenta, con el número determinístico propio.
+      const created = state.invoices.find((r) =>
+        String(r.number).startsWith(`SUB-ACC-${me.accountId}-`),
+      );
+      expect(created).toMatchObject({
+        account_id: me.accountId,
+        status: "paid",
+        amount_cop: 150000,
+      });
+      expect(state.invoices).toHaveLength(3); // 2 sembradas + 1 propia
+
+      // El cargo al gateway lleva la referencia de MI cuenta.
+      const gw = h.gateway as GatewayCalls;
+      const charge = gw.calls.find((c) => c.name === "charge");
+      expect(
+        String((charge?.args as Record<string, unknown>).reference),
+      ).toContain(me.accountId);
+
+      // Respuesta sin material de la otra cuenta.
+      const wire = JSON.stringify(res.body);
+      expect(wire).not.toContain(`acc-${other}`);
+      expect(wire).not.toContain(`sub-${other}`);
+      expect(wire).not.toContain(`inv-seed-${other}`);
+      expectWireClean(wire, other);
+
+      expect(otherCheckoutRows(state, other)).toEqual(before);
+      expectCheckoutTenancy(state, s);
+    });
+
+    it("resume con checkout_session ajena → 404, cero gateway, cero mutaciones", async () => {
+      h.session = s;
+      const state = seedCheckoutDb();
+      const before = otherCheckoutRows(state, other);
+      const invoicesBefore = state.invoices.length;
+
+      const res = await checkout({
+        planId: "pro",
+        checkoutSessionId: `ses-${other}`, // sesión 3DS de la OTRA cuenta
+        acceptanceToken: "tok-terms",
+        acceptPersonalAuth: "tok-habeas",
+      });
+
+      expect(res.status).toBe(404);
+      // Cero tráfico al gateway: ni polling de la fuente ajena ni cobro.
+      const gw = h.gateway as GatewayCalls;
+      expect(gw.calls.some((c) => c.name === "getSource")).toBe(false);
+      expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+      // Ni invoice nueva, ni sesión ajena tocada.
+      expect(state.invoices).toHaveLength(invoicesBefore);
+      expect(
+        state.sessions.find((r) => r.id === `ses-${other}`)?.status,
+      ).toBe("pending");
+
+      expectWireClean(JSON.stringify(res.body), other);
+      expect(otherCheckoutRows(state, other)).toEqual(before);
+      expectCheckoutTenancy(state, s);
     });
   },
 );
