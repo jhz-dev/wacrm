@@ -366,6 +366,61 @@ function collectMoneyRoutes(): string[] {
   return roots.flatMap(walk);
 }
 
+/** Predicado del grep anti-fuga sobre el source de un route handler:
+ *  verdadero cuando el código accede a material cifrado —
+ *  (a) cualquier select() de columnas *_enc, o
+ *  (b) select('*') sobre wompi_configs, o
+ *  (c) select() VACÍO sobre wompi_configs: en supabase-js equivale a
+ *      todas las columnas, private_key_enc y webhook_secret_enc
+ *      incluidas (FIX 2, D2b). */
+function hasSecretColumnAccess(source: string): boolean {
+  return (
+    /\.select\(\s*["'`][^"'`]*_enc/.test(source) ||
+    /from\(\s*["']wompi_configs["']\s*\)\s*\.select\(\s*["']\*/.test(source) ||
+    /from\(\s*["']wompi_configs["']\s*\)\s*\.select\(\s*\)/.test(source)
+  );
+}
+
+describe("grep anti-fuga: test del test (D2b)", () => {
+  it("detecta select de columnas *_enc", () => {
+    expect(
+      hasSecretColumnAccess(
+        `db.from("wompi_configs").select("status, private_key_enc").eq("account_id", id)`,
+      ),
+    ).toBe(true);
+  });
+
+  it("detecta select('*') sobre wompi_configs", () => {
+    expect(
+      hasSecretColumnAccess(`db.from("wompi_configs").select("*")`),
+    ).toBe(true);
+    expect(
+      hasSecretColumnAccess(`db.from('wompi_configs').select('*')`),
+    ).toBe(true);
+  });
+
+  it("detecta select() VACÍO sobre wompi_configs (equivale a '*')", () => {
+    expect(
+      hasSecretColumnAccess(`db.from("wompi_configs").select()`),
+    ).toBe(true);
+    expect(
+      hasSecretColumnAccess(`db.from('wompi_configs').select( )`),
+    ).toBe(true);
+  });
+
+  it("no da falso positivo con selects explícitos seguros", () => {
+    expect(
+      hasSecretColumnAccess(
+        `db.from("wompi_configs").select("status, public_key")`,
+      ),
+    ).toBe(false);
+    expect(
+      hasSecretColumnAccess(`db.from("payment_links").select("*")`),
+    ).toBe(false);
+    expect(hasSecretColumnAccess(`db.from("plans").select()`)).toBe(false);
+  });
+});
+
 describe("grep anti-fuga: routes de wompi/billing (T6.2)", () => {
   it("ningún handler selecciona columnas *_enc ni hace select('*') de wompi_configs", () => {
     const routes = collectMoneyRoutes();
@@ -374,13 +429,7 @@ describe("grep anti-fuga: routes de wompi/billing (T6.2)", () => {
 
     const srcDir = join(process.cwd(), "src");
     const offenders = routes
-      .filter((file) => {
-        const source = readFileSync(file, "utf8");
-        return (
-          /\.select\(\s*["'`][^"'`]*_enc/.test(source) ||
-          /from\(\s*["']wompi_configs["']\s*\)\s*\.select\(\s*["']\*/.test(source)
-        );
-      })
+      .filter((file) => hasSecretColumnAccess(readFileSync(file, "utf8")))
       .map((file) => relative(srcDir, file));
 
     expect(
