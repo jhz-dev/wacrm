@@ -13,12 +13,16 @@ import { ingestDocument } from './knowledge'
 //
 // Decisiones:
 //
-//  - IDEMPOTENCIA por (account_id, vertical) vía prefijo de título
-//    `vertical:<slug>:` — la tabla `ai_knowledge_documents` no tiene
-//    columna de vertical ni de origen (migración fuera del alcance de
-//    esta cadena), y el título es la única columna indexable por
-//    cuenta que viaja al listado de la KB. Si ya existe al menos un
-//    documento marcado, la siembra se saltea entera.
+//  - IDEMPOTENCIA POR DOCUMENTO (FIX 3): cada FAQ se identifica por su
+//    título `vertical:<slug>:<tema>`. El probe es POR DOCUMENTO (no un
+//    count global de la vertical), así una siembra que quedó a mitad
+//    —insertó 2 de 4 docs, o insertó un doc pero la ingesta de chunks
+//    falló— se COMPLETA en el próximo llamado sin duplicar los que ya
+//    están completos. Un doc existente sin chunks (ingesta muerta a
+//    mitad) se re-ingesta; uno con chunks se saltea. La tabla
+//    `ai_knowledge_documents` no tiene columna de vertical ni de origen
+//    (migración fuera del alcance), y el título es la única columna
+//    indexable por cuenta que viaja al listado de la KB.
 //  - EMBEDDINGS PENDING: la key de embeddings es opcional y por
 //    cuenta (`loadEmbeddingsKey`). Sin key — o si el provider falla —
 //    `ingestDocument` igual inserta los chunks con `embedding NULL` y
@@ -46,10 +50,14 @@ export function isVertical(value: unknown): value is Vertical {
 }
 
 export interface SeedVerticalKnowledgeResult {
-  /** false cuando la vertical ya estaba sembrada (skip idempotente). */
+  /** true cuando se hizo algún trabajo (insert o re-ingesta). false si
+   *  todos los documentos de la vertical ya estaban completos. */
   seeded: boolean
-  /** Documentos efectivamente insertados (0 en el skip). */
+  /** Documentos insertados en este llamado. */
   documents: number
+  /** Documentos que ya existían pero estaban SIN chunks (una ingesta
+   *  previa murió a mitad) y fueron re-ingestados en este llamado. */
+  reingested: number
   /** true cuando los chunks quedaron SIN embedding (pending semántico):
    *  la cuenta no tiene key de embeddings o el provider falló. La
    *  búsqueda léxica funciona igual. */
@@ -182,11 +190,69 @@ function faqs(vertical: Vertical): FaqDoc[] {
   }
 }
 
+/** Convierte un patrón LIKE de Postgres (`%` = comodín) a RegExp. */
+function likeToRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^${escaped.replace(/%/g, '.*')}$`)
+}
+
 /**
- * Siembra la KB inicial de una vertical. Idempotente por
- * (account_id, vertical) y best-effort: nunca lanza (los fallos por
- * documento viajan en `errors`). Ver decisiones en el banner del
- * módulo.
+ * Documentos de la vertical ya presentes en la cuenta: title → id.
+ * Fail-safe: cualquier error ⇒ mapa vacío (se re-insertará, y el unique
+ * de título no aplica acá, pero el probe por doc evita duplicar en el
+ * camino feliz).
+ */
+async function loadExistingVerticalDocs(
+  db: SupabaseClient,
+  accountId: string,
+  marker: string,
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  try {
+    const { data, error } = await db
+      .from('ai_knowledge_documents')
+      .select('id, title')
+      .eq('account_id', accountId)
+      .like('title', `${marker}%`)
+    if (error || !Array.isArray(data)) return map
+    for (const row of data as { id: string; title: string }[]) {
+      map.set(row.title, row.id)
+    }
+  } catch {
+    // best-effort: mapa vacío
+  }
+  return map
+}
+
+/** ¿El documento ya tiene chunks? (una ingesta previa murió a mitad si
+ *  el doc existe pero no tiene chunks). Fail-safe: error ⇒ false. */
+async function docHasChunks(
+  db: SupabaseClient,
+  documentId: string,
+): Promise<boolean> {
+  try {
+    const { count, error } = await db
+      .from('ai_knowledge_chunks')
+      .select('id', { count: 'exact', head: true })
+      .eq('document_id', documentId)
+    if (error) return false
+    return (count ?? 0) > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Siembra la KB inicial de una vertical. IDEMPOTENTE POR DOCUMENTO
+ * (FIX 3) y best-effort: nunca lanza (los fallos por documento viajan en
+ * `errors`). Cada FAQ se probea por su título exacto
+ * `vertical:<slug>:<tema>`:
+ *   - no existe            → se inserta + ingesta;
+ *   - existe SIN chunks    → se re-ingesta (ingesta previa murió a mitad);
+ *   - existe CON chunks    → se saltea (no duplica).
+ * Así una siembra parcial (p. ej. 1 de 4 docs) se completa en el próximo
+ * llamado sin tocar los que ya están completos. Ver decisiones en el
+ * banner del módulo.
  */
 export async function seedVerticalKnowledge(args: {
   db: SupabaseClient
@@ -200,46 +266,57 @@ export async function seedVerticalKnowledge(args: {
   const errors: string[] = []
 
   try {
-    // ---- Guarda de idempotencia (COUNT head, sin filas) ----
     const marker = `vertical:${vertical}:`
-    const { count, error: probeErr } = await db
-      .from('ai_knowledge_documents')
-      .select('id', { count: 'exact', head: true })
-      .eq('account_id', accountId)
-      .like('title', `${marker}%`)
-    if (probeErr) {
-      return {
-        seeded: false,
-        documents: 0,
-        keywordOnly: false,
-        errors: [`probe: ${probeErr.message}`],
-      }
-    }
-    if (count && count > 0) {
-      return { seeded: false, documents: 0, keywordOnly: false, errors: [] }
-    }
+    // Probe POR DOCUMENTO: title → id de los ya sembrados de esta vertical.
+    const existing = await loadExistingVerticalDocs(db, accountId, marker)
 
-    // ---- Key de embeddings de la cuenta (opcional; best-effort) ----
+    // Key de embeddings (opcional): carga diferida, solo si habrá ingesta.
+    let keyLoaded = false
     let embeddingsApiKey: string | null = null
-    try {
-      embeddingsApiKey = (await loadEmbeddingsKey(db, accountId)).key
-    } catch (err) {
-      errors.push(
-        `embeddings key: ${err instanceof Error ? err.message : String(err)}`,
-      )
+    const ensureKey = async (): Promise<void> => {
+      if (keyLoaded) return
+      keyLoaded = true
+      try {
+        embeddingsApiKey = (await loadEmbeddingsKey(db, accountId)).key
+      } catch (err) {
+        errors.push(
+          `embeddings key: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
     }
 
     let documents = 0
+    let reingested = 0
     let keywordOnly = false
+
     for (const faq of faqs(vertical)) {
+      const title = `${marker}${faq.tema}`
       const content = faq.content.replaceAll('{{NOMBRE_NEGOCIO}}', nombre)
       try {
+        const existingId = existing.get(title)
+        if (existingId) {
+          // Doc ya existe: solo re-ingestar si se quedó sin chunks.
+          if (await docHasChunks(db, existingId)) continue
+          await ensureKey()
+          const ingest = await ingestDocument(
+            db,
+            accountId,
+            { embeddingsApiKey },
+            existingId,
+            content,
+          )
+          if (ingest.keywordOnly) keywordOnly = true
+          reingested += 1
+          continue
+        }
+
+        // Doc nuevo: insert + ingesta (REUTILIZA el pipeline existente).
         const { data: doc, error: insErr } = await db
           .from('ai_knowledge_documents')
           .insert({
             account_id: accountId,
             created_by: null,
-            title: `${marker}${faq.tema}`,
+            title,
             content,
           })
           .select('id')
@@ -250,8 +327,7 @@ export async function seedVerticalKnowledge(args: {
           )
           continue
         }
-
-        // REUTILIZA el pipeline de ingesta: chunk + embed opcional.
+        await ensureKey()
         const ingest = await ingestDocument(
           db,
           accountId,
@@ -262,8 +338,8 @@ export async function seedVerticalKnowledge(args: {
         if (ingest.keywordOnly) keywordOnly = true
         documents += 1
       } catch (err) {
-        // ingestDocument lanza ante fallos de DB en chunks: por
-        // documento, best-effort — la siembra sigue con el siguiente.
+        // ingestDocument lanza ante fallos de DB en chunks: por documento,
+        // best-effort — la siembra sigue con el siguiente.
         errors.push(
           `${faq.tema}: ${err instanceof Error ? err.message : String(err)}`,
         )
@@ -272,14 +348,21 @@ export async function seedVerticalKnowledge(args: {
 
     // Sin key de embeddings los chunks nacen pending (embedding NULL):
     // keyword-only aunque ningún embed haya fallado.
-    if (!embeddingsApiKey && documents > 0) keywordOnly = true
+    if (!embeddingsApiKey && (documents > 0 || reingested > 0)) keywordOnly = true
 
-    return { seeded: true, documents, keywordOnly, errors }
+    return {
+      seeded: documents > 0 || reingested > 0,
+      documents,
+      reingested,
+      keywordOnly,
+      errors,
+    }
   } catch (err) {
     // Red de seguridad final: el contrato es no lanzar NUNCA.
     return {
       seeded: false,
       documents: 0,
+      reingested: 0,
       keywordOnly: false,
       errors: [
         ...errors,
