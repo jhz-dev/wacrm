@@ -61,7 +61,15 @@ export interface FlowTemplate {
   name: string;
   description: string;
   /** Used by the gallery to surface a relevant icon. lucide-react name. */
-  icon: "MessageSquare" | "HelpCircle" | "UserPlus" | "Banknote";
+  icon:
+    | "MessageSquare"
+    | "HelpCircle"
+    | "UserPlus"
+    | "Banknote"
+    | "Dumbbell"
+    | "GraduationCap"
+    | "Stethoscope"
+    | "ShoppingBag";
   trigger_type: "keyword" | "first_inbound_message" | "manual";
   trigger_config: KeywordTriggerConfig | Record<string, unknown>;
   entry_node_id: string;
@@ -448,6 +456,207 @@ const COLLECTIONS_REMINDER: FlowTemplate = {
 };
 
 // ============================================================
+// 5-8. Verticales (T4.5) — recordatorios por rubro del ICP
+// ============================================================
+/**
+ * Cuatro plantillas con el MOLDE EXACTO de collections_reminder:
+ * trigger manual (las dispara el agente o el scheduler, nunca un
+ * keyword del cliente), guarda "stop si ya está resuelto" antes de
+ * cada envío, bifurcación link/instrucciones y follow-up cálido.
+ *
+ * Como el engine de flows NO tiene nodos de delay, la temporización
+ * real la pone quien agenda la corrida (automations / scheduler) vía
+ * `automation_pending_executions`; la plantilla aporta la estructura
+ * de copy + guardas clonable desde la galería. Cada vertical define:
+ *
+ *   - la var de guarda y su valor "ya resuelto" (membresía al día,
+ *     asistencia/cita confirmada, compra hecha) — si la corrida ve ese
+ *     estado, termina en `end_skipped` sin molestar al cliente;
+ *   - la var opcional de link (renovación/reserva/confirmación/
+ *     producto) — presente ⇒ se envía el link, ausente ⇒ instrucciones
+ *     por chat.
+ *
+ * Los literales {{vars.*}} viajan como VALORES ICU (el molde de
+ * lead_capture.askEmail): el parser ICU rechaza llaves crudas en el
+ * mensaje (ver docstring de src/lib/i18n/translate.ts).
+ */
+interface VerticalSpec {
+  slug: string;
+  icon: FlowTemplate["icon"];
+  /** Var de la guarda "stop si ya resuelto" y su valor de corte. */
+  doneVar: string;
+  doneValue: string;
+  /** Var opcional del link; ausente ⇒ rama de instrucciones. */
+  linkVar: string;
+  /** Valores ICU por mensaje (nombres → literales {{vars.*}}). */
+  reminderVars: Record<string, string>;
+  followUpVars: Record<string, string>;
+}
+
+function buildVerticalTemplate(spec: VerticalSpec): FlowTemplate {
+  const { slug, doneVar, doneValue, linkVar } = spec;
+  const doneGate = (key: string, falseNext: string): FlowTemplateNode => ({
+    node_key: key,
+    node_type: "condition",
+    config: {
+      subject: "var",
+      subject_key: doneVar,
+      operator: "equals",
+      value: doneValue,
+      true_next: "end_skipped",
+      false_next: falseNext,
+    } as ConditionNodeConfig,
+  });
+  return {
+    slug,
+    name: t(`${slug}.name`),
+    description: t(`${slug}.description`),
+    icon: spec.icon,
+    trigger_type: "manual",
+    trigger_config: {},
+    entry_node_id: "start",
+    nodes: [
+      {
+        node_key: "start",
+        node_type: "start",
+        config: { next_node_key: "check_done_pre" },
+      },
+      doneGate("check_done_pre", "reminder"),
+      {
+        node_key: "reminder",
+        node_type: "send_message",
+        config: {
+          text: t(`${slug}.reminder`, spec.reminderVars),
+          next_node_key: "check_link",
+        } as SendMessageNodeConfig,
+      },
+      {
+        node_key: "check_link",
+        node_type: "condition",
+        config: {
+          subject: "var",
+          subject_key: linkVar,
+          operator: "present",
+          true_next: "send_link",
+          false_next: "send_instructions",
+        } as ConditionNodeConfig,
+      },
+      {
+        node_key: "send_link",
+        node_type: "send_message",
+        config: {
+          text: t(`${slug}.linkMessage`, { [camel(linkVar)]: `{{vars.${linkVar}}}` }),
+          next_node_key: "check_done_followup",
+        } as SendMessageNodeConfig,
+      },
+      {
+        node_key: "send_instructions",
+        node_type: "send_message",
+        config: {
+          text: t(`${slug}.instructionsMessage`),
+          next_node_key: "check_done_followup",
+        } as SendMessageNodeConfig,
+      },
+      doneGate("check_done_followup", "follow_up"),
+      {
+        node_key: "follow_up",
+        node_type: "send_message",
+        config: {
+          text: t(`${slug}.followUp`, spec.followUpVars),
+          next_node_key: "end_done",
+        } as SendMessageNodeConfig,
+      },
+      {
+        node_key: "end_skipped",
+        node_type: "end",
+        config: {},
+      },
+      {
+        node_key: "end_done",
+        node_type: "end",
+        config: {},
+      },
+    ],
+  };
+}
+
+/** snake_case → camelCase para los nombres de argumentos ICU. */
+function camel(snake: string): string {
+  return snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
+const vars = (...names: [string, string][]): Record<string, string> =>
+  Object.fromEntries(names.map(([arg, v]) => [arg, `{{vars.${v}}}`]));
+
+const VERTICAL_GYM: FlowTemplate = buildVerticalTemplate({
+  slug: "vertical_gym",
+  icon: "Dumbbell",
+  doneVar: "membership_status",
+  doneValue: "al_dia",
+  linkVar: "renewal_url",
+  reminderVars: vars(
+    ["memberName", "member_name"],
+    ["planName", "plan_name"],
+    ["renewalDate", "renewal_date"],
+  ),
+  followUpVars: vars(
+    ["memberName", "member_name"],
+    ["planName", "plan_name"],
+  ),
+});
+
+const VERTICAL_CLASSES: FlowTemplate = buildVerticalTemplate({
+  slug: "vertical_classes",
+  icon: "GraduationCap",
+  doneVar: "attendance_status",
+  doneValue: "confirmado",
+  linkVar: "booking_url",
+  reminderVars: vars(
+    ["studentName", "student_name"],
+    ["className", "class_name"],
+    ["classTime", "class_time"],
+  ),
+  followUpVars: vars(
+    ["studentName", "student_name"],
+    ["className", "class_name"],
+    ["classTime", "class_time"],
+  ),
+});
+
+const VERTICAL_CLINIC: FlowTemplate = buildVerticalTemplate({
+  slug: "vertical_clinic",
+  icon: "Stethoscope",
+  doneVar: "appointment_status",
+  doneValue: "confirmada",
+  linkVar: "confirmation_url",
+  reminderVars: vars(
+    ["patientName", "patient_name"],
+    ["appointmentDate", "appointment_date"],
+    ["appointmentTime", "appointment_time"],
+  ),
+  followUpVars: vars(
+    ["patientName", "patient_name"],
+    ["appointmentDate", "appointment_date"],
+  ),
+});
+
+const VERTICAL_SHOP: FlowTemplate = buildVerticalTemplate({
+  slug: "vertical_shop",
+  icon: "ShoppingBag",
+  doneVar: "purchase_status",
+  doneValue: "comprado",
+  linkVar: "product_url",
+  reminderVars: vars(
+    ["customerName", "customer_name"],
+    ["productName", "product_name"],
+  ),
+  followUpVars: vars(
+    ["customerName", "customer_name"],
+    ["productName", "product_name"],
+  ),
+});
+
+// ============================================================
 // Registry
 // ============================================================
 
@@ -456,6 +665,10 @@ const TEMPLATES: Record<string, FlowTemplate> = {
   faq_bot: FAQ_BOT,
   lead_capture: LEAD_CAPTURE,
   collections_reminder: COLLECTIONS_REMINDER,
+  vertical_gym: VERTICAL_GYM,
+  vertical_classes: VERTICAL_CLASSES,
+  vertical_clinic: VERTICAL_CLINIC,
+  vertical_shop: VERTICAL_SHOP,
 };
 
 export function getFlowTemplate(slug: string): FlowTemplate | null {
