@@ -304,6 +304,29 @@ export function WizardBody({
   );
 }
 
+/** Rama de carga fallida del contenedor. Componente propio (no inline)
+ *  para que el copy literal ("Reintentar") sea testeable con
+ *  renderToStaticMarkup, sin efectos ni jsdom (K2c FIX 4). */
+export function OnboardingLoadError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  const t = useTranslations("Onboarding");
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 py-16">
+      <p role="alert" className="text-sm text-destructive">
+        {message}
+      </p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        {t("retry")}
+      </Button>
+    </div>
+  );
+}
+
 export function OnboardingWizard() {
   const t = useTranslations("Onboarding");
   const [snapshot, setSnapshot] = useState<OnboardingSnapshot | null>(null);
@@ -375,20 +398,14 @@ export function OnboardingWizard() {
   }, [refresh, t]);
 
   if (!snapshot) {
+    if (error) {
+      return (
+        <OnboardingLoadError message={error} onRetry={() => void refresh()} />
+      );
+    }
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-16">
-        {error ? (
-          <>
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void refresh()}>
-              {t("retry")}
-            </Button>
-          </>
-        ) : (
-          <div className="size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        )}
+        <div className="size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }

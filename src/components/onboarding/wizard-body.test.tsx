@@ -21,7 +21,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-import { WizardBody } from "./onboarding-wizard";
+import { OnboardingLoadError, WizardBody } from "./onboarding-wizard";
 
 const ob = esMessages.Onboarding;
 
@@ -179,5 +179,67 @@ describe("WizardBody — cierre del wizard", () => {
     const html = body({ error: "se cayó todo" });
     expect(html).toContain('role="alert"');
     expect(html).toContain("se cayó todo");
+  });
+});
+
+// K2c FIX 4: el copy español se afirma con LITERALES escritos a mano en
+// este archivo — no derivados del catálogo importado. Si alguien muta
+// messages/es.json a inglés (o rebatea las claves), estas aserciones
+// enrojecen; con `expect(html).toContain(ob.pageTitle)` el test se
+// autorreferencia y pasa siempre.
+describe("WizardBody — copy ES literal (no autorreferenciado)", () => {
+  it("título y subtítulo en español", () => {
+    const html = body();
+    expect(html).toContain("Configura tu cuenta");
+    expect(html).toContain(
+      "Tres pasos recomendados para que la IA empiece a atender a tus clientes.",
+    );
+  });
+
+  it("acciones en español: continuar y omitir", () => {
+    const html = body();
+    expect(html).toContain("Continuar");
+    expect(html).toContain("Omitir por ahora");
+  });
+
+  it("skip en curso → 'Omitiendo…'", () => {
+    expect(body({ skipping: true })).toContain("Omitiendo…");
+  });
+
+  it("paso 1 en español con su deep-link", () => {
+    const html = body();
+    expect(html).toContain("Conecta tu WhatsApp");
+    expect(html).toContain("Abrir ajustes de WhatsApp");
+    expect(html).toContain("Sin conectar todavía");
+  });
+
+  it("placeholder del nombre del negocio en español", () => {
+    const html = body({
+      snapshot: snapshot({
+        detected: { whatsapp: true, payments: true },
+      }),
+    });
+    expect(html).toContain("Ej.: Gimnasio Norte");
+    expect(html).toContain("Nombre del negocio");
+    expect(html).toContain("Confirmar y terminar");
+  });
+
+  it("pantalla final en español", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: { skipped: true, completedAt: "2027-01-01T00:00:00Z" },
+        finished: true,
+      }),
+    });
+    expect(html).toContain("¡Todo listo!");
+    expect(html).toContain("Ir al dashboard");
+  });
+
+  it("error de carga → botón 'Reintentar' en español", () => {
+    const html = render(
+      <OnboardingLoadError message="boom" onRetry={vi.fn()} />,
+    );
+    expect(html).toContain("Reintentar");
+    expect(html).toContain("boom");
   });
 });
