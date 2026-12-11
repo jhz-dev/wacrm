@@ -49,6 +49,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isUniqueViolation } from "@/lib/contacts/dedupe";
 import { getT } from "@/lib/i18n/translate";
 import { resolveLocale } from "@/i18n/locale";
 import { paymentLinkUrl } from "@/lib/wompi/client";
@@ -347,10 +348,14 @@ export async function scheduleCollectionReminders(
           user_id: deal.user_id,
           name: t(`names.${kind}`, { title: deal.title }),
           description: t("description"),
-          // 'time_based' nunca lo despachan webhook/tag-events: la única
-          // vía de ejecución es el drenaje del cron por run_at.
+          // 'time_based' nunca lo despachan webhook/tag-events (y desde
+          // I2c FIX 1 tampoco el engine route): la única vía de
+          // ejecución es el drenaje del cron por run_at.
           trigger_type: "time_based",
           trigger_config: {
+            // Marker del unique index parcial (069): sin él la
+            // idempotencia a nivel DB no cubre estas filas.
+            source: "collections_reminder",
             deal_id: dealId,
             reminder: kind,
             // schedule presente para satisfacer validateTriggerForActivation
@@ -363,6 +368,15 @@ export async function scheduleCollectionReminders(
         .select("id")
         .maybeSingle();
       if (autoErr || !autoRow) {
+        // I2c FIX 2: 23505 = otro scheduler concurrente ya ganó la
+        // carrera (unique partial index de 069). No duplicar: el winner
+        // tiene la secuencia completa — informar already_scheduled.
+        if (isUniqueViolation(autoErr)) {
+          return {
+            scheduled,
+            skipped: [...skipped, { reason: "already_scheduled" }],
+          };
+        }
         skipped.push({ kind, reason: "automation_insert_failed" });
         continue;
       }

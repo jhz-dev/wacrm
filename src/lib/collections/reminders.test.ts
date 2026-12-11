@@ -776,3 +776,83 @@ describe("FIX 3: escrituras parciales + idempotencia pending-aware", () => {
     expect(active).toHaveLength(3);
   });
 });
+
+describe("I2c FIX 2: concurrencia resuelta por el unique index (069)", () => {
+  /** Fake db cuyo insert de automations devuelve 23505 — simula el
+   *  segundo caller de la carrera perdiendo contra el unique partial
+   *  index uq_automations_collections_reminder. Las lecturas
+   *  (idempotency pre-check) sí ven las tablas reales del fake base. */
+  function racingDb(tables: FakeTables) {
+    const base = createFakeDb(tables);
+    const uniqueErr = {
+      code: "23505",
+      message:
+        'duplicate key value violates unique constraint "uq_automations_collections_reminder"',
+    };
+    return {
+      from: (table: string) => {
+        if (table !== "automations") return base.from(table);
+        const reader: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "filter", "limit", "order"]) {
+          reader[m] = () => reader;
+        }
+        reader.then = (resolve: (r: unknown) => unknown) =>
+          Promise.resolve().then(() => resolve({ data: [], error: null, count: 0 }));
+        reader.insert = () => ({
+          select: () => ({ maybeSingle: async () => ({ data: null, error: uniqueErr }) }),
+          then: (resolve: (r: unknown) => unknown) =>
+            Promise.resolve().then(() => resolve({ data: null, error: uniqueErr })),
+        });
+        return reader;
+      },
+    } as unknown as SupabaseClient;
+  }
+
+  it("segundo caller recibe 23505 → already_scheduled, sin duplicar writes", async () => {
+    const tables: FakeTables = {
+      deals: [dealRow()] as never[],
+      payment_links: [linkRow()] as never[],
+    };
+    const db = racingDb(tables);
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(res.scheduled).toEqual([]);
+    expect(res.skipped).toEqual([{ reason: "already_scheduled" }]);
+    // El perdedor de la carrera no escribe steps ni pendings propios.
+    expect(rows(tables, "automation_steps")).toHaveLength(0);
+    expect(rows(tables, "automation_pending_executions")).toHaveLength(0);
+  });
+
+  it("las automations creadas llevan el marker source='collections_reminder' (sin él, el índice parcial no las cubre)", async () => {
+    const { db, tables } = setup([dealRow()], { payment_links: [linkRow()] });
+
+    const res = await scheduleCollectionReminders({
+      db,
+      accountId: ACCOUNT,
+      dealId: "deal-1",
+      dueDate: DUE,
+      now: NOW,
+    });
+
+    expect(res.scheduled).toHaveLength(3);
+    for (const a of rows(tables, "automations")) {
+      const cfg = a.trigger_config as Row;
+      expect(cfg.source).toBe("collections_reminder");
+      expect(cfg.deal_id).toBe("deal-1");
+      expect(["pre_due", "post_due_1", "post_due_3"]).toContain(cfg.reminder);
+    }
+    // La tripleta (account, deal, reminder) es única → la granularidad
+    // exacta del índice de 069.
+    const keys = rows(tables, "automations").map(
+      (a) => `${a.account_id}|${(a.trigger_config as Row).deal_id}|${(a.trigger_config as Row).reminder}`,
+    );
+    expect(new Set(keys).size).toBe(3);
+  });
+});
