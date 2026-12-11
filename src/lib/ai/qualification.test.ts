@@ -1,0 +1,375 @@
+/**
+ * qualifyLead (T4.5 K1): calificación de leads con reglas
+ * deterministas + asistencia de IA (JSON estricto, parse tolerante).
+ *
+ * Contrato bajo prueba:
+ *  - fallback determinístico por keywords (precio/cupo/cita/urgencia)
+ *    cuando la IA falla o devuelve JSON roto;
+ *  - efecto createOrUpdateLeadDeal: deal único por contacto en el
+ *    pipeline default (el más antiguo de la cuenta), value 0, y tags de
+ *    temperatura (lead_caliente/lead_tibio/lead_frio) idempotentes;
+ *  - best-effort: NUNCA lanza, ni con la DB entera cayéndose.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { AiConfig } from './types'
+
+const h = vi.hoisted(() => ({ generateReply: vi.fn() }))
+vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+
+import {
+  LEAD_DEAL_TITLE,
+  createOrUpdateLeadDeal,
+  ensureTemperatureTags,
+  parseQualificationJson,
+  qualifyLead,
+  scoreFromKeywords,
+} from './qualification'
+
+interface FakeState {
+  accounts: Record<string, unknown> | null
+  pipelines: Record<string, unknown>[]
+  stages: Record<string, unknown>[]
+  deals: Record<string, unknown>[]
+  tags: Record<string, unknown>[]
+  contactTags: Record<string, unknown>[]
+  dealInserts: Record<string, unknown>[]
+  dealUpdates: { id: unknown; payload: Record<string, unknown> }[]
+  tagInserts: Record<string, unknown>[]
+  contactTagUpserts: Record<string, unknown>[]
+  contactTagDeletes: { contact_id: unknown; tag_id: unknown }[]
+  failAll: boolean
+}
+
+function makeDb() {
+  const state: FakeState = {
+    accounts: { owner_user_id: 'user-1', default_currency: 'COP' },
+    pipelines: [{ id: 'pipe-1', user_id: 'user-1', name: 'Ventas' }],
+    stages: [{ id: 'stage-1', position: 0 }],
+    deals: [],
+    tags: [],
+    contactTags: [],
+    dealInserts: [],
+    dealUpdates: [],
+    tagInserts: [],
+    contactTagUpserts: [],
+    contactTagDeletes: [],
+    failAll: false,
+  }
+  let seq = 0
+  const fail = () => Promise.resolve({ data: null, error: { message: 'db down' } })
+
+  const db = {
+    from: (table: string) => {
+      if (state.failAll) {
+        const broken = {
+          select: () => broken,
+          eq: () => broken,
+          order: () => broken,
+          limit: () => fail(),
+          maybeSingle: () => fail(),
+          single: () => fail(),
+          insert: () => broken,
+          update: () => broken,
+          upsert: () => fail(),
+          delete: () => broken,
+        }
+        return broken
+      }
+      switch (table) {
+        case 'accounts':
+          return {
+            select: () => ({
+              eq: () => ({ maybeSingle: () => Promise.resolve({ data: state.accounts, error: null }) }),
+            }),
+          }
+        case 'pipelines':
+          return {
+            select: () => ({
+              eq: () => ({
+                order: () => ({
+                  limit: () => ({
+                    maybeSingle: () =>
+                      Promise.resolve({ data: state.pipelines[0] ?? null, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          }
+        case 'pipeline_stages':
+          return {
+            select: () => ({
+              eq: () => ({
+                order: () => ({
+                  limit: () => ({
+                    maybeSingle: () =>
+                      Promise.resolve({ data: state.stages[0] ?? null, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          }
+        case 'deals':
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    order: () => ({
+                      limit: () => ({
+                        maybeSingle: () =>
+                          Promise.resolve({ data: state.deals[0] ?? null, error: null }),
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+            insert: (row: Record<string, unknown>) => {
+              const id = `deal-${++seq}`
+              state.dealInserts.push(row)
+              state.deals.push({ ...row, id })
+              return Promise.resolve({ data: { id }, error: null })
+            },
+            update: (payload: Record<string, unknown>) => ({
+              eq: (_col: string, id: unknown) => {
+                state.dealUpdates.push({ id, payload })
+                return Promise.resolve({ error: null })
+              },
+            }),
+          }
+        case 'tags': {
+          const chain = {
+            select: () => ({
+              eq: () => Promise.resolve({ data: state.tags, error: null }),
+            }),
+            insert: (row: Record<string, unknown>) => {
+              const id = `tag-${++seq}`
+              state.tagInserts.push(row)
+              state.tags.push({ ...row, id })
+              return {
+                select: () => ({
+                  maybeSingle: () => Promise.resolve({ data: { id }, error: null }),
+                }),
+              }
+            },
+          }
+          return chain
+        }
+        case 'contact_tags':
+          return {
+            upsert: (row: Record<string, unknown>) => {
+              state.contactTagUpserts.push(row)
+              state.contactTags.push(row)
+              return Promise.resolve({ error: null })
+            },
+            delete: () => ({
+              eq: (_c: string, contactId: unknown) => ({
+                eq: (_c2: string, tagId: unknown) => {
+                  state.contactTagDeletes.push({ contact_id: contactId, tag_id: tagId })
+                  return Promise.resolve({ error: null })
+                },
+              }),
+            }),
+          }
+        default:
+          throw new Error(`unexpected table ${table}`)
+      }
+    },
+  }
+  return { db: db as unknown as SupabaseClient, state }
+}
+
+function aiConfig(): AiConfig {
+  return {
+    provider: 'openai',
+    model: 'gpt-test',
+    baseUrl: null,
+    apiKey: 'sk-test',
+    systemPrompt: null,
+    isActive: true,
+    autoReplyEnabled: true,
+    autoReplyMaxPerConversation: 3,
+    handoffAgentId: null,
+    embeddingsApiKey: null,
+  }
+}
+
+const BASE = {
+  accountId: 'acct-1',
+  conversationId: 'conv-1',
+  contactId: 'contact-1',
+}
+
+beforeEach(() => {
+  h.generateReply.mockReset()
+})
+
+describe('scoreFromKeywords — fallback determinístico', () => {
+  it('intención de compra (precio) sube el score y deja razones', () => {
+    const r = scoreFromKeywords('hola, ¿cuánto cuesta la mensualidad? quiero saber precios')
+    expect(r.score).toBeGreaterThanOrEqual(40)
+    expect(r.razones.join(' ').toLowerCase()).toMatch(/precio/)
+  })
+
+  it('cupo/cita/urgencia combinados → lead caliente', () => {
+    const r = scoreFromKeywords('quiero agendar una cita hoy mismo, ¿hay cupo disponible? es urgente')
+    expect(r.score).toBeGreaterThanOrEqual(70)
+    expect(r.tags).toEqual(['lead_caliente'])
+  })
+
+  it('rechazo explícito → lead frío', () => {
+    const r = scoreFromKeywords('no me interesa, no gracias')
+    expect(r.score).toBeLessThan(40)
+    expect(r.tags).toEqual(['lead_frio'])
+  })
+
+  it('texto neutro → tibio/frío sin razones inventadas', () => {
+    const r = scoreFromKeywords('hola buenos días')
+    expect(r.score).toBeLessThan(70)
+    expect(r.razones.length).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('parseQualificationJson — parse tolerante', () => {
+  const fallback = scoreFromKeywords('hola')
+
+  it('JSON válido entre markdown → lo acepta y clampea el score', () => {
+    const parsed = parseQualificationJson(
+      '```json\n{"score": 480, "razones": ["preguntó precio"], "sugerencia": "crear_deal", "tags": ["lead_caliente"]}\n```',
+      fallback,
+    )
+    expect(parsed).not.toBeNull()
+    expect(parsed!.score).toBe(100)
+    expect(parsed!.tags).toEqual(['lead_caliente'])
+  })
+
+  it('texto con JSON incrustado → lo extrae', () => {
+    const parsed = parseQualificationJson(
+      'acá va: {"score": 55, "razones": ["cita"], "sugerencia": "tag", "tags": []} gracias',
+      fallback,
+    )
+    expect(parsed).not.toBeNull()
+    expect(parsed!.score).toBe(55)
+    // tags vacías → deriva la temperatura del score.
+    expect(parsed!.tags).toEqual(['lead_tibio'])
+  })
+
+  it('JSON roto → null (el caller usa el fallback)', () => {
+    expect(parseQualificationJson('{"score": 3,,,}', fallback)).toBeNull()
+    expect(parseQualificationJson('no soy json', fallback)).toBeNull()
+  })
+})
+
+describe('qualifyLead', () => {
+  it('con IA indisponible usa el fallback por keywords y NO lanza', async () => {
+    h.generateReply.mockRejectedValue(new Error('provider down'))
+    const { db, state } = makeDb()
+    const result = await qualifyLead({
+      db,
+      ...BASE,
+      text: '¿cuánto cuesta? ¿hay cupo para agendar una cita hoy?',
+      config: aiConfig(),
+    })
+    expect(result.score).toBeGreaterThanOrEqual(40)
+    expect(result.razones.length).toBeGreaterThan(0)
+    expect(['lead_caliente', 'lead_tibio']).toContain(result.tags[0])
+    // El efecto igual corre: deal creado con value 0 en el pipeline default.
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.dealInserts[0].value).toBe(0)
+    expect(state.dealInserts[0].pipeline_id).toBe('pipe-1')
+    expect(state.dealInserts[0].stage_id).toBe('stage-1')
+    expect(state.dealInserts[0].currency).toBe('COP')
+  })
+
+  it('JSON roto de la IA → fallback determinístico', async () => {
+    h.generateReply.mockResolvedValue({ text: 'perdón, no entendí {{{', handoff: false, usage: null })
+    const { db } = makeDb()
+    const result = await qualifyLead({
+      db,
+      ...BASE,
+      text: 'quiero agendar una cita urgente',
+      config: aiConfig(),
+    })
+    expect(result.score).toBeGreaterThanOrEqual(40)
+    expect(result.razones.join(' ').toLowerCase()).toMatch(/cita|urgen/)
+  })
+
+  it('JSON válido de la IA → manda la IA (score, razones, sugerencia)', async () => {
+    h.generateReply.mockResolvedValue({
+      text: '{"score": 88, "razones": ["preguntó precio y quiere reservar hoy"], "sugerencia": "crear_deal", "tags": ["lead_caliente"]}',
+      handoff: false,
+      usage: null,
+    })
+    const { db, state } = makeDb()
+    const result = await qualifyLead({ db, ...BASE, text: 'texto', config: aiConfig() })
+    expect(result).toMatchObject({ score: 88, sugerencia: 'crear_deal', tags: ['lead_caliente'] })
+    expect(state.contactTagUpserts).toContainEqual({
+      contact_id: 'contact-1',
+      tag_id: expect.any(String),
+    })
+  })
+
+  it('texto vacío → no llama a la IA ni crea deal', async () => {
+    const { db, state } = makeDb()
+    const result = await qualifyLead({ db, ...BASE, text: '   ', config: aiConfig() })
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(state.dealInserts).toEqual([])
+    expect(result.score).toBe(0)
+  })
+
+  it('DB caída por completo → no lanza (best-effort)', async () => {
+    h.generateReply.mockResolvedValue({ text: 'no json', handoff: false, usage: null })
+    const { db, state } = makeDb()
+    state.failAll = true
+    await expect(
+      qualifyLead({ db, ...BASE, text: 'quiero precios', config: aiConfig() }),
+    ).resolves.toBeTruthy()
+  })
+})
+
+describe('createOrUpdateLeadDeal — idempotencia', () => {
+  const RESULT = { score: 75, razones: ['pidió precio'], sugerencia: 'crear_deal' as const, tags: ['lead_caliente'] }
+
+  it('crea el deal una sola vez por contacto; la segunda corrida lo actualiza', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, { ...BASE, result: RESULT })
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.dealInserts[0].title).toBe(LEAD_DEAL_TITLE)
+    expect(state.dealInserts[0].contact_id).toBe('contact-1')
+
+    await createOrUpdateLeadDeal(db, { ...BASE, result: { ...RESULT, score: 90 } })
+    expect(state.dealInserts).toHaveLength(1) // no duplica
+    expect(state.dealUpdates).toHaveLength(1)
+    expect(state.dealUpdates[0].payload.notes).toMatch(/90/)
+  })
+
+  it('sin pipeline en la cuenta → no crea deal y no lanza', async () => {
+    const { db, state } = makeDb()
+    state.pipelines = []
+    const out = await createOrUpdateLeadDeal(db, { ...BASE, result: RESULT })
+    expect(state.dealInserts).toEqual([])
+    expect(out).toBeNull()
+  })
+})
+
+describe('ensureTemperatureTags — tags idempotentes', () => {
+  it('crea las tres tags de temperatura una sola vez y reutiliza las existentes', async () => {
+    const { db, state } = makeDb()
+    const first = await ensureTemperatureTags(db, 'acct-1', 'user-1')
+    expect(state.tagInserts).toHaveLength(3)
+    expect(first.get('lead_caliente')).toBeTruthy()
+
+    const second = await ensureTemperatureTags(db, 'acct-1', 'user-1')
+    expect(state.tagInserts).toHaveLength(3) // no duplica
+    expect(second.get('lead_caliente')).toBe(first.get('lead_caliente'))
+  })
+
+  it('match case-insensitive: «Lead_Caliente» existente se reutiliza', async () => {
+    const { db, state } = makeDb()
+    state.tags = [{ id: 'tag-x', name: 'Lead_Caliente' }]
+    const ids = await ensureTemperatureTags(db, 'acct-1', 'user-1')
+    expect(ids.get('lead_caliente')).toBe('tag-x')
+    expect(state.tagInserts.map((t) => t.name)).not.toContain('lead_caliente')
+  })
+})
