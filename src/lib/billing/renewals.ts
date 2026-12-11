@@ -239,30 +239,41 @@ export async function runDailyBilling(
     plan_id: string;
     trial_ends_at: string | null;
   }[]) {
-    if (!row.trial_ends_at) continue;
-    const daysLeft = trialDaysLeft(row.trial_ends_at, now);
-    if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
-      continue;
+    // L2: try/catch POR FILA (patrón del loop 2-5): un error transitorio
+    // del dedupe SELECT no aborta la corrida — sin él, las cuentas
+    // siguientes perdían SU aviso para siempre (al día siguiente
+    // daysLeft ya no está en {3,1}).
+    try {
+      if (!row.trial_ends_at) continue;
+      const daysLeft = trialDaysLeft(row.trial_ends_at, now);
+      if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
+        continue;
+      }
+      const { data: alreadyNotified } = await db
+        .from("notifications")
+        .select("id")
+        .eq("account_id", row.account_id)
+        .eq("type", "billing_trial_reminder")
+        .gte("created_at", reminderDedupeSince);
+      if ((alreadyNotified ?? []).length > 0) continue;
+      const plan = await getPlanRow(db, row.plan_id);
+      await notifyOwner(
+        db,
+        row.account_id,
+        "billing_trial_reminder",
+        t("trialReminder.title"),
+        t("trialReminder.body", {
+          days: daysLeft,
+          plan: plan?.name ?? row.plan_id,
+        }),
+      );
+      report.trialReminders++;
+    } catch (err) {
+      console.error(
+        `[renewals] aviso preventivo de trial falló para sub ${row.id}:`,
+        err,
+      );
     }
-    const { data: alreadyNotified } = await db
-      .from("notifications")
-      .select("id")
-      .eq("account_id", row.account_id)
-      .eq("type", "billing_trial_reminder")
-      .gte("created_at", reminderDedupeSince);
-    if ((alreadyNotified ?? []).length > 0) continue;
-    const plan = await getPlanRow(db, row.plan_id);
-    await notifyOwner(
-      db,
-      row.account_id,
-      "billing_trial_reminder",
-      t("trialReminder.title"),
-      t("trialReminder.body", {
-        days: daysLeft,
-        plan: plan?.name ?? row.plan_id,
-      }),
-    );
-    report.trialReminders++;
   }
 
   // ------------------------------------------------------------

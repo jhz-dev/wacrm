@@ -72,6 +72,9 @@ interface State {
    *  usa DEFAULT NOW(); la idempotencia por día de los avisos de trial
    *  lo necesita). */
   nowIso: string;
+  /** L2: cuentas cuyo SELECT de dedupe de avisos de trial RECHAZA la
+   *  corrida con un error transitorio (simula DB down por fila). */
+  failDedupeForAccounts: string[];
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -95,6 +98,7 @@ function makeDb(partial: Partial<State> = {}) {
     attemptedInvoiceNumbers: [],
     queries: [],
     nowIso: NOW.toISOString(),
+    failDedupeForAccounts: [],
     ...partial,
   };
   let idCounter = 0;
@@ -143,11 +147,27 @@ function makeDb(partial: Partial<State> = {}) {
             data: Record<string, unknown>[];
             error: null;
           }) => unknown,
-        ) =>
-          Promise.resolve().then(() => {
-            s.queries.push({ table, filters: filters.map((f) => [...f]) });
-            return resolve({ data: matches(rows()), error: null });
-          }),
+          reject?: (e: unknown) => unknown,
+        ) => {
+          // Contrato thenable completo: await(builder) espera a que se
+          // llame resolve O reject — un throw sin reject colgaría la
+          // corrida para siempre (timeout).
+          Promise.resolve()
+            .then(() => {
+              s.queries.push({ table, filters: filters.map((f) => [...f]) });
+              // L2: error transitorio selectivo para el dedupe de avisos.
+              if (
+                table === "notifications" &&
+                s.failDedupeForAccounts.some((acc) =>
+                  filters.some(([c, v]) => c === "account_id" && v === acc),
+                )
+              ) {
+                throw new Error("db down (transitorio)");
+              }
+              return resolve({ data: matches(rows()), error: null });
+            })
+            .catch((err) => reject?.(err));
+        },
         insert: (rawRow: Record<string, unknown>) => {
           // La DB real sella created_at con DEFAULT NOW(); los avisos de
           // trial deduplican por día contra ese sello.
@@ -793,8 +813,34 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
     expect(state.notifications).toHaveLength(2);
   });
 
-  it("subs active/past_due no reciben avisos de trial", async () => {
+  // L2: sin try/catch por fila, un error transitorio del dedupe SELECT
+  // abortaba runDailyBilling entero y las cuentas siguientes perdían SU
+  // aviso para siempre (daysLeft sale de {3,1} al día siguiente).
+  it("dedupe SELECT que falla en una sub → la corrida sigue y la otra cuenta recibe su aviso", async () => {
     const { db, state } = makeDb({
+      subscriptions: [
+        trialingSub("2027-01-13T12:00:00Z"),
+        trialingSub("2027-01-13T12:00:00Z", { id: "sub-2", account_id: "acc-2" }),
+      ],
+      accounts: [
+        { id: "acc-1", owner_user_id: "user-1", name: "Uno" },
+        { id: "acc-2", owner_user_id: "user-2", name: "Dos" },
+      ],
+      failDedupeForAccounts: ["acc-1"],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(1);
+    expect(state.notifications[0]).toMatchObject({
+      account_id: "acc-2",
+      user_id: "user-2",
+      type: "billing_trial_reminder",
+    });
+    // El fallo de la fila 1 queda logueado (spy de console.error del beforeEach).
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("subs active/past_due no reciben avisos de trial", async () => {    const { db, state } = makeDb({
       subscriptions: [
         dueSub({ id: "sub-a", status: "active", current_period_end: "2027-02-09T00:00:00Z" }),
         dueSub({ id: "sub-p", status: "past_due", current_period_end: "2027-02-09T00:00:00Z" }),
