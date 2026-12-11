@@ -327,10 +327,14 @@ describe("POST /api/onboarding — skip", () => {
     );
   });
 
-  it("el skip preserva una vertical ya confirmada", async () => {
+  it("skip después de vertical confirmada → no-op (contrato K2c FIX 1a)", async () => {
     h.onboardingState = { vertical: "gym", completedAt: "2027-01-01T00:00:00Z" };
     const res = await post({ skipped: true });
-    expect(res.body.state).toMatchObject({ vertical: "gym", skipped: true });
+    expect(res.body.state).toEqual({
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+    });
+    expect(res.body.state).not.toHaveProperty("skipped");
   });
 
   it("update de accounts fallido → 500", async () => {

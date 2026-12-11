@@ -152,4 +152,45 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
   it("withSkipped marca skipped + completedAt", () => {
     expect(withSkipped({}, NOW)).toEqual({ skipped: true, completedAt: NOW });
   });
+
+  // K2c FIX 1a: skip DESPUÉS de cerrado es no-op — ni pisa el
+  // completedAt de la confirmación ni le agrega skipped encima.
+  it("skip después de vertical confirmada → no-op (no toca completedAt ni agrega skipped)", () => {
+    const completed = {
+      vertical: "gym" as const,
+      businessName: "Gym Norte",
+      completedAt: "2027-01-01T00:00:00Z",
+    };
+    const next = withSkipped(completed, NOW);
+    expect(next).toEqual(completed);
+    expect(next.skipped).toBeUndefined();
+    expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+
+  it("skip después de skip → no-op (completedAt original intacto)", () => {
+    const skipped = { skipped: true, completedAt: "2027-01-01T00:00:00Z" };
+    const next = withSkipped(skipped, NOW);
+    expect(next).toEqual(skipped);
+    expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+});
+
+describe("isOnboardingFinished — completedAt huérfano (K2c FIX 1b)", () => {
+  it("completedAt sin vertical y sin skipped → SIGUE pendiente", () => {
+    expect(
+      isOnboardingFinished(
+        { completedAt: "2027-01-01T00:00:00Z" },
+        { whatsapp: true, payments: true },
+      ),
+    ).toBe(false);
+  });
+
+  it("completedAt huérfano con pasos sin conectar → pendiente", () => {
+    expect(
+      isOnboardingFinished(
+        { completedAt: "2027-01-01T00:00:00Z" },
+        { whatsapp: false, payments: false },
+      ),
+    ).toBe(false);
+  });
 });

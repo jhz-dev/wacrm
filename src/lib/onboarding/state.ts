@@ -83,7 +83,11 @@ export function stepStatus(
   ];
 }
 
-/** Wizard cerrado: los 3 pasos done, o el usuario lo skipeó. */
+/** Wizard cerrado: los 3 pasos done, o el usuario lo skipeó.
+ *  OJO: `completedAt` NO se consulta — un completedAt huérfano (sin
+ *  vertical y sin skipped, p.ej. JSONB escrito a mano) deja el estado
+ *  PENDIENTE: la autoridad de cierre son los hechos (vertical/skipped/
+ *  detección), no el sello (K2c FIX 1b). */
 export function isOnboardingFinished(
   state: OnboardingState,
   detected: OnboardingDetected,
@@ -108,10 +112,17 @@ export function withVerticalCompleted(
   };
 }
 
-/** Transición pura: wizard omitido. */
+/** Transición pura: wizard omitido.
+ *
+ *  K2c FIX 1a — skip DESPUÉS de cerrado es NO-OP: si la cuenta ya
+ *  confirmó una vertical o ya skipeó, el estado vuelve intacto (ni
+ *  `skipped` se agrega encima de una confirmación, ni `completedAt`
+ *  se pisa). El cierre del wizard es un hecho histórico, no un flag
+ *  reescribible. */
 export function withSkipped(
   state: OnboardingState,
   nowIso: string,
 ): OnboardingState {
+  if (state.vertical !== undefined || state.skipped === true) return state;
   return { ...state, skipped: true, completedAt: nowIso };
 }
