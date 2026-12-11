@@ -68,6 +68,10 @@ interface State {
   /** LOW-4: filtros de cada SELECT resuelto (then/maybeSingle), para
    *  inspeccionar las queries que emite la corrida. */
   queries: { table: string; filters: [string, unknown, string][] }[];
+  /** Sello de created_at para las notifications insertadas (la DB real
+   *  usa DEFAULT NOW(); la idempotencia por día de los avisos de trial
+   *  lo necesita). */
+  nowIso: string;
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -90,6 +94,7 @@ function makeDb(partial: Partial<State> = {}) {
     invoiceNumberConflictOnce: false,
     attemptedInvoiceNumbers: [],
     queries: [],
+    nowIso: NOW.toISOString(),
     ...partial,
   };
   let idCounter = 0;
@@ -102,6 +107,8 @@ function makeDb(partial: Partial<State> = {}) {
           filters.every(([c, v, op]) => {
             if (op === "in") return (v as unknown[]).includes(r[c]);
             if (op === "lt") return String(r[c] ?? "") < String(v);
+            if (op === "gt") return String(r[c] ?? "") > String(v);
+            if (op === "gte") return String(r[c] ?? "") >= String(v);
             if (op === "like") return likeToRegex(String(v)).test(String(r[c] ?? ""));
             return r[c] === v;
           }),
@@ -121,6 +128,8 @@ function makeDb(partial: Partial<State> = {}) {
         eq: (c: string, v: unknown) => { filters.push([c, v, "eq"]); return builder; },
         in: (c: string, v: unknown) => { filters.push([c, v, "in"]); return builder; },
         lt: (c: string, v: unknown) => { filters.push([c, v, "lt"]); return builder; },
+        gt: (c: string, v: unknown) => { filters.push([c, v, "gt"]); return builder; },
+        gte: (c: string, v: unknown) => { filters.push([c, v, "gte"]); return builder; },
         like: (c: string, v: unknown) => { filters.push([c, v, "like"]); return builder; },
         order: () => builder,
         limit: () => builder,
@@ -139,7 +148,13 @@ function makeDb(partial: Partial<State> = {}) {
             s.queries.push({ table, filters: filters.map((f) => [...f]) });
             return resolve({ data: matches(rows()), error: null });
           }),
-        insert: (row: Record<string, unknown>) => {
+        insert: (rawRow: Record<string, unknown>) => {
+          // La DB real sella created_at con DEFAULT NOW(); los avisos de
+          // trial deduplican por día contra ese sello.
+          const row =
+            table === "notifications" && rawRow.created_at === undefined
+              ? { ...rawRow, created_at: s.nowIso }
+              : rawRow;
           // F8: registrar cada number intentado (antes de decidir el
           // resultado del INSERT).
           if (table === "billing_invoices") {
@@ -587,5 +602,147 @@ describe("runDailyBilling — casos sin cobro", () => {
     expect(state.subscriptions[1].status).toBe("active");
     expect(state.invoices).toHaveLength(0);
     expect(report.gatewayConfigured).toBe(false);
+  });
+});
+
+// ============================================================
+// Avisos preventivos de fin de trial (T5.2): D-3 y D-1 antes de
+// trial_ends_at, in-app al owner, idempotentes por día. NOW corre
+// 2027-01-10T12:00Z — las fechas de los fixtures caen exactas o
+// fraccionadas para cubrir el ceil de trialDaysLeft.
+// ============================================================
+
+describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
+  function trialingSub(trialEnds: string, overrides: Record<string, unknown> = {}) {
+    return dueSub({
+      status: "trialing",
+      trial_ends_at: trialEnds,
+      current_period_end: trialEnds,
+      gateway_source_token: null,
+      ...overrides,
+    });
+  }
+
+  it("trial que termina en 3 días exactos → notificación billing_trial_reminder al owner", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(1);
+    expect(state.notifications[0]).toMatchObject({
+      account_id: "acc-1",
+      user_id: "user-1",
+      type: "billing_trial_reminder",
+    });
+    // El trial NO se toca: sigue trialing, sin transición de estado.
+    expect(state.subscriptions[0].status).toBe("trialing");
+  });
+
+  it("fracción de día cuenta hacia arriba: 2.5 días → D-3 avisa", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T00:00:00Z")],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(1);
+  });
+
+  it("1 día exacto → D-1 avisa", async () => {
+    const { db } = makeDb({
+      subscriptions: [trialingSub("2027-01-11T12:00:00Z")],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+  });
+
+  it.each([
+    ["2 días exactos", "2027-01-12T12:00:00Z"],
+    ["1.25 días (ceil → 2)", "2027-01-11T18:00:00Z"],
+    ["5 días", "2027-01-15T12:00:00Z"],
+  ])("%s → fuera de la ventana D-3/D-1, sin aviso", async (_label, trialEnds) => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub(trialEnds)],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(0);
+  });
+
+  it("trial ya vencido → transición past_due + trial_ended, SIN reminder (ventanas disjuntas)", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-05T00:00:00Z")],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialsExpired).toBe(1);
+    expect(report.trialReminders).toBe(0);
+    expect(state.notifications.map((n) => n.type)).toEqual([
+      "billing_trial_ended",
+    ]);
+  });
+
+  it("idempotente por día: segunda corrida el mismo día NO duplica la notificación", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+    });
+    const first = await runDailyBilling(db, null, NOW);
+    const second = await runDailyBilling(db, null, NOW);
+    expect(first.trialReminders).toBe(1);
+    expect(second.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(1);
+  });
+
+  it("aviso preexistente del día (otra corrida) → no vuelve a notificar", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+      notifications: [
+        {
+          id: "n-1",
+          account_id: "acc-1",
+          user_id: "user-1",
+          type: "billing_trial_reminder",
+          title: "x",
+          body: "y",
+          created_at: "2027-01-10T06:00:00Z",
+        },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(1);
+  });
+
+  it("un billing_trial_ended anterior NO cuenta como aviso preventivo (dedupe por type)", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+      notifications: [
+        {
+          id: "n-0",
+          account_id: "acc-1",
+          user_id: "user-1",
+          type: "billing_trial_ended",
+          title: "x",
+          body: "y",
+          created_at: "2027-01-10T06:00:00Z",
+        },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(2);
+  });
+
+  it("subs active/past_due no reciben avisos de trial", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [
+        dueSub({ id: "sub-a", status: "active", current_period_end: "2027-02-09T00:00:00Z" }),
+        dueSub({ id: "sub-p", status: "past_due", current_period_end: "2027-02-09T00:00:00Z" }),
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(0);
+    expect(
+      state.notifications.filter((n) => n.type === "billing_trial_reminder"),
+    ).toHaveLength(0);
   });
 });

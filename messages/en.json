@@ -3225,6 +3225,10 @@
       "expInvalid": "Check the expiry date (MM/YY format)."
     },
     "notifications": {
+      "trialReminder": {
+        "title": "Your trial ends soon",
+        "body": "You have {days} days left on your {plan} trial. Add a payment method in Plan & billing to keep everything running without interruptions."
+      },
       "trialEnded": {
         "title": "Your free trial has ended",
         "body": "Your {plan} plan trial expired. Add a payment method under Plan & billing to keep using the modules."

@@ -3225,6 +3225,10 @@
       "expInvalid": "Revisa la fecha de vencimiento (formato MM/AA)."
     },
     "notifications": {
+      "trialReminder": {
+        "title": "Tu trial termina pronto",
+        "body": "Te quedan {days} días de trial del plan {plan}. Agrega un método de pago en Plan y facturación para seguir sin interrupciones."
+      },
       "trialEnded": {
         "title": "Tu prueba gratuita terminó",
         "body": "El trial del plan {plan} venció. Agrega un método de pago en Plan y facturación para seguir usando los módulos."
