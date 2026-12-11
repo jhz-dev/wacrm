@@ -679,6 +679,7 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
   it.each([
     ["2 días exactos", "2027-01-12T12:00:00Z"],
     ["1.25 días (ceil → 2)", "2027-01-11T18:00:00Z"],
+    ["4 días exactos", "2027-01-14T12:00:00Z"],
     ["5 días", "2027-01-15T12:00:00Z"],
   ])("%s → fuera de la ventana D-3/D-1, sin aviso", async (_label, trialEnds) => {
     const { db, state } = makeDb({
@@ -687,6 +688,29 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
     const report = await runDailyBilling(db, null, NOW);
     expect(report.trialReminders).toBe(0);
     expect(state.notifications).toHaveLength(0);
+  });
+
+  // K2c FIX 2: el dedupe es por BUCKET de 20h, no "alguna vez existió" —
+  // un aviso de ayer (fuera del bucket) NO bloquea el aviso legítimo
+  // de hoy. Si alguien quita el .gte(created_at), este test enrojece.
+  it("reminder de AYER (26h, fuera del bucket) → permite el aviso nuevo de hoy", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [trialingSub("2027-01-13T12:00:00Z")],
+      notifications: [
+        {
+          id: "n-ayer",
+          account_id: "acc-1",
+          user_id: "user-1",
+          type: "billing_trial_reminder",
+          title: "x",
+          body: "y",
+          created_at: "2027-01-09T10:00:00Z", // NOW - 26h = ayer
+        },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(1);
+    expect(state.notifications).toHaveLength(2);
   });
 
   it("trial ya vencido → transición past_due + trial_ended, SIN reminder (ventanas disjuntas)", async () => {
