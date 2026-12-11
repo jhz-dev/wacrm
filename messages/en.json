@@ -2835,6 +2835,9 @@
     }
   },
   "Api": {
+    "onboarding": {
+      "invalidBody": "Body must include a valid 'vertical' or 'skipped': true"
+    },
     "common": {
       "notFound": "Not found",
       "invalidJson": "Invalid JSON",
