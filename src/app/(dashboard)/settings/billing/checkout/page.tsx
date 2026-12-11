@@ -39,7 +39,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getDateLocale } from "@/i18n/date-locale";
-import { formatCurrency } from "@/lib/currency";
+import { formatCop } from "@/lib/currency";
 import { isPlanId, type PlanId } from "@/lib/billing/types";
 import type { PlanPayload } from "@/components/billing/types";
 import {
@@ -378,7 +378,7 @@ function CheckoutPageInner() {
             <CardDescription className="flex items-baseline gap-1">
               {t("checkout.totalLabel")}:{" "}
               <span className="text-lg font-bold text-foreground">
-                {formatCurrency(plan.price_cop_monthly, "COP")}
+                {formatCop(plan.price_cop_monthly)}
               </span>
               <span>{t("settings.perMonth")}</span>
             </CardDescription>
