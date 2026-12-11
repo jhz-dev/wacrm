@@ -3374,12 +3374,22 @@
       "footerNav": "Footer navigation"
     },
     "hero": {
-      "badge": "CRM + collections for businesses in Colombia",
       "title": "From the first message to money in your pocket, without leaving WhatsApp",
       "subtitle": "chatteo turns your chats into an organized business: AI replies, collections run over WhatsApp, and everything is priced in Colombian pesos. All in one place.",
       "ctaPrimary": "Start your 15-day free trial",
       "ctaSecondary": "See pricing",
-      "noCard": "No credit card required. Cancel anytime."
+      "noCard": "No credit card required. Cancel anytime.",
+      "mockLabel": "Example of a sales conversation with AI and a payment link",
+      "mockContact": "Luisa · La Espiga Bakery",
+      "mockCaption": "Illustrative example of a conversation with chatteo.",
+      "mockStatus": "online",
+      "mockSender": "chatteo AI",
+      "mockMsg1": "Hi, how much is the chocolate cake?",
+      "mockMsg2": "Hello! The chocolate cake is COP $45,000 and available today. Here is your payment link.",
+      "mockPayTitle": "Payment link",
+      "mockPayAmount": "COP $45,000",
+      "mockMsg3": "Done, I just paid!",
+      "mockConfirmed": "Payment confirmed"
     },
     "valueProps": {
       "title": "Your whole business in one place",
@@ -3399,7 +3409,10 @@
     "cta": {
       "title": "Start today with 15 free days",
       "subtitle": "Create your account, connect your number and make your first WhatsApp sale this week.",
-      "button": "Create your free account"
+      "button": "Create your free account",
+      "assuranceNoCard": "No credit card",
+      "assuranceCancel": "Cancel anytime",
+      "assuranceCop": "Prices and reports in Colombian pesos"
     },
     "pricing": {
       "title": "Clear pricing, in pesos",
@@ -3428,6 +3441,15 @@
       "pricing": "Pricing",
       "login": "Log in",
       "signup": "Sign up"
+    },
+    "howItWorks": {
+      "title": "From conversation to payment in three steps",
+      "step1Title": "Connect your number",
+      "step1Description": "Create your account and start the free trial, no credit card required.",
+      "step2Title": "The AI replies for you",
+      "step2Description": "Every conversation is logged with its contact and its business, with automatic follow-up.",
+      "step3Title": "Collect in the same chat",
+      "step3Description": "Send payment links and automatic reminders, and know who paid without leaving the conversation."
     }
   },
   "Collections": {

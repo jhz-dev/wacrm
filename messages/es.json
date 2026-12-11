@@ -3374,12 +3374,22 @@
       "footerNav": "Navegación del pie de página"
     },
     "hero": {
-      "badge": "CRM + cobranza para negocios en Colombia",
       "title": "Del primer mensaje al dinero en tu bolsillo, sin salir de WhatsApp",
       "subtitle": "chatteo convierte tus chats en un negocio ordenado: la IA responde, la cobranza corre por WhatsApp y todo está en pesos colombianos. Todo en el mismo lugar.",
       "ctaPrimary": "Prueba gratis 15 días",
       "ctaSecondary": "Ver precios",
-      "noCard": "Sin tarjeta de crédito. Cancela cuando quieras."
+      "noCard": "Sin tarjeta de crédito. Cancela cuando quieras.",
+      "mockLabel": "Ejemplo de una conversación de venta con IA y link de pago",
+      "mockContact": "Luisa · Pastelería La Espiga",
+      "mockCaption": "Ejemplo ilustrativo de una conversación con chatteo.",
+      "mockStatus": "en línea",
+      "mockSender": "IA de chatteo",
+      "mockMsg1": "Hola, ¿cuánto vale la torta de chocolate?",
+      "mockMsg2": "¡Hola! La torta de chocolate vale $45.000 y la tenemos disponible hoy. Acá mismo te dejo el link de pago.",
+      "mockPayTitle": "Link de pago",
+      "mockPayAmount": "$45.000",
+      "mockMsg3": "¡Listo, ya pagué!",
+      "mockConfirmed": "Pago confirmado"
     },
     "valueProps": {
       "title": "Todo tu negocio en un solo lugar",
@@ -3399,7 +3409,10 @@
     "cta": {
       "title": "Empieza hoy con 15 días gratis",
       "subtitle": "Crea tu cuenta, conecta tu número y haz tu primera venta por WhatsApp esta misma semana.",
-      "button": "Crear cuenta gratis"
+      "button": "Crear cuenta gratis",
+      "assuranceNoCard": "Sin tarjeta de crédito",
+      "assuranceCancel": "Cancela cuando quieras",
+      "assuranceCop": "Precios y reportes en pesos colombianos"
     },
     "pricing": {
       "title": "Precios claros, en pesos",
@@ -3428,6 +3441,15 @@
       "pricing": "Precios",
       "login": "Iniciar sesión",
       "signup": "Crear cuenta"
+    },
+    "howItWorks": {
+      "title": "De la conversación al pago en tres pasos",
+      "step1Title": "Conecta tu número",
+      "step1Description": "Crea tu cuenta y empieza la prueba gratis, sin tarjeta de crédito.",
+      "step2Title": "La IA responde por ti",
+      "step2Description": "Cada conversación queda registrada con su contacto y su negocio, con seguimiento automático.",
+      "step3Title": "Cobra en el mismo chat",
+      "step3Description": "Envía links de pago y recordatorios automáticos, y sabe quién pagó sin salir de la conversación."
     }
   },
   "Collections": {

@@ -3374,12 +3374,22 @@
       "footerNav": "Navegação do rodapé"
     },
     "hero": {
-      "badge": "CRM + cobrança para negócios na Colômbia",
       "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
       "subtitle": "O chatteo transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
       "ctaPrimary": "Teste grátis por 15 dias",
       "ctaSecondary": "Ver preços",
-      "noCard": "Sem cartão de crédito. Cancele quando quiser."
+      "noCard": "Sem cartão de crédito. Cancele quando quiser.",
+      "mockLabel": "Exemplo de uma conversa de vendas com IA e link de pagamento",
+      "mockContact": "Luisa · Padaria La Espiga",
+      "mockCaption": "Exemplo ilustrativo de uma conversa com o chatteo.",
+      "mockStatus": "online",
+      "mockSender": "IA do chatteo",
+      "mockMsg1": "Olá, quanto custa o bolo de chocolate?",
+      "mockMsg2": "Olá! O bolo de chocolate custa COP $45.000 e temos disponível hoje. Aqui está o link de pagamento.",
+      "mockPayTitle": "Link de pagamento",
+      "mockPayAmount": "COP $45.000",
+      "mockMsg3": "Pronto, já paguei!",
+      "mockConfirmed": "Pagamento confirmado"
     },
     "valueProps": {
       "title": "Todo o seu negócio em um só lugar",
@@ -3399,7 +3409,10 @@
     "cta": {
       "title": "Comece hoje com 15 dias grátis",
       "subtitle": "Crie sua conta, conecte seu número e faça sua primeira venda pelo WhatsApp ainda esta semana.",
-      "button": "Criar conta grátis"
+      "button": "Criar conta grátis",
+      "assuranceNoCard": "Sem cartão de crédito",
+      "assuranceCancel": "Cancele quando quiser",
+      "assuranceCop": "Preços e relatórios em pesos colombianos"
     },
     "pricing": {
       "title": "Preços claros, em pesos",
@@ -3428,6 +3441,15 @@
       "pricing": "Preços",
       "login": "Entrar",
       "signup": "Criar conta"
+    },
+    "howItWorks": {
+      "title": "Da conversa ao pagamento em três passos",
+      "step1Title": "Conecte seu número",
+      "step1Description": "Crie sua conta e comece o teste grátis, sem cartão de crédito.",
+      "step2Title": "A IA responde por você",
+      "step2Description": "Cada conversa fica registrada com seu contato e seu negócio, com acompanhamento automático.",
+      "step3Title": "Cobre no mesmo chat",
+      "step3Description": "Envie links de pagamento e lembretes automáticos e saiba quem pagou sem sair da conversa."
     }
   },
   "Collections": {

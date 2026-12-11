@@ -3374,12 +3374,22 @@
       "footerNav": "푸터 탐색"
     },
     "hero": {
-      "badge": "콜롬비아 비즈니스를 위한 CRM + 채권 추심",
       "title": "첫 메시지부터 주머니 속 돈까지, WhatsApp을 떠나지 않고",
       "subtitle": "chatteo는 채팅을 정돈된 비즈니스로 바꿉니다. AI가 응대하고, WhatsApp으로 수금하고, 모든 금액은 콜롬비아 페소로 처리됩니다. 전부 한곳에서.",
       "ctaPrimary": "15일 무료 체험 시작",
       "ctaSecondary": "가격 보기",
-      "noCard": "신용카드 불필요. 언제든 해지 가능."
+      "noCard": "신용카드 불필요. 언제든 해지 가능.",
+      "mockLabel": "AI 및 결제 링크가 포함된 판매 대화 예시",
+      "mockContact": "루이사 · 라 에스피가 베이커리",
+      "mockCaption": "chatteo와의 대화 예시입니다.",
+      "mockStatus": "온라인",
+      "mockSender": "chatteo AI",
+      "mockMsg1": "안녕하세요, 초콜릿 케이크 가격이 어떻게 되나요?",
+      "mockMsg2": "안녕하세요! 초콜릿 케이크는 COP $45,000이며 오늘 구매 가능합니다. 결제 링크를 보내드릴게요.",
+      "mockPayTitle": "결제 링크",
+      "mockPayAmount": "COP $45,000",
+      "mockMsg3": "방금 결제 완료했어요!",
+      "mockConfirmed": "결제 확인됨"
     },
     "valueProps": {
       "title": "모든 비즈니스를 한곳에서",
@@ -3399,7 +3409,10 @@
     "cta": {
       "title": "오늘 15일 무료로 시작하세요",
       "subtitle": "계정을 만들고, 번호를 연결하고, 이번 주 안에 WhatsApp으로 첫 판매를 하세요.",
-      "button": "무료 계정 만들기"
+      "button": "무료 계정 만들기",
+      "assuranceNoCard": "신용카드 불필요",
+      "assuranceCancel": "언제든 해지 가능",
+      "assuranceCop": "콜롬비아 페소 가격 및 리포트"
     },
     "pricing": {
       "title": "명확한 페소 가격",
@@ -3428,6 +3441,15 @@
       "pricing": "가격",
       "login": "로그인",
       "signup": "계정 만들기"
+    },
+    "howItWorks": {
+      "title": "대화부터 결제까지 세 단계",
+      "step1Title": "번호 연결",
+      "step1Description": "계정을 만들고 신용카드 없이 무료 체험을 시작하세요.",
+      "step2Title": "AI가 대신 답변",
+      "step2Description": "모든 대화는 연락처 및 비즈니스와 함께 기록되며 자동 후속 조치가 이루어집니다.",
+      "step3Title": "같은 채팅에서 수금",
+      "step3Description": "결제 링크와 자동 리마인더를 보내고 대화에서 나가지 않고 누가 결제했는지 알 수 있습니다."
     }
   },
   "Collections": {
