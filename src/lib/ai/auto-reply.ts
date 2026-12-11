@@ -12,7 +12,7 @@ import {
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { incrementUsage } from '@/lib/billing/usage'
-import { latestUserMessage } from './query'
+import { latestUserMessage, recentUserMessages } from './query'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -428,6 +428,11 @@ export async function dispatchInboundToAiReply(
     // por si rechazara, y `qualifyLead` nunca lanza — el try/catch es
     // la garantía final de que un fallo de calificación no puede
     // manchar el dispatch (la respuesta al cliente ya salió).
+    //
+    // FIX 6: la calificación mira una VENTANA de los últimos turnos del
+    // cliente (recentUserMessages), no solo el último mensaje. Un lead
+    // que preguntó precio/cupo y cierra con un "gracias" mantendría así
+    // su temperatura en vez de caer a frío por el cierre de cortesía.
     try {
       if (await hasModule(accountId, 'crm_ai').catch(() => false)) {
         await qualifyLead({
@@ -435,7 +440,7 @@ export async function dispatchInboundToAiReply(
           accountId,
           conversationId,
           contactId,
-          text: latestUserMessage(messages),
+          text: recentUserMessages(messages),
           config,
           startedAt: dispatchStartedAt,
         })

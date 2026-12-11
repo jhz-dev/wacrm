@@ -16,3 +16,27 @@ export function latestUserMessage(messages: ChatMessage[]): string {
     ? contentText(messages[messages.length - 1].content)
     : ''
 }
+
+/**
+ * Los últimos `limit` turnos del cliente (rol `user`), unidos en orden
+ * cronológico (más antiguo → más reciente) con saltos de línea. Turnos
+ * vacíos y del asistente se ignoran; los multimodales se aplatan a su
+ * proyección de texto (los bytes de imagen no aportan a la calificación).
+ *
+ * FIX 6: la calificación de leads mira una VENTANA de turns, no solo el
+ * último. Un lead que preguntó precio/cupo y cierra con un "gracias"
+ * seguiría pareciendo frío si solo leyéramos el mensaje final; con la
+ * ventana, la intención de los turnos previos sostiene la temperatura.
+ */
+export function recentUserMessages(
+  messages: ChatMessage[],
+  limit = 4,
+): string {
+  const texts: string[] = []
+  for (let i = messages.length - 1; i >= 0 && texts.length < limit; i--) {
+    if (messages[i].role !== 'user') continue
+    const t = contentText(messages[i].content).trim()
+    if (t) texts.push(t)
+  }
+  return texts.reverse().join('\n')
+}

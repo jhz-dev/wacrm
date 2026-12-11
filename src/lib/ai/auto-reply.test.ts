@@ -944,4 +944,17 @@ describe('dispatchInboundToAiReply — calificación de leads (T4.5)', () => {
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.qualifyLead).not.toHaveBeenCalled()
   })
+
+  it('FIX 6: pasa una VENTANA de los últimos turnos del cliente, no solo el último', async () => {
+    crmAiOnly()
+    h.buildConversationContext.mockResolvedValue([
+      { role: 'user', content: '¿cuánto cuesta?' },
+      { role: 'assistant', content: 'te cuento' },
+      { role: 'user', content: 'quiero agendar hoy' },
+    ])
+    await dispatchInboundToAiReply(ARGS)
+    const args = h.qualifyLead.mock.calls[0][0] as { text: string }
+    expect(args.text).toContain('¿cuánto cuesta?')
+    expect(args.text).toContain('quiero agendar hoy')
+  })
 })

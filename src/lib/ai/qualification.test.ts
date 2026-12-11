@@ -714,3 +714,24 @@ describe('buildNotes — saneado de razones (FIX 5)', () => {
     expect(notes.length).toBeLessThan(320)
   })
 })
+
+describe('ventana de scoring multi-turno (FIX 6)', () => {
+  it('lead caliente que cierra con "gracias" MANTIENE la temperatura', async () => {
+    // Reciente (FIX 6): la ventana incluye los turnos previos de intención.
+    const { recentUserMessages } = await import('./query')
+    const text = recentUserMessages([
+      { role: 'user', content: 'hola, ¿cuánto cuesta la mensualidad?' },
+      { role: 'assistant', content: '¡Hola! Te cuento los planes.' },
+      { role: 'user', content: 'quiero agendar una cita hoy, ¿hay cupo?' },
+      { role: 'assistant', content: 'Sí, tenemos cupo a las 5pm.' },
+      { role: 'user', content: 'gracias' },
+    ])
+    // Solo el último turno ("gracias") parecería frío…
+    expect(scoreFromKeywords('gracias').tags).toEqual(['lead_frio'])
+    // …pero la ventana sostiene la intención de compra ⇒ caliente.
+    const r = scoreFromKeywords(text)
+    expect(r.tags).toEqual(['lead_caliente'])
+    expect(text).toContain('gracias')
+    expect(text).toContain('cupo')
+  })
+})
