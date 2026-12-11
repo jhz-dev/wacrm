@@ -1,5 +1,12 @@
 {
   "Onboarding": {
+    "trialBanner": {
+      "trialTitle": "{days, plural, one {# day left of your {plan} trial} other {# days left of your {plan} trial}}",
+      "trialCta": "Subscribe now",
+      "pastDueTitle": "You have a pending payment",
+      "pastDueBody": "Your {plan} subscription is suspended after a failed charge. Update your payment method to reactivate it.",
+      "pastDueCta": "Review billing"
+    },
     "pageTitle": "Set up your account",
     "pageSubtitle": "Three recommended steps so the AI can start serving your customers. You can skip them and finish later.",
     "stepOf": "Step {current} of {total}",

@@ -1,5 +1,12 @@
 {
   "Onboarding": {
+    "trialBanner": {
+      "trialTitle": "{plan} 체험판이 {days}일 남았습니다",
+      "trialCta": "지금 구독하기",
+      "pastDueTitle": "결제 대기 중입니다",
+      "pastDueBody": "{plan} 구독이 결제 실패로 일시 중지되었습니다. 결제 수단을 업데이트해 다시 활성화하세요.",
+      "pastDueCta": "결제 확인"
+    },
     "pageTitle": "계정 설정하기",
     "pageSubtitle": "AI가 고객 응대를 시작할 수 있도록 권장하는 3단계입니다. 건너뛴 후 나중에 완료할 수 있습니다.",
     "stepOf": "{total}단계 중 {current}단계",
