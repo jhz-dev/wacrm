@@ -12,7 +12,7 @@
  *  - metadata inválida cae seguro: el helper no valida ni lanza — el
  *    plan viaja tal cual y el trigger 062 valida en la DB.
  *  - emailRedirectTo apunta SIEMPRE a nuestro /auth/callback con el
- *    destino correcto (/dashboard o /join/<token>).
+ *    destino correcto (/onboarding — T5.2 — o /join/<token>).
  */
 import { describe, expect, it } from "vitest";
 
@@ -62,11 +62,11 @@ describe("buildSignupOptions — plan del trial (F6)", () => {
   });
 });
 
-describe("buildSignupOptions — emailRedirectTo (F6)", () => {
-  it("sin invitación → /auth/callback con next=/dashboard", () => {
+describe("buildSignupOptions — emailRedirectTo (F6 + T5.2)", () => {
+  it("sin invitación → /auth/callback con next=/onboarding (wizard post-signup)", () => {
     const opts = buildSignupOptions({ ...BASE, plan: "pro" });
     expect(opts.emailRedirectTo).toBe(
-      "https://app.partrio.co/auth/callback?next=%2Fdashboard",
+      "https://app.partrio.co/auth/callback?next=%2Fonboarding",
     );
   });
 
