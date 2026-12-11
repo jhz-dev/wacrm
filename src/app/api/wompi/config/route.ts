@@ -44,7 +44,16 @@ function bad(message: string) {
 
 export async function GET() {
   try {
-    const { accountId } = await requireRole("viewer");
+    const { accountId, userId } = await requireRole("viewer");
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario (el POST
+    // ya tiene su cota adminAction — no se duplica acá).
+    const limit = checkRateLimit(
+      `wompi-config-read:${userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
+
     const config = await getWompiConfig(accountId);
     return NextResponse.json({ config });
   } catch (err) {

@@ -15,10 +15,23 @@ import { NextResponse } from "next/server";
 
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { getCurrentSubscription } from "@/lib/billing/subscription";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
 
 export async function GET() {
   try {
     const ctx = await getCurrentAccount();
+
+    // Ruta de dinero (T6.2): lectura presupuestada por usuario.
+    const limit = checkRateLimit(
+      `billing-subscription:${ctx.userId}`,
+      RATE_LIMITS.billingRead,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
+
     const subscription = await getCurrentSubscription(ctx.accountId);
     return NextResponse.json({ subscription });
   } catch (err) {
