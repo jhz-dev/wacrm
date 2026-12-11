@@ -36,9 +36,9 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
               </span>
             ) : null}
 
-            <h3 className="text-lg font-semibold text-[#065F46]">
+            <h2 className="text-lg font-semibold text-[#065F46]">
               {tier.name}
-            </h3>
+            </h2>
             <p className="mt-3 text-3xl font-extrabold tracking-tight text-[#065F46]">
               {formatCop(tier.priceCopMonthly)}
               <span className="text-sm font-medium text-[#92400E]">

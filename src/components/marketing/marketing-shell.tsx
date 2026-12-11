@@ -19,6 +19,17 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFBEB]">
+      {/* Superficies del navegador tematizadas desde la paleta:
+          selección de texto y anillo de foco visibles tanto sobre
+          crema como sobre esmeralda. */}
+      <style>
+        {`
+          header ::selection, #main-content ::selection { background-color: #065F46; color: #FFFBEB; }
+          footer ::selection { background-color: #FFFBEB; color: #065F46; }
+          header :focus-visible, #main-content :focus-visible { outline: 2px solid #92400E; outline-offset: 2px; }
+          footer :focus-visible { outline: 2px solid #FFFBEB; outline-offset: 2px; }
+        `}
+      </style>
       {/* Skip-link: primer foco del documento, visible solo al enfocar. */}
       <a
         href="#main-content"
