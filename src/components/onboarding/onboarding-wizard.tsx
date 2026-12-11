@@ -345,17 +345,20 @@ export function OnboardingWizard() {
       setConfirming(true);
       setError(null);
       // Best-effort por contrato: confirmVertical absorbe los fallos
-      // de clone/seed y los reporta en errors.
+      // de clone/seed y los reporta en errors. L4: si la cuenta ya
+      // tenía confirmada ESTA vertical, el clonado se omite para no
+      // duplicar el flow (POST /api/flows inserta un draft por llamada).
       const result = await confirmVertical({
         vertical,
         businessName,
+        alreadyConfirmed: snapshot?.state.vertical === vertical,
         ...makeVerticalConfirmActions(),
       });
       setPartial(result.errors.length > 0);
       await refresh();
       setConfirming(false);
     },
-    [refresh],
+    [refresh, snapshot?.state.vertical],
   );
 
   const handleSkip = useCallback(async () => {

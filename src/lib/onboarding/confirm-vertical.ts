@@ -29,6 +29,16 @@ export function verticalTemplateSlug(vertical: Vertical): string {
 export interface ConfirmVerticalInput {
   vertical: Vertical;
   businessName: string;
+  /**
+   * L4: la cuenta YA confirmó esta misma vertical antes (el wizard lo
+   * lee de state.vertical). POST /api/flows inserta un draft nuevo en
+   * cada llamada (sin idempotencia server-side), así que reconfirmar
+   * (doble click, segunda pestaña, retry tras un partial) duplicaría
+   * el flow clonado: el clonado se omite. El seed SÍ corre de nuevo —
+   * seedVerticalKnowledge es idempotente por documento y completa una
+   * siembra que hubiera quedado a mitad.
+   */
+  alreadyConfirmed?: boolean;
   /** Best-effort: clona la plantilla vía POST /api/flows. */
   cloneFlowTemplate: (slug: string) => Promise<unknown>;
   /** Best-effort: seed de KB + marca el paso vía POST /api/onboarding. */
@@ -56,11 +66,17 @@ export async function confirmVertical(
   let cloned = false;
   let completed = false;
 
-  try {
-    await input.cloneFlowTemplate(verticalTemplateSlug(input.vertical));
+  if (input.alreadyConfirmed) {
+    // L4: el flow de esta vertical ya fue clonado en la confirmación
+    // anterior — nada que clonar (cloned=true: no queda nada pendiente).
     cloned = true;
-  } catch (err) {
-    errors.push(`flow: ${describeError(err)}`);
+  } else {
+    try {
+      await input.cloneFlowTemplate(verticalTemplateSlug(input.vertical));
+      cloned = true;
+    } catch (err) {
+      errors.push(`flow: ${describeError(err)}`);
+    }
   }
 
   try {
