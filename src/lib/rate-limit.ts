@@ -202,9 +202,17 @@ export const RATE_LIMITS = {
    *  polling) while bounding a script scraping pricing/invoice data.
    *  Mutations on these routes reuse `adminAction` (30/min) — they're
    *  admin-only money decisions (checkout, save BYOA keys, create a
-   *  payment link), clicks-only in the UI. `/api/wompi/webhook` is
-   *  deliberately EXCLUDED from both: Wompi calls it with its own
-   *  retry bursts and its guard is the event signature, not a budget. */
+   *  payment link), clicks-only in the UI.
+   *
+   *  EXCLUDED on purpose (guards are not per-user budgets):
+   *  - `/api/wompi/webhook`: Wompi calls it with its own retry bursts;
+   *    its guard is the event signature (verifyEventSignature), and a
+   *    429 there would drop paid-invoice events.
+   *  - `/api/billing/cron`: a machine pinger authenticated with the
+   *    `x-cron-secret` header (timingSafeEqual vs AUTOMATION_CRON_SECRET,
+   *    same pattern as the automations/flows crons). The daily run is
+   *    idempotent (renewals.ts), and a 429 would silently skip
+   *    renewals/dunning — lost revenue with nobody to retry. */
   billingRead: { limit: 120, windowMs: 60_000 },
 } as const;
 
