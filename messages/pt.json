@@ -2567,6 +2567,38 @@
       "instructionsMessage": "Para pagar, você pode usar os dados que compartilhamos. Precisa que enviemos de novo ou prefere outro método? Responda esta mensagem e resolvemos juntos.",
       "followUp1": "Olá de novo 👋 O pagamento de \"{dealTitle}\" venceu e ainda não o vimos confirmado. Podemos ajudar em algo? Responda esta mensagem e encontramos juntos a melhor opção.",
       "followUp3": "Olá 👋 Já se passaram alguns dias desde o vencimento de \"{dealTitle}\". Queremos ajudar a resolver sem estresse: responda esta mensagem e conversamos."
+    },
+    "vertical_gym": {
+      "name": "Academia: renovação de plano",
+      "description": "Acompanha a renovação do plano com tom próximo e amigável: lembrete antes do vencimento, link ou instruções para renovar e um follow-up caloroso. Pensada para academias de bairro; disparada pela equipe ou pelo agendador, nunca pelo cliente.",
+      "reminder": "Olá {memberName} 👋 Lembramos que o seu plano \"{planName}\" vence em {renewalDate}. Quer renovar e continuar treinando com a gente? Responda esta mensagem e ajudamos você.",
+      "linkMessage": "Você pode renovar on-line aqui: {renewalUrl}. Se já renovou, obrigado! 🙌 Ignore esta mensagem e nos vemos na academia.",
+      "instructionsMessage": "Para renovar, passe na recepção quando quiser ou responda esta mensagem e indicamos como fazer. Tem alguma dúvida sobre o seu plano?",
+      "followUp": "Olá de novo {memberName} 👋 Ainda não vemos a renovação do seu plano \"{planName}\" e queremos continuar treinando com você. Responda esta mensagem e resolvemos juntos."
+    },
+    "vertical_classes": {
+      "name": "Aulas: lembrete e vaga",
+      "description": "Lembra a aula do dia e convida a confirmar a vaga, com link de reserva ou confirmação pelo chat e um follow-up se ainda não confirmou. Pensada para estúdios de aulas; disparada pela equipe ou pelo agendador.",
+      "reminder": "Olá {studentName} 👋 Lembramos da sua aula \"{className}\" hoje às {classTime}. Vamos participar? Responda esta mensagem e guardamos a sua vaga.",
+      "linkMessage": "Você pode confirmar a vaga aqui: {bookingUrl}. Se já confirmou, obrigado! 🙌 Ignore esta mensagem e nos vemos na aula.",
+      "instructionsMessage": "Responda esta mensagem com um \"sim\" e deixamos a sua vaga pronta. Tem alguma dúvida sobre a aula?",
+      "followUp": "Olá {studentName} 👋 A sua aula \"{className}\" é hoje às {classTime} e ainda não vimos a sua confirmação. Ainda dá tempo! Responda esta mensagem e guardamos a sua vaga."
+    },
+    "vertical_clinic": {
+      "name": "Consultório: lembrete de consulta",
+      "description": "Lembra a consulta com tom amável e cuidadoso, oferece confirmação por link ou chat e faz um follow-up caloroso se ainda não confirmou (com opção de remarcar). Pensada para consultórios; disparada pela equipe ou pelo agendador.",
+      "reminder": "Olá {patientName} 👋 Lembramos da sua consulta no dia {appointmentDate} às {appointmentTime}. Você consegue comparecer? Responda esta mensagem para confirmar.",
+      "linkMessage": "Você pode confirmar a consulta aqui: {confirmationUrl}. Se já confirmou, obrigado! 🙌 Ignore esta mensagem e esperamos você.",
+      "instructionsMessage": "Responda esta mensagem com um \"sim\" para confirmar a consulta, ou conte-nos se precisar remarcar. Teremos prazer em ajudar.",
+      "followUp": "Olá {patientName} 👋 A sua consulta do dia {appointmentDate} ainda não foi confirmada. Se precisar remarcar, responda esta mensagem e encontramos juntos o melhor horário."
+    },
+    "vertical_shop": {
+      "name": "Loja: reposição de estoque",
+      "description": "Avisa que um produto esgotado voltou a ficar disponível, oferece o link de compra ou atendimento pelo chat e faz um follow-up sem pressão se ainda não comprou. Pensada para lojas de bairro; disparada pela equipe ou pelo agendador.",
+      "reminder": "Olá {customerName} 👋 Boa notícia! \"{productName}\" já está disponível novamente. Quer que a gente separe uma unidade? Responda esta mensagem e contamos como comprar.",
+      "linkMessage": "Você pode comprar aqui: {productUrl}. Se já fez o pedido, obrigado! 🙌 Ignore esta mensagem.",
+      "instructionsMessage": "Responda esta mensagem e ajudamos com o seu pedido: podemos separar, combinar a entrega ou tirar qualquer dúvida.",
+      "followUp": "Olá {customerName} 👋 \"{productName}\" continua disponível, mas restam poucas unidades. Quer que a gente separe uma para você? Responda esta mensagem e cuidamos disso."
     }
   },
   "LibErrors": {

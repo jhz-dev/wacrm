@@ -12,7 +12,7 @@ import {
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { incrementUsage } from '@/lib/billing/usage'
-import { latestUserMessage } from './query'
+import { latestUserMessage, recentUserMessages } from './query'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -36,6 +36,7 @@ import {
 } from './vision'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { hasModule } from '@/lib/billing/subscription'
+import { qualifyLead } from './qualification'
 import {
   PAYMENT_LINK_TOOL,
   executeCreatePaymentLink,
@@ -55,6 +56,12 @@ interface DispatchArgs {
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
   configOwnerUserId: string
+  /** Timestamp (ms) en que arrancó el trabajo del `after()` del webhook.
+   *  Se propaga a `qualifyLead` para que la calificación (que corre al
+   *  final, tras el reply) mida el remanente del presupuesto de 60 s y se
+   *  saltee si no alcanza (FIX 1c). Opcional: si no viene, el dispatch usa
+   *  su propia hora de entrada. */
+  startedAt?: number
   /** Meta's wamid of the customer message we're replying to. When set,
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
@@ -121,6 +128,12 @@ export async function dispatchInboundToAiReply(
     inboundAudio,
     inboundImage,
   } = args
+
+  // Punto de partida del presupuesto del `after()` (FIX 1c): lo que el
+  // caller nos pase (idealmente el inicio del bloque after) o, si no, la
+  // entrada al dispatch. Se le pasa a qualifyLead para que mida el
+  // remanente antes de arrancar una 2da llamada de LLM.
+  const dispatchStartedAt = args.startedAt ?? Date.now()
 
   try {
     const db = supabaseAdmin()
@@ -408,6 +421,36 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+
+    // Calificación de leads (T4.5): TRAS responder y solo con el módulo
+    // crm_ai contratado. Doble red best-effort: `hasModule` ya falla
+    // cerrado (false ante cualquier error de billing) con un `.catch`
+    // por si rechazara, y `qualifyLead` nunca lanza — el try/catch es
+    // la garantía final de que un fallo de calificación no puede
+    // manchar el dispatch (la respuesta al cliente ya salió).
+    //
+    // FIX 6: la calificación mira una VENTANA de los últimos turnos del
+    // cliente (recentUserMessages), no solo el último mensaje. Un lead
+    // que preguntó precio/cupo y cierra con un "gracias" mantendría así
+    // su temperatura en vez de caer a frío por el cierre de cortesía.
+    try {
+      if (await hasModule(accountId, 'crm_ai').catch(() => false)) {
+        await qualifyLead({
+          db,
+          accountId,
+          conversationId,
+          contactId,
+          text: recentUserMessages(messages),
+          config,
+          startedAt: dispatchStartedAt,
+        })
+      }
+    } catch (err) {
+      console.warn(
+        '[ai auto-reply] lead qualification failed (best-effort):',
+        err instanceof Error ? err.message : err,
+      )
+    }
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }

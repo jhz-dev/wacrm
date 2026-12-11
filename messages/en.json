@@ -2567,6 +2567,38 @@
       "instructionsMessage": "You can pay using the details we shared with you. Need them again or prefer another method? Reply to this message and we will sort it out together.",
       "followUp1": "Hi again 👋 Payment for \"{dealTitle}\" is past due and we have not seen it yet. Is anything getting in the way? Reply to this message and we will find the best option together.",
       "followUp3": "Hi 👋 A few days have passed since \"{dealTitle}\" was due. We want to help you resolve this stress-free: reply to this message and let us talk it through."
+    },
+    "vertical_gym": {
+      "name": "Gym: membership renewal",
+      "description": "Walks a membership renewal with a close, friendly tone: reminder before the due date, link or instructions to renew, and a warm follow-up. Built for neighborhood gyms; triggered by the team or the scheduler, never by the customer.",
+      "reminder": "Hi {memberName} 👋 A quick reminder that your \"{planName}\" plan is due for renewal on {renewalDate}. Want to renew and keep training with us? Reply to this message and we will help you.",
+      "linkMessage": "You can renew online here: {renewalUrl}. Already renewed? Thank you! 🙌 You can ignore this message — see you at the gym.",
+      "instructionsMessage": "To renew, just drop by the front desk whenever you like, or reply to this message and we will tell you how. Any questions about your plan?",
+      "followUp": "Hi again {memberName} 👋 We have not seen the renewal of your \"{planName}\" plan yet, and we want to keep training with you. Reply to this message and we will sort it out together."
+    },
+    "vertical_classes": {
+      "name": "Classes: reminder and spot",
+      "description": "Reminds about today's class and invites the student to confirm their spot, with a booking link or chat confirmation and a follow-up if they have not confirmed yet. Built for class studios; triggered by the team or the scheduler.",
+      "reminder": "Hi {studentName} 👋 A reminder about your class \"{className}\" today at {classTime}. Are you in? Reply to this message and we will save your spot.",
+      "linkMessage": "You can confirm your spot here: {bookingUrl}. Already confirmed? Thank you! 🙌 You can ignore this message — see you in class.",
+      "instructionsMessage": "Reply to this message with a \"yes\" and your spot is all set. Any questions about the class?",
+      "followUp": "Hi {studentName} 👋 Your class \"{className}\" is today at {classTime} and we have not seen your confirmation yet. There is still time! Reply to this message and we will save your spot."
+    },
+    "vertical_clinic": {
+      "name": "Clinic: appointment reminder",
+      "description": "Reminds about the appointment with a kind, careful tone, offers confirmation by link or chat, and follows up warmly if it is not confirmed yet (with the option to reschedule). Built for clinics; triggered by the team or the scheduler.",
+      "reminder": "Hi {patientName} 👋 A reminder about your appointment on {appointmentDate} at {appointmentTime}. Can you make it? Reply to this message to confirm.",
+      "linkMessage": "You can confirm your appointment here: {confirmationUrl}. Already confirmed? Thank you! 🙌 You can ignore this message — we look forward to seeing you.",
+      "instructionsMessage": "Reply to this message with a \"yes\" to confirm your appointment, or let us know if you need to reschedule. We are happy to help.",
+      "followUp": "Hi {patientName} 👋 Your appointment on {appointmentDate} is not confirmed yet. If you need to reschedule, reply to this message and we will find the best time together."
+    },
+    "vertical_shop": {
+      "name": "Shop: back in stock",
+      "description": "Announces that an out-of-stock product is available again, offers the purchase link or chat assistance, and follows up without pressure if there is no purchase yet. Built for neighborhood shops; triggered by the team or the scheduler.",
+      "reminder": "Hi {customerName} 👋 Good news! \"{productName}\" is back in stock. Want us to set one aside for you? Reply to this message and we will tell you how to buy it.",
+      "linkMessage": "You can buy it here: {productUrl}. Already ordered? Thank you! 🙌 You can ignore this message.",
+      "instructionsMessage": "Reply to this message and we will help with your order: we can set it aside, arrange delivery, or answer any questions.",
+      "followUp": "Hi {customerName} 👋 \"{productName}\" is still available, but only a few units are left. Would you like us to set one aside? Reply to this message and we will take care of it."
     }
   },
   "LibErrors": {

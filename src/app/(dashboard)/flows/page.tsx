@@ -16,6 +16,10 @@ import {
   HelpCircle,
   UserPlus,
   Banknote,
+  Dumbbell,
+  GraduationCap,
+  Stethoscope,
+  ShoppingBag,
   FileText,
 } from "lucide-react";
 
@@ -72,7 +76,15 @@ interface TemplateSummary {
   slug: string;
   name: string;
   description: string;
-  icon: "MessageSquare" | "HelpCircle" | "UserPlus";
+  icon:
+    | "MessageSquare"
+    | "HelpCircle"
+    | "UserPlus"
+    | "Banknote"
+    | "Dumbbell"
+    | "GraduationCap"
+    | "Stethoscope"
+    | "ShoppingBag";
   trigger_type: string;
   node_count: number;
 }
@@ -82,6 +94,10 @@ const TEMPLATE_ICONS = {
   HelpCircle,
   UserPlus,
   Banknote,
+  Dumbbell,
+  GraduationCap,
+  Stethoscope,
+  ShoppingBag,
 } as const;
 
 export default function FlowsPage() {
