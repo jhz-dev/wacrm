@@ -47,8 +47,15 @@ interface FakeState {
   dealUpdates: { id: unknown; payload: Record<string, unknown> }[]
   tagInserts: Record<string, unknown>[]
   contactTagUpserts: Record<string, unknown>[]
+  contactTagUpsertOpts: unknown[]
   contactTagDeletes: { contact_id: unknown; tag_id: unknown }[]
+  /** COUNT de mensajes customer que devuelve countCustomerTurns. */
+  customerMessageCount: number | null
   failAll: boolean
+  /** true ⇒ el insert de deal devuelve 23505 (carrera perdida). */
+  dealInsertConflict: boolean
+  /** true (todas) o nombre específico ⇒ insert de tag devuelve 23505. */
+  tagInsertConflict: boolean | string
 }
 
 function makeDb() {
@@ -63,27 +70,31 @@ function makeDb() {
     dealUpdates: [],
     tagInserts: [],
     contactTagUpserts: [],
+    contactTagUpsertOpts: [],
     contactTagDeletes: [],
+    customerMessageCount: null,
     failAll: false,
+    dealInsertConflict: false,
+    tagInsertConflict: false,
   }
   let seq = 0
   const fail = () => Promise.resolve({ data: null, error: { message: 'db down' } })
+  const DUP = { code: '23505', message: 'duplicate key value violates unique constraint' }
 
   const db = {
     from: (table: string) => {
       if (state.failAll) {
-        const broken = {
-          select: () => broken,
-          eq: () => broken,
-          order: () => broken,
-          limit: () => fail(),
-          maybeSingle: () => fail(),
-          single: () => fail(),
-          insert: () => broken,
-          update: () => broken,
-          upsert: () => fail(),
-          delete: () => broken,
-        }
+        const broken: Record<string, unknown> = {}
+        broken.select = () => broken
+        broken.eq = () => broken
+        broken.order = () => broken
+        broken.limit = () => fail()
+        broken.maybeSingle = () => fail()
+        broken.single = () => fail()
+        broken.insert = () => broken
+        broken.update = () => broken
+        broken.upsert = () => fail()
+        broken.delete = () => broken
         return broken
       }
       switch (table) {
@@ -119,27 +130,57 @@ function makeDb() {
               }),
             }),
           }
-        case 'deals':
+        case 'messages':
+          // countCustomerTurns: .select('id',{count,head}).eq().eq()
           return {
             select: () => ({
               eq: () => ({
-                eq: () => ({
-                  eq: () => ({
-                    order: () => ({
-                      limit: () => ({
-                        maybeSingle: () =>
-                          Promise.resolve({ data: state.deals[0] ?? null, error: null }),
-                      }),
-                    }),
+                eq: () =>
+                  Promise.resolve({
+                    data: null,
+                    count: state.customerMessageCount,
+                    error: null,
                   }),
-                }),
               }),
             }),
+          }
+        case 'deals': {
+          // SELECT fiel: acumula los .eq() y los evalúa contra las filas.
+          const filters: Record<string, unknown> = {}
+          const selectChain: Record<string, unknown> = {}
+          selectChain.select = () => selectChain
+          selectChain.eq = (col: string, val: unknown) => {
+            filters[col] = val
+            return selectChain
+          }
+          selectChain.order = () => selectChain
+          selectChain.limit = () => selectChain
+          selectChain.maybeSingle = () => {
+            const match = state.deals.find((d) =>
+              Object.entries(filters).every(([k, v]) => d[k] === v),
+            )
+            return Promise.resolve({ data: match ?? null, error: null })
+          }
+          return {
+            select: () => selectChain,
             insert: (row: Record<string, unknown>) => {
               const id = `deal-${++seq}`
               state.dealInserts.push(row)
+              if (state.dealInsertConflict) {
+                // Simula que un dispatch concurrente ya insertó el ganador.
+                state.deals.push({ ...row, id })
+                return {
+                  select: () => ({
+                    maybeSingle: () => Promise.resolve({ data: null, error: DUP }),
+                  }),
+                }
+              }
               state.deals.push({ ...row, id })
-              return Promise.resolve({ data: { id }, error: null })
+              return {
+                select: () => ({
+                  maybeSingle: () => Promise.resolve({ data: { id }, error: null }),
+                }),
+              }
             },
             update: (payload: Record<string, unknown>) => ({
               eq: (_col: string, id: unknown) => {
@@ -148,14 +189,33 @@ function makeDb() {
               },
             }),
           }
+        }
         case 'tags': {
-          const chain = {
+          const conflict = (name: unknown) =>
+            state.tagInsertConflict === true || state.tagInsertConflict === name
+          return {
+            // loadTemperatureTagIds / getCurrentTemperature:
+            // .select('id, name').eq('account_id', X) → filas de la cuenta.
             select: () => ({
-              eq: () => Promise.resolve({ data: state.tags, error: null }),
+              eq: (col: string, val: unknown) => {
+                const rows =
+                  col === 'account_id'
+                    ? state.tags.filter((t) => t.account_id === val)
+                    : state.tags
+                return Promise.resolve({ data: rows, error: null })
+              },
             }),
             insert: (row: Record<string, unknown>) => {
               const id = `tag-${++seq}`
               state.tagInserts.push(row)
+              if (conflict(row.name)) {
+                state.tags.push({ ...row, id }) // el ganador concurrente
+                return {
+                  select: () => ({
+                    maybeSingle: () => Promise.resolve({ data: null, error: DUP }),
+                  }),
+                }
+              }
               state.tags.push({ ...row, id })
               return {
                 select: () => ({
@@ -164,22 +224,38 @@ function makeDb() {
               }
             },
           }
-          return chain
         }
         case 'contact_tags':
           return {
+            // getCurrentTemperature: .select('tag_id').eq('contact_id', X)
             select: () => ({
-              eq: () => Promise.resolve({ data: state.contactTags, error: null }),
+              eq: (col: string, val: unknown) => {
+                const rows =
+                  col === 'contact_id'
+                    ? state.contactTags.filter((ct) => ct.contact_id === val)
+                    : state.contactTags
+                return Promise.resolve({ data: rows, error: null })
+              },
             }),
-            upsert: (row: Record<string, unknown>) => {
+            upsert: (row: Record<string, unknown>, opts: unknown) => {
               state.contactTagUpserts.push(row)
-              state.contactTags.push(row)
+              state.contactTagUpsertOpts.push(opts)
+              if (
+                !state.contactTags.some(
+                  (ct) => ct.contact_id === row.contact_id && ct.tag_id === row.tag_id,
+                )
+              ) {
+                state.contactTags.push(row)
+              }
               return Promise.resolve({ error: null })
             },
             delete: () => ({
               eq: (_c: string, contactId: unknown) => ({
                 eq: (_c2: string, tagId: unknown) => {
                   state.contactTagDeletes.push({ contact_id: contactId, tag_id: tagId })
+                  state.contactTags = state.contactTags.filter(
+                    (ct) => !(ct.contact_id === contactId && ct.tag_id === tagId),
+                  )
                   return Promise.resolve({ error: null })
                 },
               }),
@@ -378,9 +454,9 @@ describe('qualifyLead — gate de frecuencia/cambio + budget + tracking (FIX 1)'
     const { db, state } = makeDb()
     // Contacto ya etiquetado lead_frio.
     state.tags = [
-      { id: 'tag-frio', name: 'lead_frio' },
-      { id: 'tag-tibio', name: 'lead_tibio' },
-      { id: 'tag-caliente', name: 'lead_caliente' },
+      { id: 'tag-frio', name: 'lead_frio', account_id: 'acct-1' },
+      { id: 'tag-tibio', name: 'lead_tibio', account_id: 'acct-1' },
+      { id: 'tag-caliente', name: 'lead_caliente', account_id: 'acct-1' },
     ]
     state.contactTags = [{ contact_id: 'contact-1', tag_id: 'tag-frio' }]
     await qualifyLead({
@@ -518,9 +594,45 @@ describe('ensureTemperatureTags — tags idempotentes', () => {
 
   it('match case-insensitive: «Lead_Caliente» existente se reutiliza', async () => {
     const { db, state } = makeDb()
-    state.tags = [{ id: 'tag-x', name: 'Lead_Caliente' }]
+    state.tags = [{ id: 'tag-x', name: 'Lead_Caliente', account_id: 'acct-1' }]
     const ids = await ensureTemperatureTags(db, 'acct-1', 'user-1')
     expect(ids.get('lead_caliente')).toBe('tag-x')
     expect(state.tagInserts.map((t) => t.name)).not.toContain('lead_caliente')
+  })
+})
+
+describe('carreras concurrentes — 23505 → upsert post-conflicto (FIX 2)', () => {
+  const RESULT = {
+    score: 75,
+    razones: ['pidió precio'],
+    sugerencia: 'crear_deal' as const,
+    tags: ['lead_caliente'],
+  }
+
+  it('deal: insert choca con 23505 → re-SELECT del ganador y update, sin duplicar', async () => {
+    const { db, state } = makeDb()
+    state.dealInsertConflict = true
+    const out = await createOrUpdateLeadDeal(db, { ...BASE, result: RESULT })
+    // Un solo intent de insert (el perdedor), una sola fila (la del ganador).
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.deals).toHaveLength(1)
+    // Tradujo la violación a update del ganador y reporta created:false.
+    expect(out).not.toBeNull()
+    expect(out!.created).toBe(false)
+    expect(out!.dealId).toBe(state.deals[0].id)
+    expect(state.dealUpdates).toHaveLength(1)
+  })
+
+  it('tags: insert choca con 23505 → recarga y recupera ids del ganador, sin duplicar', async () => {
+    const { db, state } = makeDb()
+    state.tagInsertConflict = true
+    const ids = await ensureTemperatureTags(db, 'acct-1', 'user-1')
+    // Las tres tags resueltas (recuperadas del ganador concurrente).
+    expect(ids.get('lead_caliente')).toBeTruthy()
+    expect(ids.get('lead_tibio')).toBeTruthy()
+    expect(ids.get('lead_frio')).toBeTruthy()
+    // Un insert por tag (perdedor) y una fila por tag (ganador) — sin duplicar.
+    expect(state.tagInserts).toHaveLength(3)
+    expect(state.tags).toHaveLength(3)
   })
 })

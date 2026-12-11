@@ -264,43 +264,86 @@ export function parseQualificationJson(
 // ------------------------------------------------------------
 
 /**
- * Get-or-create idempotente de las tres tags de temperatura de la
- * cuenta. Match por nombre case-insensitive (mismo criterio que
- * resolve-import-tags); devuelve name → tag_id. Best-effort: un fallo
- * de insert deja esa tag ausente del mapa, sin lanzar.
+ * Lee las tags de temperatura YA existentes de la cuenta (name→id,
+ * match case-insensitive). Fail-safe: cualquier error ⇒ mapa vacío.
  */
-export async function ensureTemperatureTags(
+async function loadTemperatureTagIds(
   db: SupabaseClient,
   accountId: string,
-  userId: string,
 ): Promise<Map<string, string>> {
   const ids = new Map<string, string>()
-  const { data, error } = await db
-    .from('tags')
-    .select('id, name')
-    .eq('account_id', accountId)
-  if (!error && Array.isArray(data)) {
+  try {
+    const { data, error } = await db
+      .from('tags')
+      .select('id, name')
+      .eq('account_id', accountId)
+    if (error || !Array.isArray(data)) return ids
     for (const row of data as { id: string; name: string }[]) {
       const key = String(row.name).trim().toLowerCase()
       if ((TEMPERATURE_TAGS as readonly string[]).includes(key) && !ids.has(key)) {
         ids.set(key, row.id)
       }
     }
+  } catch {
+    // best-effort: mapa vacío
   }
+  return ids
+}
+
+/**
+ * Get-or-create idempotente de las tres tags de temperatura de la
+ * cuenta. Match por nombre case-insensitive (mismo criterio que
+ * resolve-import-tags); devuelve name → tag_id.
+ *
+ * A prueba de carreras (FIX 2): el unique index partial
+ * `uq_tags_lead_temperature` (migración 070) hace que dos dispatches
+ * concurrentes que intenten crear la misma tag choquen — el segundo
+ * insert muere con 23505. Acá traducimos esa violación a una recarga
+ * post-conflicto que recupera el id del ganador, sin duplicar.
+ * Best-effort: un fallo no-23505 deja esa tag ausente del mapa.
+ */
+export async function ensureTemperatureTags(
+  db: SupabaseClient,
+  accountId: string,
+  userId: string,
+): Promise<Map<string, string>> {
+  const ids = await loadTemperatureTagIds(db, accountId)
+  let raced = false
 
   for (const name of TEMPERATURE_TAGS) {
     if (ids.has(name)) continue
-    const { data: created, error: insErr } = await db
-      .from('tags')
-      .insert({
-        user_id: userId,
-        account_id: accountId,
-        name,
-        color: TEMPERATURE_COLORS[name],
-      })
-      .select('id')
-      .maybeSingle()
-    if (!insErr && created?.id) ids.set(name, created.id)
+    try {
+      const { data: created, error: insErr } = await db
+        .from('tags')
+        .insert({
+          user_id: userId,
+          account_id: accountId,
+          name,
+          color: TEMPERATURE_COLORS[name],
+        })
+        .select('id')
+        .maybeSingle()
+      if (!insErr && created?.id) {
+        ids.set(name, created.id)
+        continue
+      }
+      if (insErr && (insErr as { code?: string }).code === '23505') {
+        raced = true
+        continue
+      }
+      // Otro error: best-effort, la tag queda ausente.
+    } catch {
+      raced = true
+    }
+  }
+
+  if (raced) {
+    // Un dispatch concurrente ganó al menos un insert: recargamos para
+    // obtener los ids autoritativos (la DB ya tiene las filas del ganador).
+    const reloaded = await loadTemperatureTagIds(db, accountId)
+    for (const [name, id] of reloaded) {
+      if (!ids.has(name)) ids.set(name, id)
+    }
   }
   return ids
 }
@@ -441,19 +484,45 @@ export async function createOrUpdateLeadDeal(
       return { dealId: existing.id, created: false }
     }
 
-    const { data: created, error: insErr } = await db.from('deals').insert({
-      account_id: accountId,
-      user_id: acct.owner_user_id,
-      pipeline_id: pipeline.id,
-      stage_id: stage.id,
-      contact_id: contactId,
-      conversation_id: conversationId,
-      title: LEAD_DEAL_TITLE,
-      value: 0,
-      currency: acct.default_currency ?? 'USD',
-      status: 'open',
-      notes,
-    })
+    const { data: created, error: insErr } = await db
+      .from('deals')
+      .insert({
+        account_id: accountId,
+        user_id: acct.owner_user_id,
+        pipeline_id: pipeline.id,
+        stage_id: stage.id,
+        contact_id: contactId,
+        conversation_id: conversationId,
+        title: LEAD_DEAL_TITLE,
+        value: 0,
+        currency: acct.default_currency ?? 'USD',
+        status: 'open',
+        notes,
+      })
+      .select('id')
+      .maybeSingle()
+    if (insErr && (insErr as { code?: string }).code === '23505') {
+      // Perdimos una carrera contra un dispatch concurrente
+      // (uq_deals_lead_whatsapp, migración 070): el deal ganador ya
+      // existe. Re-SELECT y lo actualizamos en vez de duplicar.
+      const { data: winner } = await db
+        .from('deals')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('contact_id', contactId)
+        .eq('title', LEAD_DEAL_TITLE)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      if (winner) {
+        await db
+          .from('deals')
+          .update({ notes, updated_at: new Date().toISOString() })
+          .eq('id', winner.id)
+        return { dealId: winner.id, created: false }
+      }
+      return null
+    }
     if (insErr) {
       console.warn('[ai qualification] creación de deal falló:', insErr)
       return null
