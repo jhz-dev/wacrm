@@ -31,8 +31,8 @@ import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
 
-const MIGRATION_NAME = "065_wompi_byoa.sql";
-const HARDENING_NAME = "066_wompi_byoa_hardening.sql";
+const MIGRATION_NAME = "077_wompi_byoa.sql";
+const HARDENING_NAME = "078_wompi_byoa_hardening.sql";
 
 const BYOA_TABLES = ["wompi_configs", "payment_links"] as const;
 
@@ -119,12 +119,12 @@ describe("migration ordering", () => {
     const idx = names.indexOf(MIGRATION_NAME);
     // 064 (checkout_sessions) is built on a parallel branch; on that
     // branch the predecessor is 064, here it is still 063.
-    expect(names[idx - 1]).toMatch(/^06[34]_/);
+    expect(names[idx - 1]).toMatch(/^076_/);
     expect(names.indexOf(HARDENING_NAME)).toBe(idx + 1);
   });
 });
 
-describe("065_wompi_byoa migration", () => {
+describe("077_wompi_byoa migration", () => {
   describe("wompi_configs", () => {
     it("is created idempotently", () => {
       expect(norm(readMigration())).toContain(
@@ -290,7 +290,7 @@ describe("065_wompi_byoa migration", () => {
   });
 });
 
-describe("066_wompi_byoa_hardening migration", () => {
+describe("078_wompi_byoa_hardening migration", () => {
   it("documents the pre-existing ai_configs (029) SELECT debt without touching it", () => {
     const sql = readHardening();
     expect(sql).toMatch(/ai_configs/i);

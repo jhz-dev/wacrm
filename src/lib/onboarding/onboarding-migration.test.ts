@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
-const MIGRATION_NAME = "071_onboarding_state.sql";
+const MIGRATION_NAME = "083_onboarding_state.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");

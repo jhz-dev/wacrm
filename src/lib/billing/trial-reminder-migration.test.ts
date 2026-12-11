@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
-const MIGRATION_NAME = "072_trial_reminder_notifications.sql";
+const MIGRATION_NAME = "084_trial_reminder_notifications.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");

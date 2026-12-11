@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { generateReply } from './generate'
 import type { AiConfig, ChatMessage } from './types'
 
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}))
+
 // Vision-specific coverage for generateReply: per-provider part
 // serialization, content-based model routing (text model → vision
 // fallback) and the never-crash strip path. The provider wire shapes

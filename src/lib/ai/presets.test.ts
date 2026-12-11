@@ -11,6 +11,10 @@ import { generateReply } from './generate'
 import { HANDOFF_SENTINEL, buildSystemPrompt } from './defaults'
 import type { AiConfig } from './types'
 
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}))
+
 // The openai-compatible adapter runs every request through the SSRF
 // guard, which does a real DNS lookup for openrouter.ai. Pin the lookup
 // to a public IP so the integration test below exercises the full guard

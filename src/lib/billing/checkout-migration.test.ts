@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
 
-const MIGRATION_NAME = "064_checkout_sessions.sql";
+const MIGRATION_NAME = "076_checkout_sessions.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");
@@ -30,14 +30,14 @@ function norm(sql: string): string {
   return sql.replace(/\s+/g, " ").toLowerCase();
 }
 
-describe("064_checkout_sessions migration", () => {
+describe("076_checkout_sessions migration", () => {
   it("exists and is the next migration after 063", () => {
     const names = readdirSync(migrationsDir)
       .filter((n) => n.endsWith(".sql"))
       .sort();
     expect(names).toContain(MIGRATION_NAME);
     const idx = names.indexOf(MIGRATION_NAME);
-    expect(names[idx - 1]).toMatch(/^063_/);
+    expect(names[idx - 1]).toMatch(/^075_/);
   });
 
   it("creates checkout_sessions idempotently", () => {

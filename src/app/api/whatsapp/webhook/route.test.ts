@@ -1387,7 +1387,7 @@ describe('inbound webhook: photo AI dispatch (vision)', () => {
           caption: 'el comprobante',
           // The durable chat-media mirror URL rides along so the vision
           // leg can skip re-downloading from Meta (FIX 4b).
-          mediaUrl: expect.stringContaining('https://cdn.test/chat-media/'),
+          mediaUrl: expect.stringContaining("/api/media/chat-media/"),
         }),
       }),
     )

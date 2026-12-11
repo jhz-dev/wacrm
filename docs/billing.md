@@ -26,10 +26,10 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 
 | Capa | Archivo | Qué hace |
 | --- | --- | --- |
-| Schema + RPCs + seed de planes | `supabase/migrations/061_billing_saas.sql` | `plans`, `subscriptions`, `usage_counters`, `billing_invoices`, `wompi_events` |
-| Trial desde el signup + grants | `supabase/migrations/062_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
-| Estado de dunning | `supabase/migrations/063_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
-| Estado 3DS | `supabase/migrations/064_checkout_sessions.sql` | `checkout_sessions` |
+| Schema + RPCs + seed de planes | `supabase/migrations/073_billing_saas.sql` | `plans`, `subscriptions`, `usage_counters`, `billing_invoices`, `wompi_events` |
+| Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
+| Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
+| Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
 | Tipos y constantes | `src/lib/billing/types.ts` | enums espejo, `DUNNING_OFFSET_DAYS`, `MAX_CHARGE_ATTEMPTS` |
 | Catálogo TS | `src/lib/billing/plans.ts` | espejo del seed (validado por `plans.test.ts`) |
 | Lectura de suscripción / gating | `src/lib/billing/subscription.ts`, `require-module.ts` | `getCurrentSubscription`, `hasModule`, `requireModule` |

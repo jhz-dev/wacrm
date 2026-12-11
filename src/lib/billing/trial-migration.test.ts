@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
-const MIGRATION_NAME = "062_billing_trial_grants.sql";
+const MIGRATION_NAME = "074_billing_trial_grants.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");
@@ -48,14 +48,14 @@ function functionBody(name: string): string {
   return norm(sql.slice(bodyStart + 2, bodyEnd));
 }
 
-describe("062_billing_trial_grants migration", () => {
+describe("074_billing_trial_grants migration", () => {
   it("exists and is the next migration after 061", () => {
     const names = readdirSync(migrationsDir)
       .filter((n) => n.endsWith(".sql"))
       .sort();
     expect(names).toContain(MIGRATION_NAME);
     const idx = names.indexOf(MIGRATION_NAME);
-    expect(names[idx - 1]).toMatch(/^061_/);
+    expect(names[idx - 1]).toMatch(/^073_/);
   });
 
   describe("trigger de trial en signup", () => {

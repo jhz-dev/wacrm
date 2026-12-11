@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
-const MIGRATION_NAME = "063_billing_dunning.sql";
+const MIGRATION_NAME = "075_billing_dunning.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");
@@ -17,14 +17,14 @@ function norm(sql: string): string {
   return sql.replace(/\s+/g, " ").toLowerCase();
 }
 
-describe("063_billing_dunning migration", () => {
+describe("075_billing_dunning migration", () => {
   it("exists and is the next migration after 062", () => {
     const names = readdirSync(migrationsDir)
       .filter((n) => n.endsWith(".sql"))
       .sort();
     expect(names).toContain(MIGRATION_NAME);
     const idx = names.indexOf(MIGRATION_NAME);
-    expect(names[idx - 1]).toMatch(/^062_/);
+    expect(names[idx - 1]).toMatch(/^074_/);
   });
 
   it.each([

@@ -1,5 +1,5 @@
 /**
- * Verificación estática de 070_lead_qualification_unique (molde:
+ * Verificación estática de 082_lead_qualification_unique (molde:
  * reminder-idempotency-migration.test.ts — la suite corre sin DB viva,
  * la migración se parsea como texto). Fija el cinturón DB-level de
  * idempotencia de los efectos de calificación de leads (K1b FIX 2):
@@ -28,12 +28,12 @@ const sql = readFileSync(
     process.cwd(),
     "supabase",
     "migrations",
-    "070_lead_qualification_unique.sql",
+    "082_lead_qualification_unique.sql",
   ),
   "utf8",
 );
 
-describe("070_lead_qualification_unique — tags", () => {
+describe("082_lead_qualification_unique — tags", () => {
   it("CREATE UNIQUE INDEX IF NOT EXISTS uq_tags_lead_temperature sobre tags", () => {
     expect(sql).toMatch(
       /CREATE UNIQUE INDEX IF NOT EXISTS uq_tags_lead_temperature\s+ON tags/,
@@ -51,7 +51,7 @@ describe("070_lead_qualification_unique — tags", () => {
   });
 });
 
-describe("070_lead_qualification_unique — deals", () => {
+describe("082_lead_qualification_unique — deals", () => {
   it("CREATE UNIQUE INDEX IF NOT EXISTS uq_deals_lead_whatsapp sobre deals", () => {
     expect(sql).toMatch(
       /CREATE UNIQUE INDEX IF NOT EXISTS uq_deals_lead_whatsapp\s+ON deals/,

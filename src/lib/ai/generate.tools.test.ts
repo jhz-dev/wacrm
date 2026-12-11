@@ -18,6 +18,10 @@
  *   - El handoff sentinel se parsea igual en la respuesta final.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}))
 import { generateReply } from './generate'
 import { TOOLS_MAX_ITERATIONS } from './defaults'
 import type { AiConfig, ToolDefinition } from './types'

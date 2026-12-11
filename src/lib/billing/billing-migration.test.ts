@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
 
-const MIGRATION_NAME = "061_billing_saas.sql";
+const MIGRATION_NAME = "073_billing_saas.sql";
 
 function readMigration(): string {
   return readFileSync(join(migrationsDir, MIGRATION_NAME), "utf8");
@@ -34,14 +34,14 @@ function norm(sql: string): string {
   return sql.replace(/\s+/g, " ").toLowerCase();
 }
 
-describe("061_billing_saas migration", () => {
-  it("exists and is the next migration after 060", () => {
+describe("073_billing_saas migration", () => {
+  it("exists and is the first migration after the upstream chain (069)", () => {
     const names = readdirSync(migrationsDir)
       .filter((n) => n.endsWith(".sql"))
       .sort();
     expect(names).toContain(MIGRATION_NAME);
     const idx = names.indexOf(MIGRATION_NAME);
-    expect(names[idx - 1]).toMatch(/^060_/);
+    expect(names[idx - 1]).toMatch(/^069_/);
   });
 
   describe("enum types", () => {

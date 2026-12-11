@@ -1,5 +1,5 @@
 /**
- * Verificación estática de 067_payment_links_idempotency (molde:
+ * Verificación estática de 079_payment_links_idempotency (molde:
  * byoa-migration.test.ts — la suite corre sin DB viva, así que la
  * migración se parsea como texto). Fija las decisiones H5c:
  *
@@ -15,11 +15,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const sql = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "067_payment_links_idempotency.sql"),
+  join(process.cwd(), "supabase", "migrations", "079_payment_links_idempotency.sql"),
   "utf8",
 );
 
-describe("067_payment_links_idempotency", () => {
+describe("079_payment_links_idempotency", () => {
   it("agrega request_id UUID nullable (sin NOT NULL)", () => {
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS request_id UUID\s*;/);
   });
@@ -38,25 +38,25 @@ describe("067_payment_links_idempotency", () => {
 });
 
 /**
- * Verificación estática de 068_payment_link_notifications (T3B.4):
+ * Verificación estática de 080_payment_link_notifications (T3B.4):
  * el CHECK cerrado de notifications.type (027→063) necesita el tipo
  * 'payment_link_paid' para la alerta in-app al negocio cuando un
  * link BYOA se paga. Molde: dunning-migration.test.ts.
  */
 const sql068 = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "068_payment_link_notifications.sql"),
+  join(process.cwd(), "supabase", "migrations", "080_payment_link_notifications.sql"),
   "utf8",
 );
 
-describe("068_payment_link_notifications", () => {
+describe("080_payment_link_notifications", () => {
   it("existe y es la siguiente migración después de 067", () => {
     const migrationsDir = join(process.cwd(), "supabase", "migrations");
     const names = readdirSync(migrationsDir)
       .filter((n) => n.endsWith(".sql"))
       .sort();
-    expect(names).toContain("068_payment_link_notifications.sql");
-    const idx = names.indexOf("068_payment_link_notifications.sql");
-    expect(names[idx - 1]).toMatch(/^067_/);
+    expect(names).toContain("080_payment_link_notifications.sql");
+    const idx = names.indexOf("080_payment_link_notifications.sql");
+    expect(names[idx - 1]).toMatch(/^079_/);
   });
 
   it("extiende el CHECK de notifications.type preservando los tipos previos", () => {

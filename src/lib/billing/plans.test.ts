@@ -14,7 +14,7 @@ import { PLANS, TRIAL_DAYS, getPlan } from "./plans";
 import { isModuleId, isPlanId } from "./types";
 
 const seedSql = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "061_billing_saas.sql"),
+  join(process.cwd(), "supabase", "migrations", "073_billing_saas.sql"),
   "utf8",
 );
 

@@ -1,5 +1,5 @@
 /**
- * Verificación estática de 069_collections_reminder_unique (molde:
+ * Verificación estática de 081_collections_reminder_unique (molde:
  * migration.test.ts — la suite corre sin DB viva, la migración se
  * parsea como texto). Fija el cinturón DB-level de idempotencia de
  * scheduleCollectionReminders (review I2c FIX 2):
@@ -26,11 +26,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const sql = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "069_collections_reminder_unique.sql"),
+  join(process.cwd(), "supabase", "migrations", "081_collections_reminder_unique.sql"),
   "utf8",
 );
 
-describe("069_collections_reminder_unique", () => {
+describe("081_collections_reminder_unique", () => {
   it("CREATE UNIQUE INDEX IF NOT EXISTS sobre automations", () => {
     expect(sql).toMatch(
       /CREATE UNIQUE INDEX IF NOT EXISTS uq_automations_collections_reminder\s+ON automations/,
