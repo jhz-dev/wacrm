@@ -1,4 +1,66 @@
 {
+  "Onboarding": {
+    "pageTitle": "Configure sua conta",
+    "pageSubtitle": "Três passos recomendados para a IA começar a atender seus clientes. Você pode pular e concluir depois.",
+    "stepOf": "Passo {current} de {total}",
+    "skip": "Pular por enquanto",
+    "skipping": "Pulando…",
+    "continue": "Continuar",
+    "back": "Voltar",
+    "retry": "Tentar novamente",
+    "loadFailed": "Não conseguimos carregar a configuração inicial.",
+    "skipFailed": "Não conseguimos pular o assistente. Tente novamente.",
+    "steps": {
+      "whatsapp": {
+        "title": "Conecte seu WhatsApp",
+        "description": "Vincule o número do WhatsApp Business onde seus clientes escrevem.",
+        "action": "Abrir ajustes do WhatsApp",
+        "done": "WhatsApp conectado",
+        "pending": "Ainda não conectado"
+      },
+      "payments": {
+        "title": "Conecte o Wompi",
+        "description": "Cadastre suas chaves do Wompi (BYOA) para criar links de pagamento e conciliar automaticamente.",
+        "action": "Abrir ajustes de pagamentos",
+        "done": "Wompi conectado",
+        "pending": "Ainda não conectado"
+      },
+      "vertical": {
+        "title": "Escolha o tipo de negócio",
+        "description": "Semeamos sua base de conhecimento com as perguntas típicas do seu ramo e criamos um fluxo inicial pronto para editar.",
+        "businessNameLabel": "Nome do negócio",
+        "businessNamePlaceholder": "Ex.: Academia Norte",
+        "confirm": "Confirmar e concluir",
+        "confirming": "Configurando…",
+        "done": "Negócio configurado",
+        "pending": "Escolha uma opção para continuar",
+        "partialWarning": "Pronto, mas algumas ações opcionais falharam. Você pode refazê-las depois em Fluxos e Conhecimento IA sem duplicar nada."
+      }
+    },
+    "verticals": {
+      "gym": {
+        "name": "Academia",
+        "description": "Planos, aulas, horários e renovações."
+      },
+      "classes": {
+        "name": "Aulas e cursos",
+        "description": "Vagas, horários, níveis e matrículas."
+      },
+      "clinic": {
+        "name": "Consultório",
+        "description": "Consultas, especialidades e lembretes."
+      },
+      "shop": {
+        "name": "Loja",
+        "description": "Catálogo, pedidos, envios e pagamentos."
+      }
+    },
+    "finished": {
+      "title": "Tudo pronto!",
+      "description": "Sua conta está configurada. Quando um cliente escrever no WhatsApp, a IA responderá com as informações do seu negócio.",
+      "action": "Ir para o painel"
+    }
+  },
   "LoginPage": {
     "titleAccept": "Entre para aceitar",
     "titleWelcome": "Bem-vindo de volta",

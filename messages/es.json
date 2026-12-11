@@ -1,4 +1,66 @@
 {
+  "Onboarding": {
+    "pageTitle": "Configura tu cuenta",
+    "pageSubtitle": "Tres pasos recomendados para que la IA empiece a atender a tus clientes. Puedes omitirlos y completarlos después.",
+    "stepOf": "Paso {current} de {total}",
+    "skip": "Omitir por ahora",
+    "skipping": "Omitiendo…",
+    "continue": "Continuar",
+    "back": "Volver",
+    "retry": "Reintentar",
+    "loadFailed": "No pudimos cargar la configuración inicial.",
+    "skipFailed": "No pudimos omitir el asistente. Inténtalo de nuevo.",
+    "steps": {
+      "whatsapp": {
+        "title": "Conecta tu WhatsApp",
+        "description": "Vincula el número de WhatsApp Business donde te escriben tus clientes.",
+        "action": "Abrir ajustes de WhatsApp",
+        "done": "WhatsApp conectado",
+        "pending": "Sin conectar todavía"
+      },
+      "payments": {
+        "title": "Conecta Wompi",
+        "description": "Carga tus llaves de Wompi (BYOA) para crear links de pago y conciliar automáticamente.",
+        "action": "Abrir ajustes de pagos",
+        "done": "Wompi conectado",
+        "pending": "Sin conectar todavía"
+      },
+      "vertical": {
+        "title": "Elige tu tipo de negocio",
+        "description": "Sembramos tu base de conocimiento con las preguntas típicas de tu rubro y creamos un flujo inicial listo para editar.",
+        "businessNameLabel": "Nombre del negocio",
+        "businessNamePlaceholder": "Ej.: Gimnasio Norte",
+        "confirm": "Confirmar y terminar",
+        "confirming": "Configurando…",
+        "done": "Negocio configurado",
+        "pending": "Elige una opción para continuar",
+        "partialWarning": "Listo, pero algunas acciones opcionales fallaron. Puedes rehacerlas después desde Flujos y Conocimiento IA sin duplicar nada."
+      }
+    },
+    "verticals": {
+      "gym": {
+        "name": "Gimnasio",
+        "description": "Planes, clases, horarios y renovaciones."
+      },
+      "classes": {
+        "name": "Clases y cursos",
+        "description": "Cupos, horarios, niveles e inscripciones."
+      },
+      "clinic": {
+        "name": "Consultorio",
+        "description": "Citas, especialidades y recordatorios."
+      },
+      "shop": {
+        "name": "Tienda",
+        "description": "Catálogo, pedidos, envíos y pagos."
+      }
+    },
+    "finished": {
+      "title": "¡Todo listo!",
+      "description": "Tu cuenta quedó configurada. Cuando un cliente escriba por WhatsApp, la IA responderá con la información de tu negocio.",
+      "action": "Ir al dashboard"
+    }
+  },
   "LoginPage": {
     "titleAccept": "Inicia sesión para aceptar",
     "titleWelcome": "Bienvenido de nuevo",
