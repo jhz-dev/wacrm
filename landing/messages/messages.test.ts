@@ -1,0 +1,131 @@
+// ============================================================
+// Paridad del subconjunto de mensajes del landing.
+//
+// El landing mantiene SU propio catálogo (landing/messages/*.json)
+// con solo los namespaces que usa: `Marketing` (landing, pricing,
+// shell) y `Collections.thanks` (/gracias). Este test es el análogo
+// reducido del src/i18n/messages.test.ts del app:
+//
+//   1. Los 4 idiomas (en/es/pt/ko) tienen EXACTAMENTE las mismas
+//      claves — sin faltantes ni huérfanas.
+//   2. Los placeholders ICU ({year}, {price}, {days}, {max}) son
+//      idénticos entre idiomas: el subconjunto no usa plurales ni
+//      rich-text tags, así que basta comparar el conjunto de
+//      argumentos de cada string.
+//   3. El subconjunto no crece de más: solo Marketing +
+//      Collections.thanks (nada de namespaces del dashboard).
+//   4. Las claves dinámicas que los componentes expanden
+//      (`modules.${mod}`, `valueProps.${key}.*`,
+//      `howItWorks.stepN*`, `cta.assurance*`) existen en el
+//      catálogo: una clave ausente se renderizaría como keypath
+//      crudo en el sitio público.
+// ============================================================
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import { MODULE_IDS } from '@/lib/billing/types';
+
+const MESSAGES_DIR = join(process.cwd(), 'messages');
+const LOCALES = ['en', 'es', 'pt', 'ko'] as const;
+const SOURCE_LOCALE = 'en';
+
+type Catalogue = Record<string, unknown>;
+
+function loadCatalogue(locale: string): Catalogue {
+  return JSON.parse(readFileSync(join(MESSAGES_DIR, `${locale}.json`), 'utf8'));
+}
+
+function loadLeaves(locale: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (node: unknown, path: string) => {
+    if (node && typeof node === 'object' && !Array.isArray(node)) {
+      for (const [k, v] of Object.entries(node)) {
+        walk(v, path ? `${path}.${k}` : k);
+      }
+      return;
+    }
+    out.set(path, typeof node === 'string' ? node : String(node));
+  };
+  walk(loadCatalogue(locale), '');
+  return out;
+}
+
+/** Argumentos ICU simples del subconjunto: {year}, {price}, {days}, {max}. */
+function icuArgs(message: string): string[] {
+  return [...message.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)]
+    .map((m) => m[1])
+    .sort();
+}
+
+describe('subconjunto de mensajes del landing', () => {
+  it('contiene exactamente los namespaces Marketing y Collections.thanks', () => {
+    for (const locale of LOCALES) {
+      const catalogue = loadCatalogue(locale);
+      expect(Object.keys(catalogue).sort(), `${locale}.json namespaces`).toEqual(
+        ['Collections', 'Marketing'],
+      );
+      expect(Object.keys(catalogue.Collections as Catalogue), `${locale}.json Collections`).toEqual([
+        'thanks',
+      ]);
+    }
+  });
+
+  const source = loadLeaves(SOURCE_LOCALE);
+
+  it.each(LOCALES.filter((l) => l !== SOURCE_LOCALE))(
+    '%s.json cubre todas las claves de en.json, sin huérfanas',
+    (locale) => {
+      const keys = new Set(loadLeaves(locale).keys());
+      const missing = [...source.keys()].filter((k) => !keys.has(k)).sort();
+      const orphaned = [...keys].filter((k) => !source.has(k)).sort();
+      expect(missing, `${locale}.json missing keys`).toEqual([]);
+      expect(orphaned, `${locale}.json orphaned keys`).toEqual([]);
+    },
+  );
+
+  it.each(LOCALES.filter((l) => l !== SOURCE_LOCALE))(
+    '%s.json conserva cada {argumento} ICU de en.json',
+    (locale) => {
+      const translated = loadLeaves(locale);
+      const mismatches: string[] = [];
+      for (const [key, en] of source) {
+        const tr = translated.get(key);
+        if (tr === undefined) continue; // reportado por el test de claves
+        if (JSON.stringify(icuArgs(en)) !== JSON.stringify(icuArgs(tr))) {
+          mismatches.push(`${key}: en ${JSON.stringify(icuArgs(en))} vs ${locale} ${JSON.stringify(icuArgs(tr))}`);
+        }
+      }
+      expect(mismatches, `${locale}.json placeholder mismatches`).toEqual([]);
+    },
+  );
+
+  it('las claves dinámicas de los componentes existen en los 4 idiomas', () => {
+    const dynamicKeys = [
+      ...MODULE_IDS.map((mod) => `Marketing.modules.${mod}`),
+      ...['crmAi', 'collections', 'cop'].flatMap((key) => [
+        `Marketing.valueProps.${key}.title`,
+        `Marketing.valueProps.${key}.description`,
+      ]),
+      ...['step1', 'step2', 'step3'].flatMap((step) => [
+        `Marketing.howItWorks.${step}Title`,
+        `Marketing.howItWorks.${step}Description`,
+      ]),
+      ...['assuranceNoCard', 'assuranceCancel', 'assuranceCop'].map(
+        (key) => `Marketing.cta.${key}`,
+      ),
+    ];
+    for (const locale of LOCALES) {
+      const keys = new Set(loadLeaves(locale).keys());
+      const missing = dynamicKeys.filter((k) => !keys.has(k));
+      expect(missing, `${locale}.json dynamic keys`).toEqual([]);
+    }
+  });
+
+  it('no quedan claves ICU con plurales ni tags (el parser simple basta)', () => {
+    for (const [key, value] of source) {
+      expect(value, `${key} usa plural/select`).not.toMatch(/\{\s*[A-Za-z_][\w]*\s*,\s*(plural|select|selectordinal)/);
+      expect(value, `${key} usa rich-text tags`).not.toMatch(/<[A-Za-z]/);
+    }
+  });
+});

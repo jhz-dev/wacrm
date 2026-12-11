@@ -1,0 +1,107 @@
+{
+  "Marketing": {
+    "meta": {
+      "landingTitle": "chatteo — Da primeira mensagem ao dinheiro no seu bolso",
+      "landingDescription": "O chatteo é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
+      "pricingTitle": "Preços em COP — chatteo",
+      "pricingDescription": "Preços mensais claros em pesos colombianos. Comece seu teste grátis, sem cartão de crédito."
+    },
+    "nav": {
+      "pricing": "Preços",
+      "login": "Entrar",
+      "cta": "Teste grátis"
+    },
+    "a11y": {
+      "skipToContent": "Pular para o conteúdo principal",
+      "mainNav": "Navegação principal",
+      "footerNav": "Navegação do rodapé"
+    },
+    "hero": {
+      "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
+      "subtitle": "O chatteo transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
+      "ctaPrimary": "Teste grátis por 15 dias",
+      "ctaSecondary": "Ver preços",
+      "noCard": "Sem cartão de crédito. Cancele quando quiser.",
+      "mockLabel": "Exemplo de uma conversa de vendas com IA e link de pagamento",
+      "mockContact": "Luisa · Padaria La Espiga",
+      "mockCaption": "Exemplo ilustrativo de uma conversa com o chatteo.",
+      "mockStatus": "online",
+      "mockSender": "IA do chatteo",
+      "mockMsg1": "Olá, quanto custa o bolo de chocolate?",
+      "mockMsg2": "Olá! O bolo de chocolate custa COP $45.000 e temos disponível hoje. Aqui está o link de pagamento.",
+      "mockPayTitle": "Link de pagamento",
+      "mockPayAmount": "COP $45.000",
+      "mockMsg3": "Pronto, já paguei!",
+      "mockConfirmed": "Pagamento confirmado"
+    },
+    "valueProps": {
+      "title": "Todo o seu negócio em um só lugar",
+      "crmAi": {
+        "title": "CRM com IA que responde por você",
+        "description": "Cada conversa fica registrada com seu contato e seu negócio. A IA responde, classifica e faz o acompanhamento enquanto você se dedica a vender."
+      },
+      "collections": {
+        "title": "Cobrança pelo WhatsApp",
+        "description": "Envie links de pagamento e lembretes automáticos e saiba quem pagou sem sair da conversa. Menos desculpas, mais pagamentos em dia."
+      },
+      "cop": {
+        "title": "Pensado em pesos colombianos",
+        "description": "Preços, cobranças e relatórios em COP. Sem conversões estranhas nem surpresas em dólares: o que você vê é o que você paga."
+      }
+    },
+    "cta": {
+      "title": "Comece hoje com 15 dias grátis",
+      "subtitle": "Crie sua conta, conecte seu número e faça sua primeira venda pelo WhatsApp ainda esta semana.",
+      "button": "Criar conta grátis",
+      "assuranceNoCard": "Sem cartão de crédito",
+      "assuranceCancel": "Cancele quando quiser",
+      "assuranceCop": "Preços e relatórios em pesos colombianos"
+    },
+    "pricing": {
+      "title": "Preços claros, em pesos",
+      "subtitle": "Escolha seu plano e comece o teste grátis. Você pode mudar de plano quando quiser.",
+      "perMonth": "/mês",
+      "yearlyNote": "ou {price} por ano",
+      "trialNote": "{days} dias de teste grátis",
+      "modulesTitle": "Inclui",
+      "agentsValue": "{max} agentes incluídos",
+      "agentsUnlimited": "Agentes ilimitados",
+      "conversationsValue": "{max} conversas por mês",
+      "conversationsUnlimited": "Conversas ilimitadas",
+      "cta": "Começar teste grátis",
+      "featured": "Mais popular"
+    },
+    "modules": {
+      "crm_ai": "CRM com IA conversacional",
+      "collections": "Cobrança pelo WhatsApp",
+      "scheduling": "Agendamento de compromissos",
+      "dian": "Faturamento eletrônico DIAN",
+      "parser": "Leitura automática de documentos"
+    },
+    "footer": {
+      "tagline": "O CRM de WhatsApp feito para negócios colombianos.",
+      "rights": "© {year} chatteo. Todos os direitos reservados.",
+      "pricing": "Preços",
+      "login": "Entrar",
+      "signup": "Criar conta"
+    },
+    "howItWorks": {
+      "title": "Da conversa ao pagamento em três passos",
+      "step1Title": "Conecte seu número",
+      "step1Description": "Crie sua conta e comece o teste grátis, sem cartão de crédito.",
+      "step2Title": "A IA responde por você",
+      "step2Description": "Cada conversa fica registrada com seu contato e seu negócio, com acompanhamento automático.",
+      "step3Title": "Cobre no mesmo chat",
+      "step3Description": "Envie links de pagamento e lembretes automáticos e saiba quem pagou sem sair da conversa."
+    }
+  },
+  "Collections": {
+    "thanks": {
+      "title": "Pagamento registrado!",
+      "description": "Seu pagamento foi registrado. Avisaremos pelo WhatsApp assim que for confirmado.",
+      "heading": "Obrigado! Seu pagamento foi registrado",
+      "body": "Estamos processando seu pagamento. Avisaremos pelo WhatsApp assim que a operadora confirmar.",
+      "back": "Voltar ao início"
+    }
+  }
+}

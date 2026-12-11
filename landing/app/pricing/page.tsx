@@ -22,17 +22,14 @@ import { createAnonClient } from '@/lib/supabase/anon';
 // de Supabase el cliente anon es null → catálogo espejo. El
 // visitante nunca ve una página de precios vacía.
 //
-// Cache: el cliente anon NO toca cookies (a diferencia del SSR de
-// supabase/server.ts), así que la ruta no queda en render dinámico
-// por view anónima. Next 16: `use cache` requiere optar into
-// cacheComponents (este repo no lo tiene) y unstable_cache está
-// deprecado en favor de `use cache` — la API vigente para este
-// modo es el route segment config (docs locales:
-// caching-without-cache-components.md). ISR de 5 min: los precios
-// cambian por migración, no por minuto.
+// ⚠ BUILD TIME (static export): el landing se prerendera a HTML
+// plano con `output: "export"`, así que la consulta a Supabase
+// corre UNA vez durante `next build` y los precios quedan horneados
+// en `landing/out`. Cambiar precios en la tabla `plans` requiere
+// REBUILD + redeploy del landing (en el app esto era ISR de 5 min
+// con `export const revalidate = 300` — el export no tiene
+// runtime, y los precios cambian por migración, no por minuto).
 // ============================================================
-
-export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Marketing');
