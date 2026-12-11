@@ -178,6 +178,24 @@ const SESSION_SCOPE: Record<
   wompi_configs: { column: "account_id", by: "account" },
 };
 
+/** Parámetro de cuenta de CADA rpc que las rutas de dinero pueden
+ *  alcanzar (FIX 1, D2b: antes solo se validaba account_has_module y
+ *  cualquier otra rpc con cuenta ajena — o sin args — quedaba verde
+ *  porque el fake devuelve {data:null} en silencio). Las tres comparten
+ *  `target_account_id` (convención de las RPCs de 061/062); una rpc
+ *  nueva debe documentarse acá o en la allowlist de abajo. */
+const RPC_ACCOUNT_PARAM: Record<string, string> = {
+  account_has_module: "target_account_id",
+  increment_usage: "target_account_id",
+  start_trial: "target_account_id",
+};
+
+/** Allowlist EXPLÍCITA y documentada de rpcs legítimas SIN parámetro
+ *  de cuenta. Hoy NINGUNA de las rutas de dinero la necesita: toda rpc
+ *  del ciclo de billing opera sobre una cuenta. Si una futura rpc es
+ *  transversal de verdad, agregarla acá con la justificación al lado. */
+const RPC_WITHOUT_ACCOUNT_ALLOWLIST: string[] = [];
+
 function createRecordingDb(
   tables: FakeTables,
   log: QueryRecord[],
@@ -430,11 +448,25 @@ function expectScopedQueries(s: SessionKey) {
       ).toBe(true);
     }
   }
-  // Las RPC de gating también viajan con la cuenta de la sesión.
+  // RPCs: TODAS — no solo las de gating — deben viajar con la cuenta
+  // de la sesión. Una rpc fuera de las dos listas es rojo por diseño:
+  // obliga a clasificarla (parámetro de cuenta o allowlist documentada)
+  // en vez de pasar en silencio con {data:null} del fake.
   for (const call of rpcCalls) {
-    if (call.fn === "account_has_module") {
-      expect(call.params.target_account_id).toBe(session.accountId);
+    const param = RPC_ACCOUNT_PARAM[call.fn];
+    if (param === undefined) {
+      expect(
+        RPC_WITHOUT_ACCOUNT_ALLOWLIST,
+        `rpc('${call.fn}') no está clasificada: agregala a RPC_ACCOUNT_PARAM ` +
+          `con su parámetro de cuenta, o a la allowlist documentada si es ` +
+          `legítimamente transversal. Params vistos: ${JSON.stringify(call.params)}`,
+      ).toContain(call.fn);
+      continue;
     }
+    expect(
+      call.params[param],
+      `rpc('${call.fn}') viajó con cuenta ajena o sin cuenta: ${JSON.stringify(call.params)}`,
+    ).toBe(session.accountId);
   }
 }
 
