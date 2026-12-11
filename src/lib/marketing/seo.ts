@@ -3,7 +3,7 @@
 // ============================================================
 
 /** Marca fija — no se traduce (nombre propio del producto). */
-export const SITE_NAME = 'partrio';
+export const SITE_NAME = 'chatteo';
 
 /** Locale social/OG de las páginas públicas (copy por defecto: es). */
 export const OG_LOCALE = 'es_CO';

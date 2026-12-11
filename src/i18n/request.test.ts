@@ -1,6 +1,6 @@
 // ============================================================
 // request.ts — el config de next-intl por request. Comportamiento
-// clave de partrio: sin NEXT_PUBLIC_APP_LOCALE (o con valor
+// clave de chatteo: sin NEXT_PUBLIC_APP_LOCALE (o con valor
 // desconocido) el locale runtime y el catálogo caen a ESPAÑOL, y el
 // override por env sigue funcionando para en/pt/ko.
 //

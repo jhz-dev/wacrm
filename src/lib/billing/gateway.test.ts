@@ -150,7 +150,7 @@ describe("createWompiGateway — normalización", () => {
       acceptanceToken: "tok-terms",
       acceptPersonalAuth: "tok-habeas",
       recurrent: true,
-      description: "Suscripción Pro — partrio",
+      description: "Suscripción Pro — chatteo",
     });
 
     expect(client.createTransaction).toHaveBeenCalledWith({
@@ -161,7 +161,7 @@ describe("createWompiGateway — normalización", () => {
       acceptanceToken: "tok-terms",
       acceptPersonalAuth: "tok-habeas",
       recurrent: true,
-      paymentDescription: "Suscripción Pro — partrio",
+      paymentDescription: "Suscripción Pro — chatteo",
     });
   });
 

@@ -1,5 +1,5 @@
 // ============================================================
-// resolveLocale — el default de partrio es ESPAÑOL (Colombia-first,
+// resolveLocale — el default de chatteo es ESPAÑOL (Colombia-first,
 // regla dura "UI y copy en español"). El override por env sigue
 // valiendo para en/pt/ko; cualquier valor desconocido o ausente
 // cae a 'es', no a 'en'.

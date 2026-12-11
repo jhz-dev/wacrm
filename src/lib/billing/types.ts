@@ -1,5 +1,5 @@
 // ============================================================
-// Tipos del dominio de billing (partrio Fase 1).
+// Tipos del dominio de billing (chatteo Fase 1).
 //
 // Espejo TypeScript de la migración 061: los enums de Postgres
 // (`subscription_status`, `billing_metric`), el seed de `plans`

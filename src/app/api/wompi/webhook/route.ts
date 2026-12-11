@@ -158,7 +158,7 @@ export async function POST(request: Request) {
   }
 
   // ------------------------------------------------------------
-  // Flujo de suscripción partrio (T3A.2): firma con el secret de
+  // Flujo de suscripción chatteo (T3A.2): firma con el secret de
   // eventos de NUESTRA cuenta (env).
   // ------------------------------------------------------------
   const secret = process.env.WOMPI_WEBHOOK_SECRET?.trim();
@@ -237,7 +237,7 @@ async function processTransaction(
     .maybeSingle();
 
   if (!invoice) {
-    // No es una transacción de suscripción partrio. Los links BYOA
+    // No es una transacción de suscripción chatteo. Los links BYOA
     // tienen su propia rama en el POST (reconcile.ts) y solo llegan
     // acá si el payment_link_id no matcheó ninguna fila del ledger.
     return;

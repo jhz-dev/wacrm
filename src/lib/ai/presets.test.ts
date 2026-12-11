@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  PARTRIO_BUSINESS_NAME_PLACEHOLDER,
-  PRESET_PARTRIO,
-  buildPartrioSystemPrompt,
+  CHATTEO_BUSINESS_NAME_PLACEHOLDER,
+  PRESET_CHATTEO,
+  buildChatteoSystemPrompt,
   buildPresetAiConfig,
 } from './presets'
 import { normalizeOpenAiCompatibleBaseUrl } from './providers/openai-compatible'
@@ -23,11 +23,11 @@ vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(async () => [{ address: '104.18.11.2', family: 4 }]),
 }))
 
-describe('PRESET_PARTRIO', () => {
+describe('PRESET_CHATTEO', () => {
   it('uses the openai_compatible provider pointed at OpenRouter (decision D7)', () => {
-    expect(PRESET_PARTRIO.provider).toBe('openai_compatible')
-    expect(PRESET_PARTRIO.baseUrl).toBe('https://openrouter.ai/api/v1')
-    expect(PRESET_PARTRIO.model).toBe('deepseek/deepseek-v4-flash')
+    expect(PRESET_CHATTEO.provider).toBe('openai_compatible')
+    expect(PRESET_CHATTEO.baseUrl).toBe('https://openrouter.ai/api/v1')
+    expect(PRESET_CHATTEO.model).toBe('deepseek/deepseek-v4-flash')
   })
 
   it('keeps a cheap multimodal model as the image-turn default (D7 intact)', () => {
@@ -36,28 +36,28 @@ describe('PRESET_PARTRIO', () => {
     // tokens, while the text default deepseek/deepseek-v4-flash is
     // text-only. Text turns never leave the cheap model — the swap is
     // per-call, only when the turn carries an image (see vision.ts).
-    expect(PRESET_PARTRIO.visionModel).toBe('google/gemini-3.5-flash')
-    expect(PRESET_PARTRIO.visionModel).toBe(DEFAULT_VISION_MODEL)
+    expect(PRESET_CHATTEO.visionModel).toBe('google/gemini-3.5-flash')
+    expect(PRESET_CHATTEO.visionModel).toBe(DEFAULT_VISION_MODEL)
   })
 
   it('normalizes to the OpenRouter chat completions endpoint', () => {
     // Guards against the classic '/api/v1/v1' and pre-appended
     // '/chat/completions' baseUrl mistakes: the provider adapter is the
     // single source of truth for the final endpoint.
-    expect(normalizeOpenAiCompatibleBaseUrl(PRESET_PARTRIO.baseUrl)).toBe(
+    expect(normalizeOpenAiCompatibleBaseUrl(PRESET_CHATTEO.baseUrl)).toBe(
       'https://openrouter.ai/api/v1/chat/completions',
     )
   })
 
   it('carries a Spanish (Colombia) system prompt with a configurable business identity', () => {
-    const prompt = PRESET_PARTRIO.systemPrompt
-    expect(prompt).toContain(PARTRIO_BUSINESS_NAME_PLACEHOLDER)
+    const prompt = PRESET_CHATTEO.systemPrompt
+    expect(prompt).toContain(CHATTEO_BUSINESS_NAME_PLACEHOLDER)
     expect(prompt).toMatch(/español colombiano/i)
     expect(prompt).toMatch(/WhatsApp/)
   })
 
   it('includes the key guardrails in the system prompt', () => {
-    const prompt = PRESET_PARTRIO.systemPrompt
+    const prompt = PRESET_CHATTEO.systemPrompt
     // Never invent prices or promise things the business doesn't offer.
     expect(prompt).toMatch(/no inventes/i)
     expect(prompt).toMatch(/precios/)
@@ -73,16 +73,16 @@ describe('PRESET_PARTRIO', () => {
   })
 })
 
-describe('buildPartrioSystemPrompt', () => {
+describe('buildChatteoSystemPrompt', () => {
   it('substitutes the business name into every placeholder', () => {
-    const prompt = buildPartrioSystemPrompt('Frigoriferia Doña Marta')
-    expect(prompt).not.toContain(PARTRIO_BUSINESS_NAME_PLACEHOLDER)
+    const prompt = buildChatteoSystemPrompt('Frigoriferia Doña Marta')
+    expect(prompt).not.toContain(CHATTEO_BUSINESS_NAME_PLACEHOLDER)
     expect(prompt).toContain('Frigoriferia Doña Marta')
   })
 
   it('falls back to a neutral identity for a blank business name', () => {
-    const prompt = buildPartrioSystemPrompt('   ')
-    expect(prompt).not.toContain(PARTRIO_BUSINESS_NAME_PLACEHOLDER)
+    const prompt = buildChatteoSystemPrompt('   ')
+    expect(prompt).not.toContain(CHATTEO_BUSINESS_NAME_PLACEHOLDER)
     expect(prompt).toMatch(/este negocio/i)
   })
 })
@@ -105,13 +105,13 @@ describe('buildPresetAiConfig', () => {
     for (const key of keys) {
       expect(config, `missing AiConfig key: ${key}`).toHaveProperty(key)
     }
-    expect(config.provider).toBe(PRESET_PARTRIO.provider)
-    expect(config.model).toBe(PRESET_PARTRIO.model)
-    expect(config.baseUrl).toBe(PRESET_PARTRIO.baseUrl)
+    expect(config.provider).toBe(PRESET_CHATTEO.provider)
+    expect(config.model).toBe(PRESET_CHATTEO.model)
+    expect(config.baseUrl).toBe(PRESET_CHATTEO.baseUrl)
     expect(config.apiKey).toBe('sk-or-v1-test')
     // The default prompt is the RESOLVED template (neutral identity),
     // never the raw one with {{NOMBRE_NEGOCIO}} in it.
-    expect(config.systemPrompt).toBe(buildPartrioSystemPrompt())
+    expect(config.systemPrompt).toBe(buildChatteoSystemPrompt())
     // Conservative defaults: AI on (a key was supplied on purpose),
     // auto-reply off until the account explicitly opts in.
     expect(config.isActive).toBe(true)
@@ -125,12 +125,12 @@ describe('buildPresetAiConfig', () => {
     const config = buildPresetAiConfig('sk-or-v1-test', {
       model: 'anthropic/claude-haiku-4-5',
       autoReplyEnabled: true,
-      systemPrompt: buildPartrioSystemPrompt('Mi Negocio'),
+      systemPrompt: buildChatteoSystemPrompt('Mi Negocio'),
     })
     expect(config.model).toBe('anthropic/claude-haiku-4-5')
     expect(config.autoReplyEnabled).toBe(true)
     expect(config.systemPrompt).toContain('Mi Negocio')
-    expect(config.baseUrl).toBe(PRESET_PARTRIO.baseUrl)
+    expect(config.baseUrl).toBe(PRESET_CHATTEO.baseUrl)
   })
 
   it('rejects a blank API key — the preset deliberately ships no secret', () => {
@@ -139,7 +139,7 @@ describe('buildPresetAiConfig', () => {
 
   it('wires the preset visionModel into the config (FIX 2)', () => {
     const config = buildPresetAiConfig('sk-or-v1-test')
-    expect(config.visionModel).toBe(PRESET_PARTRIO.visionModel)
+    expect(config.visionModel).toBe(PRESET_CHATTEO.visionModel)
   })
 
   it('drops the OpenRouter visionModel when the baseUrl is overridden to another gateway', () => {
@@ -163,7 +163,7 @@ describe('buildPresetAiConfig', () => {
     const config = buildPresetAiConfig('sk-test')
     expect(config.systemPrompt).not.toContain('{{')
     expect(config.systemPrompt).toMatch(/este negocio/i)
-    expect(config.systemPrompt).toBe(buildPartrioSystemPrompt())
+    expect(config.systemPrompt).toBe(buildChatteoSystemPrompt())
   })
 })
 
@@ -176,7 +176,7 @@ describe('buildPresetAiConfig', () => {
 // adapter. These tests replay exactly that path with the preset — only
 // the provider HTTP fetch (and DNS, see the mock above) is stubbed.
 // ============================================================
-describe('PRESET_PARTRIO — integration through generateReply', () => {
+describe('PRESET_CHATTEO — integration through generateReply', () => {
   let fetchMock: ReturnType<typeof vi.fn>
 
   function okResponse(json: unknown): Response {
@@ -201,7 +201,7 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
    *  system_prompt, wrapped by the shared scaffold. */
   function autoReplyPath(businessName: string) {
     const config = buildPresetAiConfig('sk-test', {
-      systemPrompt: buildPartrioSystemPrompt(businessName),
+      systemPrompt: buildChatteoSystemPrompt(businessName),
       autoReplyEnabled: true,
     })
     const systemPrompt = buildSystemPrompt({
@@ -245,7 +245,7 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
     expect(system.content).toContain(HANDOFF_SENTINEL)
     // Business identity substituted; no placeholder leaks to the model.
     expect(system.content).toContain('Gimnasio La Colina')
-    expect(system.content).not.toContain(PARTRIO_BUSINESS_NAME_PLACEHOLDER)
+    expect(system.content).not.toContain(CHATTEO_BUSINESS_NAME_PLACEHOLDER)
     // Key guardrails survive the composition.
     expect(system.content).toMatch(/no inventes/i)
     expect(system.content).toMatch(/precios/)
@@ -297,8 +297,8 @@ describe('PRESET_PARTRIO — integration through generateReply', () => {
 
     // The preset's own visionModel — not dead config anymore.
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
-    expect(body.model).toBe(PRESET_PARTRIO.visionModel)
-    expect(result.modelUsed).toBe(PRESET_PARTRIO.visionModel)
+    expect(body.model).toBe(PRESET_CHATTEO.visionModel)
+    expect(result.modelUsed).toBe(PRESET_CHATTEO.visionModel)
     expect(JSON.stringify(body.messages)).toContain('image_url')
   })
 

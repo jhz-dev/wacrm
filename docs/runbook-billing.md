@@ -704,7 +704,7 @@ Síntomas:
 ```
 
 Y del lado del cliente: el link aparece pagado en su dashboard de Wompi, pero en
-el panel de partrio no existe.
+el panel de chatteo no existe.
 
 Diagnóstico (confirmá que la fila realmente no está):
 

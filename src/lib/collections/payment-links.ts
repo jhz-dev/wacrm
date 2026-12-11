@@ -53,7 +53,7 @@ const t = getT("Collections.api");
 export const MAX_AMOUNT_CENTS = 2_147_483_647;
 
 /** Prefijo del sku interno: permite reconocer links creados por
- *  partrio en el dashboard de Wompi del cliente. */
+ *  chatteo en el dashboard de Wompi del cliente. */
 const SKU_PREFIX = "PRT-";
 /** Wompi: sku de máximo 36 caracteres. */
 const SKU_MAX_LENGTH = 36;

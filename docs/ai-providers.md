@@ -1,4 +1,4 @@
-# AI providers: per-account setup and the partrio preset
+# AI providers: per-account setup and the chatteo preset
 
 Every wacrm account brings its own AI key (BYO-key). The config lives in
 one `ai_configs` row per account (key encrypted at rest) and is loaded by
@@ -7,7 +7,7 @@ and the inbound auto-reply bot. There is no deployment-wide AI key:
 `loadAiConfig` returns `null` when the row or the key is missing, and
 callers treat that as "AI is not available".
 
-## The partrio preset (decision D7)
+## The chatteo preset (decision D7)
 
 Production runs on **OpenRouter** through the `openai_compatible`
 provider, starting on the cheapest tier (**DeepSeek V4 Flash**). The
@@ -35,10 +35,10 @@ missing row/key as "not configured", and the preset ships no secret).
 Onboarding — or an admin — materializes the row with:
 
 ```ts
-import { buildPresetAiConfig, buildPartrioSystemPrompt } from '@/lib/ai/presets'
+import { buildPresetAiConfig, buildChatteoSystemPrompt } from '@/lib/ai/presets'
 
 const config = buildPresetAiConfig(accountOpenRouterKey, {
-  systemPrompt: buildPartrioSystemPrompt('Frigoriferia Doña Marta'),
+  systemPrompt: buildChatteoSystemPrompt('Frigoriferia Doña Marta'),
 })
 // persist through Settings → AI / POST /api/ai/config (key gets encrypted)
 ```
@@ -63,7 +63,7 @@ explicitly opts in, handoff to the shared queue.
    OpenAI-compatible embeddings endpoint; without it the knowledge base
    falls back to lexical search).
 4. **Write the business context** (system prompt), or start from
-   `buildPartrioSystemPrompt(businessName)`.
+   `buildChatteoSystemPrompt(businessName)`.
 5. **Test key** runs one tiny generation (`validateAiCredentials`)
    before saving — the same verify-before-save discipline as the
    WhatsApp/Meta config. Then flip the master switch (`is_active`) and,
@@ -72,7 +72,7 @@ explicitly opts in, handoff to the shared queue.
 ## Changing the model without touching code
 
 The model ID is free text by design (`AI_PROVIDER_DEFAULT_MODEL` and
-`PRESET_PARTRIO.model` are starting points, never allow-lists):
+`PRESET_CHATTEO.model` are starting points, never allow-lists):
 
 - **Per account:** Settings → AI → Model, or `POST /api/ai/config`.
   On OpenRouter, any `author/model` slug from
@@ -80,7 +80,7 @@ The model ID is free text by design (`AI_PROVIDER_DEFAULT_MODEL` and
   `deepseek/deepseek-v4-flash` for a pricier model during a promo, or
   back down when costs climb. No deploy needed.
 - **Platform-wide default:** only if the D7 decision changes, update
-  `PRESET_PARTRIO.model` in `src/lib/ai/presets.ts` (one line, covered
+  `PRESET_CHATTEO.model` in `src/lib/ai/presets.ts` (one line, covered
   by `presets.test.ts`).
 
 ## Where things live
@@ -88,7 +88,7 @@ The model ID is free text by design (`AI_PROVIDER_DEFAULT_MODEL` and
 | Concern | File |
 | --- | --- |
 | Generic tunables + prompt scaffold (upstream) | `src/lib/ai/defaults.ts` |
-| partrio preset, es-CO prompt, config builder | `src/lib/ai/presets.ts` |
+| chatteo preset, es-CO prompt, config builder | `src/lib/ai/presets.ts` |
 | Load/decrypt the account config | `src/lib/ai/config.ts` |
 | Provider adapters + base-URL normalization | `src/lib/ai/providers/` |
 | Persist/read config | `src/app/api/ai/config/route.ts` |

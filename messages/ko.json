@@ -3310,7 +3310,7 @@
       "disconnected": "연결되지 않음",
       "publicKeyLabel": "공개 키",
       "webhookSecretSaved": "웹훅 시크릿 저장됨",
-      "webhookSecretMissing": "웹훅 시크릿 없음: 결제 이벤트가 partrio에 전달되지 않습니다"
+      "webhookSecretMissing": "웹훅 시크릿 없음: 결제 이벤트가 chatteo에 전달되지 않습니다"
     },
     "form": {
       "title": "Wompi 계정 키",
@@ -3337,7 +3337,7 @@
     },
     "byoa": {
       "title": "본인 계정으로 받는 결제금",
-      "body": "partrio는 본인의 Wompi 계정을 사용합니다. 고객 결제금은 중개 없이 Wompi 계정으로 바로 입금되며, partrio는 결제 처리와 상태 표시만 담당합니다.",
+      "body": "chatteo는 본인의 Wompi 계정을 사용합니다. 고객 결제금은 중개 없이 Wompi 계정으로 바로 입금되며, chatteo는 결제 처리와 상태 표시만 담당합니다.",
       "howTitle": "연결 방법",
       "howStep1": "wompi.co에서 계정을 만들거나 로그인하세요.",
       "howStep2": "Wompi의 API 키 섹션에서 공개 키와 개인 키를 복사하세요.",
@@ -3358,9 +3358,9 @@
   },
   "Marketing": {
     "meta": {
-      "landingTitle": "partrio — 첫 메시지부터 주머니 속 돈까지",
-      "landingDescription": "partrio는 콜롬비아 비즈니스를 위한 WhatsApp CRM·채권 추심 플랫폼입니다. AI가 응답하고, 채팅에서 결제 링크를 보내며, 모든 금액은 콜롬비아 페소로 표시됩니다.",
-      "pricingTitle": "COP 가격 — partrio",
+      "landingTitle": "chatteo — 첫 메시지부터 주머니 속 돈까지",
+      "landingDescription": "chatteo는 콜롬비아 비즈니스를 위한 WhatsApp CRM·채권 추심 플랫폼입니다. AI가 응답하고, 채팅에서 결제 링크를 보내며, 모든 금액은 콜롬비아 페소로 표시됩니다.",
+      "pricingTitle": "COP 가격 — chatteo",
       "pricingDescription": "콜롬비아 페소 기준의 명확한 월 요금. 신용카드 없이 무료 체험을 시작하세요."
     },
     "nav": {
@@ -3376,7 +3376,7 @@
     "hero": {
       "badge": "콜롬비아 비즈니스를 위한 CRM + 채권 추심",
       "title": "첫 메시지부터 주머니 속 돈까지, WhatsApp을 떠나지 않고",
-      "subtitle": "partrio는 채팅을 정돈된 비즈니스로 바꿉니다. AI가 응대하고, WhatsApp으로 수금하고, 모든 금액은 콜롬비아 페소로 처리됩니다. 전부 한곳에서.",
+      "subtitle": "chatteo는 채팅을 정돈된 비즈니스로 바꿉니다. AI가 응대하고, WhatsApp으로 수금하고, 모든 금액은 콜롬비아 페소로 처리됩니다. 전부 한곳에서.",
       "ctaPrimary": "15일 무료 체험 시작",
       "ctaSecondary": "가격 보기",
       "noCard": "신용카드 불필요. 언제든 해지 가능."
@@ -3424,7 +3424,7 @@
     },
     "footer": {
       "tagline": "콜롬비아 비즈니스를 위한 WhatsApp CRM.",
-      "rights": "© {year} partrio. 모든 권리 보유.",
+      "rights": "© {year} chatteo. 모든 권리 보유.",
       "pricing": "가격",
       "login": "로그인",
       "signup": "계정 만들기"
@@ -3479,7 +3479,7 @@
         "post_due_1": "수금: {title} — 만료 +1일 후 안내",
         "post_due_3": "수금: {title} — 만료 +3일 후 안내"
       },
-      "description": "partrio가 수금 연락 가능 시간대(콜롬비아 2023년 법률 2300호 3조·5조) 내에서 예약한 알림입니다.",
+      "description": "chatteo가 수금 연락 가능 시간대(콜롬비아 2023년 법률 2300호 3조·5조) 내에서 예약한 알림입니다.",
       "messages": {
         "pre_due": {
           "link": "안녕하세요 👋 \"{title}\" 결제 만료일({due})이 다가오고 있어요. 여기서 안전하게 결제하실 수 있어요: {url}. 이미 결제하셨다면 감사합니다! 이 메시지는 무시해 주세요.",

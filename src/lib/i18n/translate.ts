@@ -10,7 +10,7 @@ import { resolveLocale } from '@/i18n/locale';
  *
  * The locale is fixed at build time (NEXT_PUBLIC_APP_LOCALE, see
  * src/i18n/request.ts), so this resolves one catalogue per process.
- * Unknown or unset locales fall back to Spanish — partrio is
+ * Unknown or unset locales fall back to Spanish — chatteo is
  * Colombia-first (src/i18n/locale.ts). The test suite pins the
  * English override via vitest.config.ts.
  */

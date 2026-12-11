@@ -6,7 +6,7 @@
  * live database. These assertions lock the decisions of task T3B.1
  * (cadena H, Fase 1) plus the H2 hardening round:
  *
- *  - BYOA: the CLIENT connects their OWN Wompi merchant; partrio
+ *  - BYOA: the CLIENT connects their OWN Wompi merchant; chatteo
  *    orchestrates and never holds funds. Credentials live in
  *    `wompi_configs`, one row per account (UNIQUE).
  *  - Hard rule: secrets are encrypted at rest and NEVER returned to

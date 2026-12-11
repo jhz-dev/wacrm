@@ -466,7 +466,7 @@ export async function runDailyBilling(
         acceptanceToken: acceptance.acceptanceToken,
         acceptPersonalAuth: acceptance.acceptPersonalAuth,
         recurrent: true,
-        description: `Suscripción ${plan?.name ?? sub.plan_id} — partrio`,
+        description: `Suscripción ${plan?.name ?? sub.plan_id} — chatteo`,
       });
       const newAttempts = attempts + 1;
 

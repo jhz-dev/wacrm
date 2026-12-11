@@ -15,7 +15,7 @@ describe("formatCurrency", () => {
     expect(out).not.toContain(".00");
   });
 
-  it("defaults to COP — partrio is Colombia-first (migration 061)", () => {
+  it("defaults to COP — chatteo is Colombia-first (migration 061)", () => {
     expect(DEFAULT_CURRENCY).toBe("COP");
     expect(formatCurrency(90000)).toBe(formatCurrency(90000, "COP"));
     // en-US grouping, same assumption as the "1,234" test above.
@@ -75,7 +75,7 @@ describe("formatCurrencyShort", () => {
 describe("formatCop", () => {
   it("formats with the Colombian locale regardless of the runtime default", () => {
     // formatCurrency con locale del runtime (en-US) rinde "COP 90,000";
-    // la UI pública de partrio debe decir "$90.000" (punto de miles,
+    // la UI pública de chatteo debe decir "$90.000" (punto de miles,
     // sin espacio tras el símbolo — uso colombiano).
     expect(formatCop(90_000)).toBe("$90.000");
     expect(formatCop(150_000)).toBe("$150.000");

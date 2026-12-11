@@ -1,7 +1,7 @@
 // ============================================================
 // Speech-to-text for inbound WhatsApp voice notes.
 //
-// partrio's Colombian SMB customers converse by voice note, and a
+// chatteo's Colombian SMB customers converse by voice note, and a
 // voice note the AI can't read is a voice note the bot silently
 // ignores. This module turns audio bytes into text through any
 // OpenAI-compatible `POST /audio/transcriptions` endpoint so the

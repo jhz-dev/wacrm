@@ -1,7 +1,7 @@
 // ============================================================
 // Locale soportados + default — fuente única de verdad.
 //
-// partrio es Colombia-first y la regla dura del proyecto es "UI y
+// chatteo es Colombia-first y la regla dura del proyecto es "UI y
 // copy en español": el default es 'es', no 'en'. El override por
 // NEXT_PUBLIC_APP_LOCALE sigue valiendo para el resto del catálogo.
 //

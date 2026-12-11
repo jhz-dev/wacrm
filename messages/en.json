@@ -3310,7 +3310,7 @@
       "disconnected": "Not connected",
       "publicKeyLabel": "Public key",
       "webhookSecretSaved": "Webhook secret saved",
-      "webhookSecretMissing": "No webhook secret: payment events will not reach partrio"
+      "webhookSecretMissing": "No webhook secret: payment events will not reach chatteo"
     },
     "form": {
       "title": "Your Wompi account keys",
@@ -3337,7 +3337,7 @@
     },
     "byoa": {
       "title": "Your account, your money",
-      "body": "partrio uses your own Wompi account: your customers pay straight into your Wompi account, with no intermediaries. partrio only orchestrates the charges and shows you the status.",
+      "body": "chatteo uses your own Wompi account: your customers pay straight into your Wompi account, with no intermediaries. chatteo only orchestrates the charges and shows you the status.",
       "howTitle": "How to connect it",
       "howStep1": "Create or sign in to your account at wompi.co.",
       "howStep2": "In Wompi, go to the API Keys section and copy your public and private keys.",
@@ -3358,9 +3358,9 @@
   },
   "Marketing": {
     "meta": {
-      "landingTitle": "partrio — From the first message to money in your pocket",
-      "landingDescription": "partrio is the WhatsApp CRM and collections platform for Colombian businesses: AI that replies, payment links in chat, and everything priced in COP.",
-      "pricingTitle": "Pricing in COP — partrio",
+      "landingTitle": "chatteo — From the first message to money in your pocket",
+      "landingDescription": "chatteo is the WhatsApp CRM and collections platform for Colombian businesses: AI that replies, payment links in chat, and everything priced in COP.",
+      "pricingTitle": "Pricing in COP — chatteo",
       "pricingDescription": "Clear monthly pricing in Colombian pesos. Start your free trial — no credit card required."
     },
     "nav": {
@@ -3376,7 +3376,7 @@
     "hero": {
       "badge": "CRM + collections for businesses in Colombia",
       "title": "From the first message to money in your pocket, without leaving WhatsApp",
-      "subtitle": "partrio turns your chats into an organized business: AI replies, collections run over WhatsApp, and everything is priced in Colombian pesos. All in one place.",
+      "subtitle": "chatteo turns your chats into an organized business: AI replies, collections run over WhatsApp, and everything is priced in Colombian pesos. All in one place.",
       "ctaPrimary": "Start your 15-day free trial",
       "ctaSecondary": "See pricing",
       "noCard": "No credit card required. Cancel anytime."
@@ -3424,7 +3424,7 @@
     },
     "footer": {
       "tagline": "The WhatsApp CRM built for Colombian businesses.",
-      "rights": "© {year} partrio. All rights reserved.",
+      "rights": "© {year} chatteo. All rights reserved.",
       "pricing": "Pricing",
       "login": "Log in",
       "signup": "Sign up"
@@ -3479,7 +3479,7 @@
         "post_due_1": "Collections: {title} — follow-up day +1",
         "post_due_3": "Collections: {title} — follow-up day +3"
       },
-      "description": "Reminder scheduled by partrio inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
+      "description": "Reminder scheduled by chatteo inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
       "messages": {
         "pre_due": {
           "link": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. You can pay securely here: {url}. Already paid? Thank you! You can ignore this message.",

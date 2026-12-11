@@ -16,7 +16,7 @@ import type {
 } from "./types";
 
 // ============================================================
-// /settings/billing — panel de la suscripción partrio.
+// /settings/billing — panel de la suscripción chatteo.
 //
 // Cliente (convención de las páginas del dashboard): consume las
 // rutas de lectura de T2.3 en paralelo y renderiza:

@@ -15,7 +15,7 @@ import { APP_FORMAT_LOCALE } from "@/lib/i18n/format-locale";
 
 /**
  * App-wide fallback when no account/deal currency is available.
- * COP since migration 061: partrio is a Colombia-first SaaS and every
+ * COP since migration 061: chatteo is a Colombia-first SaaS and every
  * new account defaults to COP at the DB level too
  * (accounts.default_currency, default flipped in 061).
  */
@@ -92,7 +92,7 @@ export function formatCurrency(
 
 /**
  * COP formateado con locale colombiano fijo (es-CO) para la UI
- * pública de partrio: "$90.000" — punto de miles y sin espacio
+ * pública de chatteo: "$90.000" — punto de miles y sin espacio
  * entre el símbolo y el número. `formatCurrency` depende del locale
  * default del runtime (en-US en los servidores), que rinde
  * "COP 90,000" y no es lo que ve un colombiano. es-CO inserta un

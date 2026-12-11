@@ -348,7 +348,7 @@ export async function dispatchInboundToAiReply(
       usage,
     })
 
-    // Metering partrio (061/062): la respuesta generada cuenta contra la
+    // Metering chatteo (061/062): la respuesta generada cuenta contra la
     // cuota mensual `ai_messages` del plan. Mismo contrato que logAiUsage:
     // fire-and-forget, la RPC es un upsert atómico y `incrementUsage`
     // jamás lanza — el conteo no puede costarle latencia ni fallos a la

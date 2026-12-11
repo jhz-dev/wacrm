@@ -15,15 +15,15 @@ afterEach(() => {
 
 describe('canonicalUrl', () => {
   it('absolutiza contra NEXT_PUBLIC_SITE_URL (con o sin trailing slash)', () => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://partrio.co');
-    expect(canonicalUrl('/pricing')).toBe('https://partrio.co/pricing');
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://partrio.co/');
-    expect(canonicalUrl('/pricing')).toBe('https://partrio.co/pricing');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://chatteo.co');
+    expect(canonicalUrl('/pricing')).toBe('https://chatteo.co/pricing');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://chatteo.co/');
+    expect(canonicalUrl('/pricing')).toBe('https://chatteo.co/pricing');
   });
 
   it('la raíz canonicaliza a la URL base sin doble slash', () => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://partrio.co');
-    expect(canonicalUrl('/')).toBe('https://partrio.co/');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://chatteo.co');
+    expect(canonicalUrl('/')).toBe('https://chatteo.co/');
   });
 
   it('sin env (o vacío) devuelve null', () => {

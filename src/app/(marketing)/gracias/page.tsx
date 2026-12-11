@@ -9,7 +9,7 @@ import { canonicalUrl } from "@/lib/marketing/seo";
 // con canonicalUrl('/gracias') — sin NEXT_PUBLIC_SITE_URL no se pasa
 // redirect_url y Wompi decide su propio final de flujo).
 //
-// Sin auth: quien paga NO es un usuario de partrio (es el cliente
+// Sin auth: quien paga NO es un usuario de chatteo (es el cliente
 // del comercio) — vive en el route group (marketing), que no tiene
 // middleware de sesión. Robots index:false: sobreescribe el
 // index:true del layout del grupo; una página transaccional de

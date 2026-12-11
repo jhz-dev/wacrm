@@ -22,7 +22,7 @@ import { PLAN_IDS, type PlanId } from "@/lib/billing/types";
 const BASE = {
   fullName: "María Gómez",
   inviteToken: null,
-  origin: "https://app.partrio.co",
+  origin: "https://app.chatteo.co",
 };
 
 describe("buildSignupOptions — plan del trial (F6)", () => {
@@ -66,7 +66,7 @@ describe("buildSignupOptions — emailRedirectTo (F6 + T5.2)", () => {
   it("sin invitación → /auth/callback con next=/onboarding (wizard post-signup)", () => {
     const opts = buildSignupOptions({ ...BASE, plan: "pro" });
     expect(opts.emailRedirectTo).toBe(
-      "https://app.partrio.co/auth/callback?next=%2Fonboarding",
+      "https://app.chatteo.co/auth/callback?next=%2Fonboarding",
     );
   });
 
@@ -77,7 +77,7 @@ describe("buildSignupOptions — emailRedirectTo (F6 + T5.2)", () => {
       inviteToken: "tok inv/123",
     });
     expect(opts.emailRedirectTo).toBe(
-      `https://app.partrio.co/auth/callback?next=${encodeURIComponent(
+      `https://app.chatteo.co/auth/callback?next=${encodeURIComponent(
         `/join/${encodeURIComponent("tok inv/123")}`,
       )}`,
     );

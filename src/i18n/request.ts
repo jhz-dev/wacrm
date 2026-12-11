@@ -6,7 +6,7 @@ export default getRequestConfig(async () => {
   // Keep the runtime locale in sync with the build-time catalogue alias.
   // An invalid value must not be returned alongside the default fallback:
   // next-intl uses the locale for formatting as well as dictionary lookup.
-  // Default is 'es' — partrio is Colombia-first (src/i18n/locale.ts).
+  // Default is 'es' — chatteo is Colombia-first (src/i18n/locale.ts).
   const locale = resolveLocale(process.env.NEXT_PUBLIC_APP_LOCALE);
 
   let messages;

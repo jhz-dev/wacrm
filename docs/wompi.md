@@ -6,10 +6,10 @@ incidentes de cobro:
 
 | Flujo | De quién son las claves | Dónde viven | Qué mueve |
 | --- | --- | --- | --- |
-| **Suscripción partrio** | nuestras | env (`WOMPI_*`) | el cobro mensual del tenant (`billing_invoices`) |
+| **Suscripción chatteo** | nuestras | env (`WOMPI_*`) | el cobro mensual del tenant (`billing_invoices`) |
 | **BYOA** (Bring Your Own Account) | **del cliente** | DB, cifradas (`wompi_configs`) | links de cobro a los contactos del cliente (`payment_links`) |
 
-En BYOA partrio orquesta y nunca retiene fondos: la plata va directo al
+En BYOA chatteo orquesta y nunca retiene fondos: la plata va directo al
 merchant del cliente.
 
 Para el modelo de billing ver [docs/billing.md](./billing.md); para operar

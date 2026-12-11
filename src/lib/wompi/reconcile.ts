@@ -4,7 +4,7 @@
 // Los links de pago se crean con las claves DEL CLIENTE
 // (/api/wompi/payment-links, 065/067), así que sus eventos se
 // firman con el `webhook_secret_enc` de ESA cuenta, no con el
-// WOMPI_WEBHOOK_SECRET de partrio. El flujo (la verificación de
+// WOMPI_WEBHOOK_SECRET de chatteo. El flujo (la verificación de
 // firma vive en la ruta, ANTES de cualquier efecto):
 //
 //   1. `extractPaymentLinkId` + `findPaymentLinkByGatewayId`:

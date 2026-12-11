@@ -3310,7 +3310,7 @@
       "disconnected": "Não conectada",
       "publicKeyLabel": "Chave pública",
       "webhookSecretSaved": "Webhook secret salvo",
-      "webhookSecretMissing": "Sem webhook secret: os eventos de pagamento não chegarão ao partrio"
+      "webhookSecretMissing": "Sem webhook secret: os eventos de pagamento não chegarão ao chatteo"
     },
     "form": {
       "title": "Chaves da sua conta Wompi",
@@ -3337,7 +3337,7 @@
     },
     "byoa": {
       "title": "Sua conta, seu dinheiro",
-      "body": "O partrio usa sua própria conta Wompi: os pagamentos dos seus clientes caem direto na sua conta Wompi, sem intermediários. O partrio apenas orquestra as cobranças e mostra o status.",
+      "body": "O chatteo usa sua própria conta Wompi: os pagamentos dos seus clientes caem direto na sua conta Wompi, sem intermediários. O chatteo apenas orquestra as cobranças e mostra o status.",
       "howTitle": "Como conectar",
       "howStep1": "Crie ou entre na sua conta em wompi.co.",
       "howStep2": "Na Wompi, vá até a seção Chaves de API e copie suas chaves pública e privada.",
@@ -3358,9 +3358,9 @@
   },
   "Marketing": {
     "meta": {
-      "landingTitle": "partrio — Da primeira mensagem ao dinheiro no seu bolso",
-      "landingDescription": "O partrio é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
-      "pricingTitle": "Preços em COP — partrio",
+      "landingTitle": "chatteo — Da primeira mensagem ao dinheiro no seu bolso",
+      "landingDescription": "O chatteo é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
+      "pricingTitle": "Preços em COP — chatteo",
       "pricingDescription": "Preços mensais claros em pesos colombianos. Comece seu teste grátis, sem cartão de crédito."
     },
     "nav": {
@@ -3376,7 +3376,7 @@
     "hero": {
       "badge": "CRM + cobrança para negócios na Colômbia",
       "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
-      "subtitle": "O partrio transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
+      "subtitle": "O chatteo transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
       "ctaPrimary": "Teste grátis por 15 dias",
       "ctaSecondary": "Ver preços",
       "noCard": "Sem cartão de crédito. Cancele quando quiser."
@@ -3424,7 +3424,7 @@
     },
     "footer": {
       "tagline": "O CRM de WhatsApp feito para negócios colombianos.",
-      "rights": "© {year} partrio. Todos os direitos reservados.",
+      "rights": "© {year} chatteo. Todos os direitos reservados.",
       "pricing": "Preços",
       "login": "Entrar",
       "signup": "Criar conta"
@@ -3479,7 +3479,7 @@
         "post_due_1": "Cobrança: {title} — acompanhamento dia +1",
         "post_due_3": "Cobrança: {title} — acompanhamento dia +3"
       },
-      "description": "Lembrete agendado pelo partrio dentro da janela legal de cobrança (Lei 2300 de 2023, arts. 3 e 5, Colômbia).",
+      "description": "Lembrete agendado pelo chatteo dentro da janela legal de cobrança (Lei 2300 de 2023, arts. 3 e 5, Colômbia).",
       "messages": {
         "pre_due": {
           "link": "Olá 👋 Lembramos que o pagamento de \"{title}\" vence em {due}. Você pode pagar com segurança aqui: {url}. Já pagou? Obrigado! Ignore esta mensagem.",

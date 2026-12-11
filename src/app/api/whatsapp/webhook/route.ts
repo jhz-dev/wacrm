@@ -663,7 +663,7 @@ async function processMessage(
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
     })
-    // Metering partrio (T2.5): la conversación nueva cuenta contra la
+    // Metering chatteo (T2.5): la conversación nueva cuenta contra la
     // cuota mensual `conversations` del plan. Best-effort estricto —
     // `incrementUsage` jamás lanza, así el conteo nunca afecta el
     // procesamiento del inbound ni el 200 a Meta. Fire-and-forget:

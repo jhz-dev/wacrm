@@ -1,6 +1,6 @@
 // ============================================================
 // runCheckout — orquestación del primer cobro de la suscripción
-// partrio (T3A.3). Vive en lib (no en la ruta) para ser testeable
+// chatteo (T3A.3). Vive en lib (no en la ruta) para ser testeable
 // con gateway + DB falsos, y para que el cron de renovaciones
 // (T3A.4) comparta las mismas piezas (número de factura, período,
 // activación).
@@ -512,7 +512,7 @@ export async function runCheckout(
         acceptanceToken,
         acceptPersonalAuth,
         recurrent: true,
-        description: `Suscripción ${plan.name} — partrio`,
+        description: `Suscripción ${plan.name} — chatteo`,
       });
     } catch (chargeErr) {
       // FIX M1: si el gateway LANZA (red/5xx/error no mapeado), la invoice

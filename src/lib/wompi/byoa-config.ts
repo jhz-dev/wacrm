@@ -1,7 +1,7 @@
 // ============================================================
 // byoa-config — credenciales Wompi del cliente (BYOA, M4).
 //
-// El cliente conecta SU propia cuenta Wompi; partrio orquesta el
+// El cliente conecta SU propia cuenta Wompi; chatteo orquesta el
 // cobro y nunca retiene fondos. Regla dura (plan Fase 1 + 065):
 // la llave privada y el webhook secret se cifran en reposo
 // (AES-256-GCM, ENCRYPTION_KEY — el mismo encrypt()/decrypt() de

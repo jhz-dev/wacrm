@@ -22,7 +22,7 @@ import { formatCurrency } from "@/lib/currency";
 import type { InvoicePayload, InvoiceStatus } from "./types";
 
 // ============================================================
-// Historial de facturas DE LA SUSCRIPCIÓN partrio (no la factura
+// Historial de facturas DE LA SUSCRIPCIÓN chatteo (no la factura
 // DIAN del cliente final — esa es M2, Fase 2). Montos en COP con
 // el formateador canónico del repo.
 // ============================================================
