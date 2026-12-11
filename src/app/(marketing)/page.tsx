@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { LandingCta } from '@/components/marketing/landing-cta';
 import { LandingHero } from '@/components/marketing/landing-hero';
+import { LandingHowItWorks } from '@/components/marketing/landing-how-it-works';
 import { LandingValueProps } from '@/components/marketing/landing-value-props';
 import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 
@@ -10,8 +11,9 @@ import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 // Landing pública — la raíz `/` de chatteo.
 //
 // Accesible sin sesión (el middleware no protege `/` ni
-// `/pricing`): hero con la visión, los 3 bloques de valor y la
-// banda de CTA al signup. Los usuarios con sesión igual la ven —
+// `/pricing`): hero con la visión y la conversación ilustrativa,
+// los 3 bloques de valor, los 3 pasos de cómo funciona y la banda
+// de CTA al signup. Los usuarios con sesión igual la ven —
 // su casa sigue siendo /dashboard, y agregar un redirect por
 // sesión acá solo sumaría una llamada a Supabase en la ruta más
 // pública del sitio.
@@ -52,6 +54,7 @@ export default function LandingPage() {
     <>
       <LandingHero />
       <LandingValueProps />
+      <LandingHowItWorks />
       <LandingCta />
     </>
   );

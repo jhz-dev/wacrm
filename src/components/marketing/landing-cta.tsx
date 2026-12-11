@@ -1,10 +1,19 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { Check } from 'lucide-react';
 
 // ============================================================
 // Banda de cierre de la landing — CTA final sobre esmeralda con
-// botón crema (contraste máximo dentro de la paleta).
+// botón crema (contraste máximo dentro de la paleta) y una fila
+// de reassurance en el momento de decidir: sin tarjeta, cancela
+// cuando quieras y todo en pesos colombianos.
 // ============================================================
+
+const ASSURANCES = [
+  'assuranceNoCard',
+  'assuranceCancel',
+  'assuranceCop',
+] as const;
 
 export async function LandingCta() {
   const t = await getTranslations('Marketing');
@@ -12,10 +21,10 @@ export async function LandingCta() {
   return (
     <section className="bg-[#065F46] px-4 py-14 sm:px-6 sm:py-20">
       <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
-        <h2 className="text-2xl font-bold tracking-tight text-[#FFFBEB] sm:text-3xl">
+        <h2 className="text-balance text-2xl font-bold tracking-tight text-[#FFFBEB] sm:text-3xl">
           {t('cta.title')}
         </h2>
-        <p className="mt-4 max-w-xl text-base leading-relaxed text-[#FFFBEB]/85">
+        <p className="mt-4 max-w-xl text-pretty text-base leading-relaxed text-[#FFFBEB]/85">
           {t('cta.subtitle')}
         </p>
         <Link
@@ -24,6 +33,17 @@ export async function LandingCta() {
         >
           {t('cta.button')}
         </Link>
+        <ul className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+          {ASSURANCES.map((key) => (
+            <li
+              key={key}
+              className="flex items-center gap-2 text-sm text-[#FFFBEB]/85"
+            >
+              <Check className="h-4 w-4 shrink-0 text-[#D97706]" aria-hidden />
+              {t(`cta.${key}`)}
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
