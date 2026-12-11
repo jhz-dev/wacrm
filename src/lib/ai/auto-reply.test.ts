@@ -957,4 +957,30 @@ describe('dispatchInboundToAiReply — calificación de leads (T4.5)', () => {
     expect(args.text).toContain('¿cuánto cuesta?')
     expect(args.text).toContain('quiero agendar hoy')
   })
+
+  it('ORDEN: engineSendText corre ANTES que qualifyLead (la respuesta primero)', async () => {
+    crmAiOnly()
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalled()
+    expect(h.qualifyLead).toHaveBeenCalled()
+    expect(h.engineSendText.mock.invocationCallOrder[0]).toBeLessThan(
+      h.qualifyLead.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('early-return por newer-inbound con crm_ai ACTIVO → CERO qualifyLead', async () => {
+    crmAiOnly()
+    h.state.latestInbound = [{ message_id: 'wamid.mas-nuevo' }]
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+  })
+
+  it('early-return por claim perdido con crm_ai ACTIVO → CERO qualifyLead', async () => {
+    crmAiOnly()
+    h.state.claim = false
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+  })
 })

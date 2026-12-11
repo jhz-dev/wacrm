@@ -73,13 +73,19 @@ function makeDb() {
       if (table === 'ai_knowledge_documents') {
         return {
           // .select('id, title').eq('account_id', X).like('title', pattern)
+          // FIEL: eq('account_id') es la barrera de tenancy; cualquier otra
+          // columna ⇒ sin aislamiento (modela un probe que olvidó el scope
+          // de cuenta y ve docs de OTRAS cuentas). like evalúa el marker.
           select: () => ({
             eq: (col: string, val: unknown) => {
-              const byAccount = state.docs.filter((d) => d[col as keyof DocRow] === val)
+              const scoped =
+                col === 'account_id'
+                  ? state.docs.filter((d) => d.account_id === val)
+                  : state.docs
               return {
                 like: (col2: string, pattern: string) => {
                   const re = likeToRegex(pattern)
-                  const rows = byAccount.filter((d) =>
+                  const rows = scoped.filter((d) =>
                     re.test(String(d[col2 as keyof DocRow])),
                   )
                   return Promise.resolve({
@@ -415,5 +421,26 @@ describe('seedVerticalKnowledge', () => {
       nombreNegocio: 'Gym El Barrio',
     })
     expect(result.errors.length).toBeGreaterThan(0)
+  })
+})
+
+describe('replaceAll de placeholders (K1c item 5)', () => {
+  it('gym:horarios tiene 2 apariciones de {{NOMBRE_NEGOCIO}} → ambas resueltas', async () => {
+    const { db, state } = makeDb()
+    await seedVerticalKnowledge({
+      db,
+      accountId: 'acct-1',
+      vertical: 'gym',
+      nombreNegocio: 'Gym Test',
+    })
+    const horarios = state.docInserts.find(
+      (d) => d.title === 'vertical:gym:horarios',
+    )
+    expect(horarios).toBeDefined()
+    // Cero placeholders crudos…
+    expect(horarios!.content).not.toContain('{{NOMBRE_NEGOCIO}}')
+    // …y el nombre aparece al menos 2 veces (las 2 apariciones resueltas).
+    const apariciones = horarios!.content.match(/Gym Test/g) ?? []
+    expect(apariciones.length).toBeGreaterThanOrEqual(2)
   })
 })

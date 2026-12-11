@@ -165,10 +165,28 @@ function makeDb() {
           return {
             select: () => selectChain,
             insert: (row: Record<string, unknown>) => {
-              const id = `deal-${++seq}`
               state.dealInserts.push(row)
+              // Modela uq_deals_lead_whatsapp (migración 070): unicidad
+              // (account_id, contact_id, title) para el deal de lead. Si ya
+              // existe uno, el insert choca con 23505 (sin duplicar).
+              const dup =
+                row.title === LEAD_DEAL_TITLE &&
+                state.deals.some(
+                  (d) =>
+                    d.account_id === row.account_id &&
+                    d.contact_id === row.contact_id &&
+                    d.title === row.title,
+                )
+              if (dup) {
+                return {
+                  select: () => ({
+                    maybeSingle: () => Promise.resolve({ data: null, error: DUP }),
+                  }),
+                }
+              }
+              const id = `deal-${++seq}`
               if (state.dealInsertConflict) {
-                // Simula que un dispatch concurrente ya insertó el ganador.
+                // Single-caller: simula que un ganador concurrente aterriza.
                 state.deals.push({ ...row, id })
                 return {
                   select: () => ({
@@ -733,5 +751,138 @@ describe('ventana de scoring multi-turno (FIX 6)', () => {
     expect(r.tags).toEqual(['lead_caliente'])
     expect(text).toContain('gracias')
     expect(text).toContain('cupo')
+  })
+})
+
+describe('lookup de deal fiel + concurrencia (K1c item 2)', () => {
+  const RESULT = {
+    score: 80,
+    razones: ['pidió precio'],
+    sugerencia: 'crear_deal' as const,
+    tags: ['lead_caliente'],
+  }
+
+  it('dos contactos distintos → dos deals distintos (el lookup filtra por contact_id)', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      result: RESULT,
+    })
+    await createOrUpdateLeadDeal(db, {
+      accountId: 'acct-1',
+      conversationId: 'conv-2',
+      contactId: 'contact-2',
+      result: RESULT,
+    })
+    const leadDeals = state.deals.filter((d) => d.title === LEAD_DEAL_TITLE)
+    expect(leadDeals).toHaveLength(2)
+    expect(leadDeals.map((d) => d.contact_id).sort()).toEqual([
+      'contact-1',
+      'contact-2',
+    ])
+  })
+
+  it('el mismo contacto dos veces → UN solo deal (segunda corrida actualiza)', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, { ...BASE, result: RESULT })
+    await createOrUpdateLeadDeal(db, { ...BASE, result: { ...RESULT, score: 90 } })
+    expect(state.deals.filter((d) => d.title === LEAD_DEAL_TITLE)).toHaveLength(1)
+    expect(state.dealUpdates).toHaveLength(1)
+  })
+
+  it('DOS dispatches concurrentes (Promise.all) → un solo deal, el perdedor resuelve vía 23505', async () => {
+    const { db, state } = makeDb()
+    const [a, b] = await Promise.all([
+      createOrUpdateLeadDeal(db, { ...BASE, result: RESULT }),
+      createOrUpdateLeadDeal(db, { ...BASE, result: RESULT }),
+    ])
+    // El unique index (modelado fielmente en el fake) deja UN deal: el
+    // ganador inserta, el perdedor recibe 23505 y hace re-SELECT+update.
+    expect(state.deals.filter((d) => d.title === LEAD_DEAL_TITLE)).toHaveLength(1)
+    // AMBOS resuelven al mismo deal (el perdedor adopta el ganador, no
+    // devuelve null): eso es lo que traduce el branch de 23505.
+    expect(a).not.toBeNull()
+    expect(b).not.toBeNull()
+    expect(a!.dealId).toBe(b!.dealId)
+    // Exactamente uno de los dos creó; el otro actualizó.
+    expect([a!.created, b!.created].filter(Boolean)).toHaveLength(1)
+  })
+})
+
+describe('limpieza de temperatura contraria (K1c item 3)', () => {
+  it('upsert de la tag corriente con onConflict + ignoreDuplicates, y borra las otras 2', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 80, razones: [], sugerencia: 'crear_deal', tags: ['lead_caliente'] },
+    })
+    // Upsert idempotente de la tag corriente.
+    expect(state.contactTagUpsertOpts).toContainEqual({
+      onConflict: 'contact_id,tag_id',
+      ignoreDuplicates: true,
+    })
+    expect(state.contactTagUpserts).toHaveLength(1)
+    // Borró las otras dos temperaturas (tibio + frio).
+    expect(state.contactTagDeletes).toHaveLength(2)
+  })
+
+  it('transición de temperatura: al subir a caliente, el contacto queda SOLO con lead_caliente', async () => {
+    const { db, state } = makeDb()
+    // Primero frío.
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 10, razones: [], sugerencia: 'tag', tags: ['lead_frio'] },
+    })
+    expect(state.contactTags).toHaveLength(1)
+    // Luego caliente: upsert caliente + delete de tibio y frio.
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { score: 90, razones: [], sugerencia: 'crear_deal', tags: ['lead_caliente'] },
+    })
+    expect(state.contactTags).toHaveLength(1)
+    // La tag vigente es lead_caliente.
+    const calienteId = state.tags.find((t) => t.name === 'lead_caliente')!.id
+    expect(state.contactTags[0].tag_id).toBe(calienteId)
+  })
+})
+
+describe('clamps y umbrales (K1c item 4)', () => {
+  it('temperatureOf — fronteras exactas 70/69 y 40/39', () => {
+    expect(temperatureOf(100)).toBe('lead_caliente')
+    expect(temperatureOf(70)).toBe('lead_caliente')
+    expect(temperatureOf(69)).toBe('lead_tibio')
+    expect(temperatureOf(40)).toBe('lead_tibio')
+    expect(temperatureOf(39)).toBe('lead_frio')
+    expect(temperatureOf(0)).toBe('lead_frio')
+  })
+
+  it('scoreFromKeywords — todos los grupos a la vez clampean a 100', () => {
+    const r = scoreFromKeywords(
+      'quiero comprar hoy, ¿cuánto cuesta? ¿hay cupo para agendar una cita urgente ya?',
+    )
+    expect(r.score).toBe(100)
+    expect(r.tags).toEqual(['lead_caliente'])
+  })
+
+  it('parseQualificationJson — score negativo clampea a 0', () => {
+    const fb = scoreFromKeywords('hola')
+    const parsed = parseQualificationJson(
+      '{"score": -50, "razones": ["x"], "sugerencia": "tag", "tags": []}',
+      fb,
+    )
+    expect(parsed!.score).toBe(0)
+    expect(parsed!.tags).toEqual(['lead_frio'])
+  })
+
+  it('parseQualificationJson — score >100 clampea a 100', () => {
+    const fb = scoreFromKeywords('hola')
+    const parsed = parseQualificationJson(
+      '{"score": 999, "razones": ["x"], "sugerencia": "crear_deal", "tags": []}',
+      fb,
+    )
+    expect(parsed!.score).toBe(100)
+    expect(parsed!.tags).toEqual(['lead_caliente'])
   })
 })
