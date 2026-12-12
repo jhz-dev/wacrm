@@ -31,6 +31,12 @@ const inter = Inter({
   subsets: ['latin'],
 });
 
+// ISR para TODO el segmento público. Sin esto, `/` y `/gracias` se
+// emiten como estáticas y Next manda `s-maxage=31536000` (un año), que
+// es exactamente lo que NO querés en una landing: el precio o el copy
+// nuevos quedarían clavados en el borde durante meses.
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: {
     default: 'chatteo',

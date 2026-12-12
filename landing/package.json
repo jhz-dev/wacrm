@@ -2,10 +2,11 @@
   "name": "chatteo-landing",
   "version": "0.1.0",
   "private": true,
-  "description": "Static marketing site for chatteo (landing, /pricing, /gracias) — exported with `output: 'export'` and served from the marketing domain.",
+  "description": "Marketing site for chatteo (landing, /pricing, /gracias) — Next server with ISR, served from the marketing domain.",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
+    "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

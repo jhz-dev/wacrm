@@ -23,5 +23,13 @@ export function createAnonClient(): SupabaseClient | null {
   if (!url || !anonKey) return null;
   return createSupabaseClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      // Bounded fetch: con ISR la consulta corre en la regeneración de
+      // fondo. Un Supabase pausado (free tier) acepta la conexión y no
+      // responde, así que sin timeout la regeneración se cuelga hasta
+      // que el runtime la mata. 8s alcanza para una consulta a `plans`.
+      fetch: (input, init) =>
+        fetch(input, { ...init, signal: AbortSignal.timeout(8_000) }),
+    },
   });
 }

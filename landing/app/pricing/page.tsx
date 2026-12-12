@@ -22,14 +22,20 @@ import { createAnonClient } from '@/lib/supabase/anon';
 // de Supabase el cliente anon es null → catálogo espejo. El
 // visitante nunca ve una página de precios vacía.
 //
-// ⚠ BUILD TIME (static export): el landing se prerendera a HTML
-// plano con `output: "export"`, así que la consulta a Supabase
-// corre UNA vez durante `next build` y los precios quedan horneados
-// en `landing/out`. Cambiar precios en la tabla `plans` requiere
-// REBUILD + redeploy del landing (en el app esto era ISR de 5 min
-// con `export const revalidate = 300` — el export no tiene
-// runtime, y los precios cambian por migración, no por minuto).
+// ISR: la página se regenera en background cada 5 min, así que un
+// cambio en la tabla `plans` se ve sin rebuild ni redeploy. El
+// `revalidate` del layout (300) cubre al resto del sitio; esta
+// declaración es explícita para que nadie la borre sin ver el efecto:
+// sin ella, Next puede servir la versión estática con `s-maxage` de
+// un año y el precio nuevo no llega nunca.
+//
+// Si Supabase no responde o está pausado, la regeneración falla y
+// Next sigue sirviendo la última copia válida — el visitante no ve un
+// error. El fetch del anon client tiene timeout propio (8s) para que
+// una base pausada no deje colgada la regeneración.
 // ============================================================
+
+export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Marketing');
