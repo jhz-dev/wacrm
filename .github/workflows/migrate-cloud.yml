@@ -37,6 +37,13 @@ jobs:
   migrate:
     name: Apply to Supabase Cloud
     runs-on: ubuntu-latest
+    # Job-level so every `supabase ...` call gets the token. A step-local
+    # env is easy to forget: the first version only set it on `link`, and
+    # `db push --dry-run` failed with "Access token not provided".
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v7
 
@@ -75,10 +82,10 @@ jobs:
             --yes
 
       - name: Show pending migrations
-        run: supabase db push --dry-run
+        run: supabase db push --dry-run --password "$SUPABASE_DB_PASSWORD"
 
       - name: Apply
-        run: supabase db push --yes
+        run: supabase db push --yes --password "$SUPABASE_DB_PASSWORD"
 
       - name: Migration history
         run: supabase migration list --linked
