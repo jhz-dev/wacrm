@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 
 import { LandingChatMock } from '@/components/marketing/landing-chat-mock';
+import { appUrl } from '@/lib/app-url';
 
 // ============================================================
 // Hero de la landing — la visión completa en el H1:
 // "Del primer mensaje al dinero en tu bolsillo, sin salir de
-// WhatsApp". CTA principal al signup (trial de 15 días, D3) y
-// secundario a /pricing.
+// WhatsApp". CTA principal al signup del APP (absoluto vía
+// appUrl(): trial de 15 días, D3) y secundario a /pricing
+// (interno, <Link>).
 //
 // Composición: una columna centrada hasta lg; desde lg el copy
 // queda a la izquierda y la conversación ilustrativa
@@ -30,12 +32,12 @@ export async function LandingHero() {
             {t('hero.subtitle')}
           </p>
           <div className="mt-8 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-            <Link
-              href="/signup"
+            <a
+              href={appUrl('/signup')}
               className="rounded-lg bg-[#065F46] px-6 py-3 text-center text-base font-semibold text-[#FFFBEB] shadow-sm transition-colors hover:bg-[#065F46]/90"
             >
               {t('hero.ctaPrimary')}
-            </Link>
+            </a>
             <Link
               href="/pricing"
               className="rounded-lg border-2 border-[#D97706] px-6 py-3 text-center text-base font-semibold text-[#92400E] transition-colors hover:bg-[#D97706]/10"

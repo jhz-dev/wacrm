@@ -33,7 +33,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { isUniqueViolation } from "@/lib/contacts/dedupe";
 import { getT } from "@/lib/i18n/translate";
-import { canonicalUrl } from "@/lib/marketing/seo";
+import { canonicalUrl } from "@/lib/site-url";
 import { getWompiSecrets } from "@/lib/wompi/byoa-config";
 import {
   createWompiClient,

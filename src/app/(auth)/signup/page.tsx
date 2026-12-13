@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import { MARKETING_URL } from "@/lib/marketing-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,7 +102,7 @@ function SignupPageInner() {
 
   if (success) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
         <Card className="w-full max-w-md border-border bg-card">
           <CardHeader className="items-center text-center">
             <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
@@ -136,12 +137,18 @@ function SignupPageInner() {
             </Link>
           </CardContent>
         </Card>
+        <a
+          href={MARKETING_URL}
+          className="mt-6 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
+        >
+          chatteo
+        </a>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
       <Card className="w-full max-w-md border-border bg-card">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
@@ -301,6 +308,14 @@ function SignupPageInner() {
           </p>
         </CardContent>
       </Card>
+      {/* Link de marca al sitio de marketing (split: la landing ya no
+          vive en este app) — https://chatteo.co vía MARKETING_URL. */}
+      <a
+        href={MARKETING_URL}
+        className="mt-6 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
+      >
+        chatteo
+      </a>
     </div>
   );
 }

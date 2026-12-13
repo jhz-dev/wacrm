@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored minified opus-recorder encoder worker (served statically).
     "public/opus/**",
+    // Separate pnpm workspace with its own Next app/tsconfig; linting it
+    // with the root project's config resolves the wrong TS project.
+    "landing/**",
   ]),
 ]);
 

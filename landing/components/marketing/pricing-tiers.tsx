@@ -1,17 +1,18 @@
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { Check } from 'lucide-react';
 
+import { appUrl } from '@/lib/app-url';
 import { formatCop } from '@/lib/currency';
 import type { PricingTier } from '@/lib/marketing/pricing';
 
 // ============================================================
 // Grilla pública de planes (/pricing) — presentacional: recibe
 // los tiers ya mapeados y validados por @/lib/marketing/pricing
-// (desde Supabase o desde el catálogo espejo) y los renderiza en
-// COP. El CTA lleva al signup, donde el usuario elige su tier
-// (el signup aún no acepta preselección por query — sin params
-// fantasma). "Más popular" resalta el tier pro (el del medio).
+// (desde Supabase en el build o desde el catálogo espejo) y los
+// renderiza en COP. El CTA cruza al signup del APP (absoluto vía
+// appUrl()), donde el usuario elige su tier (el signup aún no
+// acepta preselección por query — sin params fantasma).
+// "Más popular" resalta el tier pro (el del medio).
 // ============================================================
 
 export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
@@ -91,8 +92,8 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
               </li>
             </ul>
 
-            <Link
-              href="/signup"
+            <a
+              href={appUrl('/signup')}
               className={`mt-8 rounded-lg px-4 py-3 text-center text-sm font-semibold transition-colors ${
                 featured
                   ? 'bg-[#92400E] text-[#FFFBEB] hover:bg-[#92400E]/90'
@@ -100,7 +101,7 @@ export async function PricingTiers({ tiers }: { tiers: PricingTier[] }) {
               }`}
             >
               {t('pricing.cta')}
-            </Link>
+            </a>
           </div>
         );
       })}

@@ -3,6 +3,8 @@ import { getTranslations } from 'next-intl/server';
 
 import type { ReactNode } from 'react';
 
+import { appUrl } from '@/lib/app-url';
+
 // ============================================================
 // Shell público de marketing — header + footer propios, sin nada
 // del chrome del dashboard (sidebar, presence, toasts de cuenta).
@@ -11,6 +13,10 @@ import type { ReactNode } from 'react';
 // que el usuario puede cambiar): #065F46 esmeralda, #92400E ámbar
 // oscuro, #FFFBEB crema, #D97706 ámbar. Móvil-first: el nav se
 // colapsa a lo esencial en pantallas chicas.
+//
+// Links cruzados al app (login/signup) salen ABSOLUTOS vía
+// appUrl() — el landing y el app viven en dominios distintos;
+// las rutas internas (/, /pricing) siguen siendo <Link> relativos.
 // ============================================================
 
 export async function MarketingShell({ children }: { children: ReactNode }) {
@@ -55,18 +61,18 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
             >
               {t('nav.pricing')}
             </Link>
-            <Link
-              href="/login"
+            <a
+              href={appUrl('/login')}
               className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:block"
             >
               {t('nav.login')}
-            </Link>
-            <Link
-              href="/signup"
+            </a>
+            <a
+              href={appUrl('/signup')}
               className="rounded-lg bg-[#065F46] px-3 py-2 text-sm font-semibold text-[#FFFBEB] transition-colors hover:bg-[#065F46]/90 sm:px-4"
             >
               {t('nav.cta')}
-            </Link>
+            </a>
           </nav>
         </div>
       </header>
@@ -93,18 +99,18 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
             >
               {t('footer.pricing')}
             </Link>
-            <Link
-              href="/login"
+            <a
+              href={appUrl('/login')}
               className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
             >
               {t('footer.login')}
-            </Link>
-            <Link
-              href="/signup"
+            </a>
+            <a
+              href={appUrl('/signup')}
               className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
             >
               {t('footer.signup')}
-            </Link>
+            </a>
           </nav>
         </div>
         <div className="border-t border-[#FFFBEB]/15">

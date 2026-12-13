@@ -22,14 +22,17 @@ import { createAnonClient } from '@/lib/supabase/anon';
 // de Supabase el cliente anon es null → catálogo espejo. El
 // visitante nunca ve una página de precios vacía.
 //
-// Cache: el cliente anon NO toca cookies (a diferencia del SSR de
-// supabase/server.ts), así que la ruta no queda en render dinámico
-// por view anónima. Next 16: `use cache` requiere optar into
-// cacheComponents (este repo no lo tiene) y unstable_cache está
-// deprecado en favor de `use cache` — la API vigente para este
-// modo es el route segment config (docs locales:
-// caching-without-cache-components.md). ISR de 5 min: los precios
-// cambian por migración, no por minuto.
+// ISR: la página se regenera en background cada 5 min, así que un
+// cambio en la tabla `plans` se ve sin rebuild ni redeploy. El
+// `revalidate` del layout (300) cubre al resto del sitio; esta
+// declaración es explícita para que nadie la borre sin ver el efecto:
+// sin ella, Next puede servir la versión estática con `s-maxage` de
+// un año y el precio nuevo no llega nunca.
+//
+// Si Supabase no responde o está pausado, la regeneración falla y
+// Next sigue sirviendo la última copia válida — el visitante no ve un
+// error. El fetch del anon client tiene timeout propio (8s) para que
+// una base pausada no deje colgada la regeneración.
 // ============================================================
 
 export const revalidate = 300;

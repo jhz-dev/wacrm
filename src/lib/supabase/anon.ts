@@ -2,16 +2,16 @@
 // Cliente Supabase anónimo (sin cookies) para superficies públicas.
 //
 // El cliente SSR (supabase/server.ts) lee y escribe cookies de
-// sesión, lo que fuerza render dinámico por request. Las páginas
-// públicas (p.ej. /pricing) no necesitan identidad: la RLS
-// `plans_read_active` (061) no tiene cláusula TO — aplica a todos
-// los roles, incluido anon — y no hay REVOKE de SELECT sobre
-// `plans`, así que la anon key pública alcanza. Sin cookies la
-// página vuelve a ser cacheable (ver `export const revalidate` en
-// app/(marketing)/pricing/page.tsx).
+// sesión, lo que fuerza render dinámico por request. Las
+// superficies que no necesitan identidad pueden usar este cliente:
+// la RLS `plans_read_active` (061) no tiene cláusula TO — aplica a
+// todos los roles, incluido anon — y no hay REVOKE de SELECT sobre
+// `plans`, así que la anon key pública alcanza. (El consumidor que
+// motivó este helper — /pricing — vive hoy en el workspace
+// `landing/`, que tiene su propia copia mínima; el helper queda en
+// el app para futuras lecturas públicas sin sesión.)
 //
-// Sin env devuelve null: el llamador degrada (el fallback de
-// /pricing es el catálogo espejo del seed 061).
+// Sin env devuelve null: el llamador debe degradar.
 // ============================================================
 
 import {
