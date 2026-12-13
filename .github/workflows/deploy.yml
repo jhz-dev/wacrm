@@ -1,0 +1,108 @@
+name: Deploy
+
+# The single path to production.
+#
+# Order is the point: tests, then migrations against Supabase Cloud, then
+# the Render deploy hooks. A commit with a red suite or a failing migration
+# never reaches chatteo.co, and the new code never runs against a schema
+# that has not been migrated yet.
+#
+# Replaces Render Auto-Deploy, which runs on push in parallel with nothing:
+# the app could ship before `db push` finished. Turn Auto-Deploy OFF for
+# both services once this workflow has gone green once.
+
+on:
+  push:
+    branches: [main]
+
+# Never cancel midway: a cancelled `db push` leaves the schema half applied
+# and the migration history out of sync with the SQL that actually ran.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, typecheck, test, build
+    uses: ./.github/workflows/ci.yml
+
+  migrate:
+    name: Apply migrations to Supabase Cloud
+    needs: test
+    runs-on: ubuntu-latest
+    # Job-level so every `supabase ...` call gets the token. Step-local env
+    # is easy to forget: the first version only set it on `link`, and
+    # `db push --dry-run` failed with "Access token not provided".
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          # Same pin as migrations.yml. 2.x takes `link --password` and
+          # `db push` targets the linked remote; 3.x flipped the default.
+          version: 2.113.0
+
+      - name: Preflight
+        run: |
+          set -euo pipefail
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::$v is not set. Configure it with: gh secret set $v -R $GITHUB_REPOSITORY"
+              exit 1
+            fi
+          done
+
+      - name: Link the project
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Show pending migrations
+        run: supabase db push --dry-run --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apply
+        run: supabase db push --yes --password "$SUPABASE_DB_PASSWORD"
+
+  deploy-app:
+    name: Deploy app (app.chatteo.co)
+    needs: migrate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_APP }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOOK:-}" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_APP is not set. gh secret set RENDER_DEPLOY_HOOK_APP -R $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          body=$(curl -fsS -X POST "$HOOK" -H 'Content-Type: application/json' -d '{}')
+          echo "$body"
+          echo "### app deploy triggered" >> "$GITHUB_STEP_SUMMARY"
+          echo "- commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-landing:
+    name: Deploy landing (chatteo.co)
+    needs: migrate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_LANDING }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOOK:-}" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_LANDING is not set. gh secret set RENDER_DEPLOY_HOOK_LANDING -R $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          body=$(curl -fsS -X POST "$HOOK" -H 'Content-Type: application/json' -d '{}')
+          echo "$body"
+          echo "### landing deploy triggered" >> "$GITHUB_STEP_SUMMARY"
+          echo "- commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"

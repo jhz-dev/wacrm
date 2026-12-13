@@ -17,12 +17,10 @@ name: Migrate Cloud
 # configured. Kept separate for now so the bootstrap is auditable.
 
 on:
+  # Manual only. `deploy.yml` is the workflow that runs on push to main and
+  # it owns the migration step now; keeping a push trigger here would apply
+  # the same migrations twice in parallel.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'supabase/**'
-      - '.github/workflows/migrate-cloud.yml'
 
 # Never cancel midway. A cancelled `db push` can leave the schema half
 # applied and the migration history out of sync with the SQL that ran.
