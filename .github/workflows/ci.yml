@@ -3,8 +3,10 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  # Called by `deploy.yml` as the first gate before migrations and deploys.
+  # main is no longer tested on its own: it is tested as a prerequisite of
+  # shipping, which is the only thing a commit to main means here.
+  workflow_call:
 
 # Cancel older CI runs for the same branch when a new commit arrives —
 # saves minutes when someone pushes a stack of fixes to one PR.
