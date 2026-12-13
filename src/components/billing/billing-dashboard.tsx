@@ -70,7 +70,6 @@ export function BillingDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
     loadBilling()
       .then((data) => {
         if (!cancelled) setState({ status: "ready", data });
@@ -84,7 +83,13 @@ export function BillingDashboard() {
     };
   }, [reloadKey]);
 
-  const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+  // El "loading" del retry se setea en el MISMO evento que dispara el
+  // refetch: hacerlo dentro del effect provocaría un render en cascada.
+  // En el montaje inicial ya es el estado inicial, así que no hace falta.
+  const retry = useCallback(() => {
+    setState({ status: "loading" });
+    setReloadKey((k) => k + 1);
+  }, []);
 
   return (
     <div>

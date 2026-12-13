@@ -51,8 +51,8 @@ describe('mergeConsecutive — multimodal', () => {
     expect(merged).toHaveLength(1)
     const content = merged[0].content as Extract<ChatMessage['content'], unknown[]>
     expect(content).toHaveLength(4)
-    expect(content.filter((p: any) => p.type === 'image_url')).toHaveLength(2)
-    expect(content.map((p: any) => (p.type === 'text' ? p.text : p.image_url.url))).toEqual([
+    expect(content.filter((p) => p.type === 'image_url')).toHaveLength(2)
+    expect(content.map((p) => (p.type === 'text' ? p.text : p.image_url.url))).toEqual([
       'foto 1',
       'data:image/jpeg;base64,ONE',
       'foto 2',

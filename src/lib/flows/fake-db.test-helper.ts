@@ -35,7 +35,7 @@ export function createFakeDb(tables: FakeTables, failingTables: ReadonlySet<stri
     let inserted: Row[] = [];
     let limit: number | null = null;
     let rangeSpec: { from: number; to: number } | null = null;
-    let orderSpecs: { column: string; ascending: boolean }[] = [];
+    const orderSpecs: { column: string; ascending: boolean }[] = [];
     let headCount = false;
 
     const execute = () => {
