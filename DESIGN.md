@@ -35,7 +35,7 @@ Semánticos, en `oklch`. Light y dark definidos por separado.
 
 | Tema | `--primary` | Nota |
 | --- | --- | --- |
-| `emerald` (**default**) | `oklch(0.62 0.16 162)` | Alineado con la marca; es el que se ve hoy |
+| `emerald` (**default**) | `#065F46` | El mismo verde de la landing; es el que se ve hoy |
 | `violet` | `oklch(0.526 0.247 293)` | Opción del usuario, ya no es el default |
 | `cobalt` | `oklch(0.585 0.2 254)` | — |
 

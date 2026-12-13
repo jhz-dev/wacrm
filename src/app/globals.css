@@ -174,17 +174,20 @@ html[data-theme="violet"] {
 
 :root,
 html[data-theme="emerald"] {
-  --primary: oklch(0.62 0.16 162);
-  --primary-foreground: oklch(0.16 0.02 162);
-  --primary-hover: oklch(0.68 0.15 162);
-  --primary-soft: oklch(0.62 0.16 162 / 0.12);
-  --primary-soft-2: oklch(0.62 0.16 162 / 0.22);
-  --ring: oklch(0.62 0.16 162);
-  --chart-1: oklch(0.62 0.16 162);
-  --chart-2: oklch(0.7 0.14 195);
-  --sidebar-primary: oklch(0.62 0.16 162);
-  --sidebar-primary-foreground: oklch(0.16 0.02 162);
-  --sidebar-ring: oklch(0.62 0.16 162);
+  /* Brand green, the same #065F46 the landing uses. The previous
+     oklch(0.62 0.16 162) read as a neon accent next to it, so the app
+     and the marketing site looked like two different brands. */
+  --primary: #065f46;
+  --primary-foreground: #ffffff;
+  --primary-hover: #054a36;
+  --primary-soft: rgb(6 95 70 / 0.16);
+  --primary-soft-2: rgb(6 95 70 / 0.26);
+  --ring: #065f46;
+  --chart-1: #065f46;
+  --chart-2: #0e9f6e;
+  --sidebar-primary: #065f46;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-ring: #065f46;
 }
 
 html[data-theme="cobalt"] {
