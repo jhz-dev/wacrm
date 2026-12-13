@@ -50,8 +50,11 @@ jobs:
         run: pnpm run typecheck
 
       - name: Typecheck MCP server
-        working-directory: mcp-server
-        run: npm ci && npm run typecheck
+        # `npm ci` here needs a package-lock.json that this package does
+        # not have: mcp-server is a pnpm workspace member and shares the
+        # root lockfile. It never failed before because the job died in
+        # Lint first, which hid this behind the other failure.
+        run: pnpm --filter wacrm-mcp typecheck
 
       - name: Typecheck landing
         run: pnpm --filter chatteo-landing typecheck

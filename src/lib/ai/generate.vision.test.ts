@@ -78,8 +78,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function sentBody(call = 0): any {
-  return JSON.parse(fetchMock.mock.calls[call][1].body)
+/** The provider wire body we asserted against: model + messages whose
+ *  content is either a string or an array of parts (both JSON shapes). */
+interface SentBody {
+  model?: string
+  messages: Array<{ content: unknown }>
+}
+
+function sentBody(call = 0): SentBody {
+  return JSON.parse(fetchMock.mock.calls[call][1].body) as SentBody
 }
 
 describe('generateReply — openai part serialization', () => {
@@ -342,7 +349,7 @@ describe('generateReply — anthropic part serialization', () => {
         },
       ],
     })
-    const content = sentBody().messages[0].content
+    const content = sentBody().messages[0].content as Array<{ type: string; text?: string }>
     expect(JSON.stringify(content)).not.toContain('heic')
     expect(content[0]).toEqual({ type: 'text', text: 'heaic?' })
     expect(content[1].type).toBe('text')

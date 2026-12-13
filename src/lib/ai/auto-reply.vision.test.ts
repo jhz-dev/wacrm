@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { AiConfig, ChatMessage } from './types'
+import type { AiConfig, ChatMessage, ImageUrlContentPart, TextContentPart } from './types'
 
 // Vision dispatch coverage: an inbound WhatsApp image is downloaded from
 // Meta, inlined as a base64 data URL on the customer's turn, and ANY
@@ -143,6 +143,10 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
   }
 }
 
+/** Shape of the image turns under test: an annotated text part followed
+ *  by the inline/URL image part. */
+type ImageTurnParts = [TextContentPart, ImageUrlContentPart]
+
 /** The messages array generateReply was called with. */
 function generatedMessages(): ChatMessage[] {
   return h.generateReply.mock.calls.at(-1)![0].messages
@@ -204,7 +208,7 @@ describe('dispatchInboundToAiReply — image inbounds', () => {
     const turn = lastTurn()
     expect(turn.role).toBe('user')
     expect(Array.isArray(turn.content)).toBe(true)
-    const parts = turn.content as any[]
+    const parts = turn.content as ImageTurnParts
     expect(parts[0]).toEqual({
       type: 'text',
       text: '[Imagen adjunta: image/jpeg] el comprobante de pago',
@@ -318,7 +322,7 @@ describe('dispatchInboundToAiReply — image inbounds', () => {
       fileSize: 10,
     })
     await dispatchInboundToAiReply(args)
-    const parts = lastTurn().content as any[]
+    const parts = lastTurn().content as ImageTurnParts
     expect(parts[0].text).toBe('[Imagen adjunta: image/png]')
     expect(parts[1].image_url.url).toMatch(/^data:image\/png;base64,/)
   })
@@ -439,7 +443,7 @@ describe('dispatchInboundToAiReply — mirrored image URL (FIX 4)', () => {
     expect(h.getMediaUrl).not.toHaveBeenCalled()
     expect(h.downloadMedia).not.toHaveBeenCalled()
 
-    const parts = lastTurn().content as any[]
+    const parts = lastTurn().content as ImageTurnParts
     expect(parts[0]).toEqual({
       type: 'text',
       text: '[Imagen adjunta: image/jpeg] el comprobante de pago',
@@ -461,7 +465,7 @@ describe('dispatchInboundToAiReply — mirrored image URL (FIX 4)', () => {
     // must be inlined instead.
     expect(h.getMediaUrl).toHaveBeenCalledOnce()
     expect(h.downloadMedia).toHaveBeenCalledOnce()
-    const parts = lastTurn().content as any[]
+    const parts = lastTurn().content as ImageTurnParts
     expect(parts[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/)
   })
 
@@ -472,7 +476,7 @@ describe('dispatchInboundToAiReply — mirrored image URL (FIX 4)', () => {
     })
 
     expect(h.downloadMedia).toHaveBeenCalledOnce()
-    const parts = lastTurn().content as any[]
+    const parts = lastTurn().content as ImageTurnParts
     expect(parts[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/)
   })
 })

@@ -101,39 +101,49 @@ export function PaymentsConfig() {
   const [testResult, setTestResult] = useState<TestResult>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Cuenta a la que pertenece el form. El reset se ajusta DURANTE el
+  // render (patrón "adjusting state when a prop changes"), no en un
+  // effect: así React re-renderiza este componente con las claves ya
+  // limpias antes del commit y evitamos el render en cascada.
+  const [formAccountId, setFormAccountId] = useState<string | null>(
+    () => accountId ?? null,
+  );
+  if (accountId && shouldResetForm(formAccountId, accountId)) {
+    setFormAccountId(accountId);
+    setForm(EMPTY_PAYMENTS_FORM);
+    setTestResult(null);
+    setViewState({ status: "loading" });
+  }
+
   // Guard keyed on the account (patrón ai-config): un cambio de cuenta
   // en caliente refetchea en vez de mostrar la config anterior.
   const loadedAccountIdRef = useRef<string | null>(null);
 
-  const fetchConfig = useCallback(async () => {
-    setViewState({ status: "loading" });
+  // Solo lee: devuelve el estado de la vista. Quien lo llama decide
+  // cuándo publicar "loading" (evento / ajuste de render) y el resultado
+  // (callback de la promesa), nunca desde el cuerpo de un effect.
+  const fetchConfig = useCallback(async (): Promise<ViewState> => {
     try {
       const res = await fetch("/api/wompi/config");
       const data = await res.json();
-      if (!res.ok) {
-        setViewState({ status: "error" });
-        return;
-      }
-      setViewState({ status: "ready", view: data.config });
+      if (!res.ok) return { status: "error" };
+      return { status: "ready", view: data.config };
     } catch (err) {
       console.error("[payments] load failed:", err);
-      setViewState({ status: "error" });
+      return { status: "error" };
     }
   }, []);
 
   useEffect(() => {
     if (!accountId) return;
     if (shouldResetForm(loadedAccountIdRef.current, accountId)) {
-      // Cuenta nueva (o primera carga): el form NO debe conservar
-      // claves tipeadas para la cuenta anterior.
+      // Cuenta nueva (o primera carga): el form ya se reseteó arriba.
       loadedAccountIdRef.current = accountId;
-      setForm(EMPTY_PAYMENTS_FORM);
-      setTestResult(null);
     } else if (loadedAccountIdRef.current === accountId && reloadKey === 0) {
       // Misma cuenta y sin retry explícito → sin refetch redundante.
       return;
     }
-    void fetchConfig();
+    void fetchConfig().then(setViewState);
   }, [accountId, reloadKey, fetchConfig]);
 
   const view = viewState.status === "ready" ? viewState.view : null;
@@ -156,7 +166,8 @@ export function PaymentsConfig() {
       // vacío desde payments-form-logic, testeado en node).
       setForm(outcome.nextForm);
       setSaving(false);
-      await fetchConfig();
+      setViewState({ status: "loading" });
+      setViewState(await fetchConfig());
       return;
     }
     toast.error(outcome.text);
@@ -216,7 +227,10 @@ export function PaymentsConfig() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setReloadKey((k) => k + 1)}
+            onClick={() => {
+              setViewState({ status: "loading" });
+              setReloadKey((k) => k + 1);
+            }}
           >
             {t("settings.retry")}
           </Button>
