@@ -1,0 +1,84 @@
+name: Migrate Cloud
+
+# Applies Supabase migrations to the Cloud project.
+#
+# Why this exists: the first `db push` was going to be run by hand from a
+# laptop, which is exactly the kind of thing that gets forgotten or run
+# against the wrong project six months later. It goes through CI instead:
+# same pinned CLI as the local replay check, secrets from the repo, and a
+# log of what ran and when.
+#
+# `migrations.yml` stays as the no-secrets gate: it replays every
+# migration against a throwaway Postgres on PRs. This workflow is the one
+# that touches the real database, so it only runs on main or on demand.
+#
+# TODO(deploy): this becomes the `migrate` job of the full deploy
+# workflow (test -> migrate -> Render deploy hook) once the hooks are
+# configured. Kept separate for now so the bootstrap is auditable.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/migrate-cloud.yml'
+
+# Never cancel midway. A cancelled `db push` can leave the schema half
+# applied and the migration history out of sync with the SQL that ran.
+concurrency:
+  group: migrate-cloud
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Apply to Supabase Cloud
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          # Same pin as migrations.yml. The flags differ across majors:
+          # 2.x takes `link --password` and `db push` targets the linked
+          # remote; 3.x dropped the flag and made `db push` local.
+          version: 2.113.0
+
+      - name: Preflight
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::$v is not set. Configure it with: gh secret set $v -R $GITHUB_REPOSITORY"
+              exit 1
+            fi
+          done
+
+      - name: Link the project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          supabase link \
+            --project-ref "$SUPABASE_PROJECT_REF" \
+            --password "$SUPABASE_DB_PASSWORD" \
+            --yes
+
+      - name: Show pending migrations
+        run: supabase db push --dry-run
+
+      - name: Apply
+        run: supabase db push --yes
+
+      - name: Migration history
+        run: supabase migration list --linked
