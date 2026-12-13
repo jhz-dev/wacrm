@@ -83,7 +83,15 @@
     "noAccount": "¿No tienes una cuenta?",
     "createAccount": "Crear cuenta",
     "linkExpired": "Ese enlace expiró. Para restablecer la contraseña, usa “¿Olvidaste tu contraseña?” y pide uno nuevo; si estabas confirmando tu correo, regístrate de nuevo.",
-    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste."
+    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste.",
+    "panelTitle": "Tu WhatsApp, en un solo lugar",
+    "panelLead": "El CRM que mantiene la conversación y la venta en el mismo chat.",
+    "panelInboxTitle": "Inbox compartido",
+    "panelInboxBody": "Tu equipo atiende desde el mismo número, sin pisarse.",
+    "panelPayTitle": "Cobrá sin salir del chat",
+    "panelPayBody": "Links de pago con Wompi, en pesos, reconciliados solos.",
+    "panelAiTitle": "La IA responde, vos decidís",
+    "panelAiBody": "Contesta lo repetido y te pasa el hilo cuando hace falta."
   },
   "Sidebar": {
     "title": "Plantilla de CRM para WhatsApp",

@@ -83,7 +83,15 @@
     "noAccount": "Don't have an account?",
     "createAccount": "Create account",
     "linkExpired": "That link has expired. For a password reset, use “Forgot password?” to request a new one; if you were confirming your email, sign up again.",
-    "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from."
+    "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from.",
+    "panelTitle": "Your WhatsApp, in one place",
+    "panelLead": "The CRM that keeps the conversation and the sale in the same chat.",
+    "panelInboxTitle": "Shared inbox",
+    "panelInboxBody": "Your team answers from the same number without stepping on each other.",
+    "panelPayTitle": "Get paid without leaving the chat",
+    "panelPayBody": "Wompi payment links in COP, reconciled automatically.",
+    "panelAiTitle": "The AI replies, you decide",
+    "panelAiBody": "It handles the repetitive messages and hands the thread over when it matters."
   },
   "Sidebar": {
     "title": "CRM Template for WhatsApp",
