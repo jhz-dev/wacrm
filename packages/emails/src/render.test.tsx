@@ -54,8 +54,8 @@ function expectNoPlaceholders(value: string) {
 }
 
 describe.each(LINK_TYPES)('%s template', (type) => {
-  it.each(['es', 'en'] as const)('renders %s', (locale) => {
-    const result = renderAuthEmail({ type, locale, url: URL });
+  it.each(['es', 'en'] as const)('renders %s', async (locale) => {
+    const result = await renderAuthEmail({ type, locale, url: URL });
 
     expect(result.subject).toBe(SUBJECTS[type][locale]);
     expect(result.html).toContain(`lang="${locale}"`);
@@ -74,8 +74,8 @@ describe.each(LINK_TYPES)('%s template', (type) => {
 describe('reauthentication template', () => {
   it.each(['es', 'en'] as const)(
     'renders code without links in %s',
-    (locale) => {
-      const result = renderAuthEmail({
+    async (locale) => {
+      const result = await renderAuthEmail({
         type: 'reauthentication',
         locale,
         code: CODE,
@@ -100,8 +100,8 @@ describe('email_change_current template', () => {
     ['en', 'new email'],
   ] as const)(
     'renders the current-address variant in %s without %s wording',
-    (locale, oldWording) => {
-      const result = renderAuthEmail({
+    async (locale, oldWording) => {
+      const result = await renderAuthEmail({
         type: 'email_change_current',
         locale,
         url: URL,
@@ -122,26 +122,29 @@ describe('personalized greeting', () => {
   it.each([
     ['es', 'Hola, María:'],
     ['en', 'Hi, María:'],
-  ] as const)('greets by name in html and text in %s', (locale, expected) => {
-    const result = renderAuthEmail({
-      type: 'signup',
-      locale,
-      url: URL,
-      name: 'María',
-    });
+  ] as const)(
+    'greets by name in html and text in %s',
+    async (locale, expected) => {
+      const result = await renderAuthEmail({
+        type: 'signup',
+        locale,
+        url: URL,
+        name: 'María',
+      });
 
-    expect(result.html).toContain(expected);
-    expect(result.text).toContain(expected);
-  });
+      expect(result.html).toContain(expected);
+      expect(result.text).toContain(expected);
+    }
+  );
 
-  it('greets by name for reauthentication too', () => {
-    const es = renderAuthEmail({
+  it('greets by name for reauthentication too', async () => {
+    const es = await renderAuthEmail({
       type: 'reauthentication',
       locale: 'es',
       code: CODE,
       name: 'María',
     });
-    const en = renderAuthEmail({
+    const en = await renderAuthEmail({
       type: 'reauthentication',
       locale: 'en',
       code: CODE,
@@ -154,8 +157,8 @@ describe('personalized greeting', () => {
     expect(en.text).toContain('Hi, María:');
   });
 
-  it('trims the name before greeting', () => {
-    const result = renderAuthEmail({
+  it('trims the name before greeting', async () => {
+    const result = await renderAuthEmail({
       type: 'signup',
       locale: 'es',
       url: URL,
@@ -171,9 +174,9 @@ describe('personalized greeting', () => {
     ['en', 'Hi:', 'Hola,'],
   ] as const)(
     'falls back to the default greeting in %s when name is missing or blank',
-    (locale, defaultGreeting, otherGreeting) => {
+    async (locale, defaultGreeting, otherGreeting) => {
       for (const name of [undefined, '', '   ']) {
-        const result = renderAuthEmail({
+        const result = await renderAuthEmail({
           type: 'signup',
           locale,
           url: URL,
@@ -190,8 +193,8 @@ describe('personalized greeting', () => {
 });
 
 describe('brand shell', () => {
-  it('uses the Chatteo palette, wordmark and footer', () => {
-    const { html } = renderAuthEmail({
+  it('uses the Chatteo palette, wordmark and footer', async () => {
+    const { html } = await renderAuthEmail({
       type: 'signup',
       locale: 'es',
       url: URL,
@@ -218,20 +221,22 @@ describe('locale resolution', () => {
     ['fr', 'es'],
     ['', 'es'],
     [undefined, 'es'],
-  ] as const)('locale %s resolves to %s', (locale, expected) => {
-    const result = renderAuthEmail({ type: 'signup', locale, url: URL });
+  ] as const)('locale %s resolves to %s', async (locale, expected) => {
+    const result = await renderAuthEmail({ type: 'signup', locale, url: URL });
     const expectedLocale = locale === 'es' ? 'es' : expected;
     expect(result.subject).toBe(SUBJECTS.signup[expectedLocale]);
   });
 });
 
 describe('input validation', () => {
-  it('throws when a link template has no url', () => {
-    expect(() => renderAuthEmail({ type: 'signup' })).toThrow(/requires a url/);
+  it('throws when a link template has no url', async () => {
+    await expect(renderAuthEmail({ type: 'signup' })).rejects.toThrow(
+      /requires a url/
+    );
   });
 
-  it('throws when reauthentication has no code', () => {
-    expect(() => renderAuthEmail({ type: 'reauthentication' })).toThrow(
+  it('throws when reauthentication has no code', async () => {
+    await expect(renderAuthEmail({ type: 'reauthentication' })).rejects.toThrow(
       /requires a code/
     );
   });

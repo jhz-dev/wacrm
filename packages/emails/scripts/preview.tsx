@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 3100);
 const DEMO_URL = (type: string) =>
   `https://app.chatteo.co/auth/callback?token_hash=demo&type=${type}`;
 
-function renderFor(type: AuthEmailType, locale: string) {
+async function renderFor(type: AuthEmailType, locale: string) {
   return renderAuthEmail({
     type,
     locale,
@@ -53,7 +53,7 @@ function page(type: AuthEmailType, mobile: boolean, locale: string) {
 </main></body></html>`;
 }
 
-createServer((req, res) => {
+createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
   const requested = url.searchParams.get('t') as AuthEmailType | null;
   const type = requested && TYPES.includes(requested) ? requested : 'signup';
@@ -62,7 +62,7 @@ createServer((req, res) => {
 
   try {
     if (url.pathname === '/raw') {
-      const { html, subject } = renderFor(type, locale);
+      const { html, subject } = await renderFor(type, locale);
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'x-email-subject': encodeURIComponent(subject),

@@ -20,3 +20,16 @@ export function canonicalUrl(path: string): string | null {
   const root = base.replace(/\/+$/, '');
   return path === '/' ? `${root}/` : `${root}${path}`;
 }
+
+/**
+ * Origen canónico del app sin trailing slash. Usa NEXT_PUBLIC_SITE_URL
+ * y cae a NEXT_PUBLIC_APP_URL (aliases heredados de deploys anteriores).
+ * Null si ninguno está configurado.
+ */
+export function resolveSiteUrl(): string | null {
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!base) return null;
+  return base.replace(/\/+$/, '');
+}

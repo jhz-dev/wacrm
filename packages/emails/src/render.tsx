@@ -1,13 +1,20 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactElement } from 'react';
+import { render } from '@react-email/render';
 
 import { EMAIL_COPY, resolveEmailLocale } from './copy';
 import { AuthEmail } from './templates';
 import { buildEmailText } from './text';
 import type { RenderAuthEmailInput, RenderedAuthEmail } from './types';
 
-export function renderAuthEmail(
+async function renderEmailHtml(element: ReactElement): Promise<string> {
+  const html = await render(element);
+  const withoutDoctype = html.replace(/<!DOCTYPE[^>]*>/gi, '').trimStart();
+  return `<!DOCTYPE html>${withoutDoctype}`;
+}
+
+export async function renderAuthEmail(
   input: RenderAuthEmailInput
-): RenderedAuthEmail {
+): Promise<RenderedAuthEmail> {
   const locale = resolveEmailLocale(input.locale);
   const copy = EMAIL_COPY[locale][input.type];
 
@@ -15,7 +22,7 @@ export function renderAuthEmail(
     if (!input.code) {
       throw new Error('reauthentication email requires a code');
     }
-    const html = `<!DOCTYPE html>${renderToStaticMarkup(
+    const html = await renderEmailHtml(
       <AuthEmail
         type={input.type}
         locale={locale}
@@ -23,17 +30,11 @@ export function renderAuthEmail(
         code={input.code}
         name={input.name}
       />
-    )}`;
+    );
     return {
       subject: copy.subject,
       html,
-      text: buildEmailText(
-        input.type,
-        copy,
-        undefined,
-        input.code,
-        input.name
-      ),
+      text: buildEmailText(input.type, copy, undefined, input.code, input.name),
     };
   }
 
@@ -41,7 +42,7 @@ export function renderAuthEmail(
     throw new Error(`${input.type} email requires a url`);
   }
 
-  const html = `<!DOCTYPE html>${renderToStaticMarkup(
+  const html = await renderEmailHtml(
     <AuthEmail
       type={input.type}
       locale={locale}
@@ -49,7 +50,7 @@ export function renderAuthEmail(
       url={input.url}
       name={input.name}
     />
-  )}`;
+  );
   return {
     subject: copy.subject,
     html,
