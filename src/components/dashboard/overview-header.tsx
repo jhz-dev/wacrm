@@ -1,5 +1,6 @@
 'use client'
 
+import { useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { Briefcase, ChevronDown, Plus, Radio, UserPlus, Zap } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -37,6 +38,14 @@ function partOfDay(date: Date): 'morning' | 'afternoon' | 'evening' {
   return 'evening'
 }
 
+// The greeting must follow the user's clock, not the server's: during
+// SSR `getHours()` runs in the server timezone, so a user at 22:51 in
+// Bogotá saw "Buenos días". useSyncExternalStore renders the server
+// snapshot while hydrating and switches to the browser clock after,
+// without a setState-in-effect cascade (react-hooks forbids it).
+const subscribeToClock = () => () => {}
+const clientDayPart = () => partOfDay(new Date())
+
 export function OverviewHeader({
   data,
   now,
@@ -54,6 +63,10 @@ export function OverviewHeader({
   const router = useRouter()
   const formatDuration = useFormatDuration()
   const firstName = name?.trim().split(/\s+/)[0] || null
+
+  const part = useSyncExternalStore(subscribeToClock, clientDayPart, () =>
+    partOfDay(new Date(now)),
+  )
 
   let context: string | null = null
   if (data) {
@@ -74,8 +87,8 @@ export function OverviewHeader({
           <>
             <h2 className="text-xl font-semibold tracking-tight text-foreground">
               {firstName
-                ? t(`greeting.${partOfDay(new Date(now))}`, { name: firstName })
-                : t(`greetingNoName.${partOfDay(new Date(now))}`)}
+                ? t(`greeting.${part}`, { name: firstName })
+                : t(`greetingNoName.${part}`)}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">{context}</p>
           </>
