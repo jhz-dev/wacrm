@@ -49,5 +49,3 @@ supabase/.branches/
 # demos de QA (videos/casts binarios, nunca al repo)
 demos/
 
-# generated auth email templates
-emails/dist/

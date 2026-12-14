@@ -1,6 +1,7 @@
 packages:
   - mcp-server
   - landing
+  - packages/*
 
 allowBuilds:
   '@parcel/watcher': true
