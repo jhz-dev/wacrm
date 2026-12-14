@@ -7,6 +7,10 @@ allowBuilds:
   '@parcel/watcher': true
   '@swc/core': true
   unrs-resolver: true
+  # esbuild is a transitive dep of tsx (the emails preview script). Its
+  # postinstall must run or pnpm 12 fails `--frozen-lockfile` with
+  # ERR_PNPM_IGNORED_BUILDS.
+  esbuild: true
 
 # CVE pins. These live here, not in package.json, because pnpm reads
 # its settings from this file: since pnpm 10 they moved out of
