@@ -111,7 +111,7 @@ in an afternoon and make yours.
 git clone https://github.com/<your-username>/wacrm.git
 cd wacrm
 npm install
-cp .env.example .env.local   # fill in Supabase + Meta creds
+cp .env.example .env.local   # fill in Supabase + Meta creds (see [Local Development](./docs/local-development.md))
 npm run dev
 ```
 
@@ -122,8 +122,9 @@ The UI ships in English, Korean, Brazilian Portuguese and Spanish — set
 `NEXT_PUBLIC_APP_LOCALE` to `en`, `ko`, `pt` or `es` in `.env.local`
 (catalogues live in `messages/`).
 
-Prefer containers? See [docs/docker.md](./docs/docker.md) for the
-Dockerfile + Docker Compose setup.
+For the full local stack (Supabase CLI + Docker, landing, QA mocks) see
+[docs/local-development.md](./docs/local-development.md). Prefer containers?
+See [docs/docker.md](./docs/docker.md) for the Dockerfile + Docker Compose setup.
 
 ## 🚀 Deploy on Hostinger (recommended)
 
