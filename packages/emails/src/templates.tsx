@@ -11,6 +11,7 @@ import {
   Text,
 } from '@react-email/components';
 
+import { resolveGreeting } from './copy';
 import type { EmailCopy, EmailLocale } from './copy';
 import type { AuthEmailType } from './types';
 
@@ -163,10 +164,19 @@ export interface AuthEmailProps {
   copy: EmailCopy;
   url?: string;
   code?: string;
+  name?: string;
 }
 
-export function AuthEmail({ type, locale, copy, url, code }: AuthEmailProps) {
+export function AuthEmail({
+  type,
+  locale,
+  copy,
+  url,
+  code,
+  name,
+}: AuthEmailProps) {
   const isCodeOnly = type === 'reauthentication';
+  const greeting = resolveGreeting(copy.greeting, name);
 
   return (
     <Html lang={locale}>
@@ -185,7 +195,7 @@ export function AuthEmail({ type, locale, copy, url, code }: AuthEmailProps) {
             <Heading as="h1" style={styles.heading}>
               {copy.heading}
             </Heading>
-            <Text style={styles.paragraph}>{copy.greeting}</Text>
+            <Text style={styles.paragraph}>{greeting}</Text>
             <Text style={styles.bodyParagraph}>{copy.body}</Text>
             {isCodeOnly ? (
               <Section style={styles.codeWrap}>

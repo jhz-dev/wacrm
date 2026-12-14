@@ -11,6 +11,7 @@ const LINK_TYPES: AuthEmailType[] = [
   'invite',
   'magiclink',
   'email_change',
+  'email_change_current',
 ];
 
 const SUBJECTS: Record<AuthEmailType, Record<'es' | 'en', string>> = {
@@ -33,6 +34,10 @@ const SUBJECTS: Record<AuthEmailType, Record<'es' | 'en', string>> = {
   email_change: {
     es: 'Confirma tu nuevo correo en Chatteo',
     en: 'Confirm your new email on Chatteo',
+  },
+  email_change_current: {
+    es: 'Se pidió cambiar el correo de tu cuenta en Chatteo',
+    en: 'Someone requested to change your Chatteo account email',
   },
   reauthentication: {
     es: 'Tu código de verificación de Chatteo',
@@ -85,6 +90,101 @@ describe('reauthentication template', () => {
       expectNoPlaceholders(result.subject);
       expectNoPlaceholders(result.html);
       expectNoPlaceholders(result.text);
+    }
+  );
+});
+
+describe('email_change_current template', () => {
+  it.each([
+    ['es', 'nuevo correo'],
+    ['en', 'new email'],
+  ] as const)(
+    'renders the current-address variant in %s without %s wording',
+    (locale, oldWording) => {
+      const result = renderAuthEmail({
+        type: 'email_change_current',
+        locale,
+        url: URL,
+      });
+
+      expect(result.subject).toBe(SUBJECTS.email_change_current[locale]);
+      expect(result.html).toContain(`href="${URL}"`);
+      expect(result.html).toContain(URL);
+      expect(result.text).toContain(URL);
+      expect(result.subject.toLowerCase()).not.toContain(oldWording);
+      expect(result.html.toLowerCase()).not.toContain(oldWording);
+      expect(result.text.toLowerCase()).not.toContain(oldWording);
+    }
+  );
+});
+
+describe('personalized greeting', () => {
+  it.each([
+    ['es', 'Hola, María:'],
+    ['en', 'Hi, María:'],
+  ] as const)('greets by name in html and text in %s', (locale, expected) => {
+    const result = renderAuthEmail({
+      type: 'signup',
+      locale,
+      url: URL,
+      name: 'María',
+    });
+
+    expect(result.html).toContain(expected);
+    expect(result.text).toContain(expected);
+  });
+
+  it('greets by name for reauthentication too', () => {
+    const es = renderAuthEmail({
+      type: 'reauthentication',
+      locale: 'es',
+      code: CODE,
+      name: 'María',
+    });
+    const en = renderAuthEmail({
+      type: 'reauthentication',
+      locale: 'en',
+      code: CODE,
+      name: 'María',
+    });
+
+    expect(es.html).toContain('Hola, María:');
+    expect(es.text).toContain('Hola, María:');
+    expect(en.html).toContain('Hi, María:');
+    expect(en.text).toContain('Hi, María:');
+  });
+
+  it('trims the name before greeting', () => {
+    const result = renderAuthEmail({
+      type: 'signup',
+      locale: 'es',
+      url: URL,
+      name: '  María  ',
+    });
+
+    expect(result.html).toContain('Hola, María:');
+    expect(result.text).toContain('Hola, María:');
+  });
+
+  it.each([
+    ['es', 'Hola:', 'Hi,'],
+    ['en', 'Hi:', 'Hola,'],
+  ] as const)(
+    'falls back to the default greeting in %s when name is missing or blank',
+    (locale, defaultGreeting, otherGreeting) => {
+      for (const name of [undefined, '', '   ']) {
+        const result = renderAuthEmail({
+          type: 'signup',
+          locale,
+          url: URL,
+          name,
+        });
+
+        expect(result.html).toContain(`>${defaultGreeting}<`);
+        expect(result.text).toContain(`\n${defaultGreeting}\n`);
+        expect(result.html).not.toContain(otherGreeting);
+        expect(result.text).not.toContain(otherGreeting);
+      }
     }
   );
 });

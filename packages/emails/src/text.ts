@@ -1,3 +1,4 @@
+import { resolveGreeting } from './copy';
 import type { EmailCopy } from './copy';
 import type { AuthEmailType } from './types';
 
@@ -7,9 +8,17 @@ export function buildEmailText(
   type: AuthEmailType,
   copy: EmailCopy,
   url?: string,
-  code?: string
+  code?: string,
+  name?: string
 ): string {
-  const lines = [copy.heading, '', copy.greeting, '', copy.body, ''];
+  const lines = [
+    copy.heading,
+    '',
+    resolveGreeting(copy.greeting, name),
+    '',
+    copy.body,
+    '',
+  ];
 
   if (type === 'reauthentication') {
     lines.push(code ?? '', '');

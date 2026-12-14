@@ -9,6 +9,7 @@ const TYPES: AuthEmailType[] = [
   'invite',
   'magiclink',
   'email_change',
+  'email_change_current',
   'reauthentication',
 ];
 
@@ -22,6 +23,7 @@ function renderFor(type: AuthEmailType, locale: string) {
     locale,
     url: DEMO_URL(type),
     code: '482913',
+    name: 'María',
   });
 }
 

@@ -4,6 +4,7 @@ export type AuthEmailType =
   | 'invite'
   | 'magiclink'
   | 'email_change'
+  | 'email_change_current'
   | 'reauthentication';
 
 export interface RenderAuthEmailInput {
@@ -13,6 +14,8 @@ export interface RenderAuthEmailInput {
   url?: string;
   /** OTP code — reauthentication only */
   code?: string;
+  /** Optional recipient name for the personalized greeting */
+  name?: string;
 }
 
 export interface RenderedAuthEmail {

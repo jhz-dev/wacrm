@@ -21,12 +21,19 @@ export function renderAuthEmail(
         locale={locale}
         copy={copy}
         code={input.code}
+        name={input.name}
       />
     )}`;
     return {
       subject: copy.subject,
       html,
-      text: buildEmailText(input.type, copy, undefined, input.code),
+      text: buildEmailText(
+        input.type,
+        copy,
+        undefined,
+        input.code,
+        input.name
+      ),
     };
   }
 
@@ -35,11 +42,17 @@ export function renderAuthEmail(
   }
 
   const html = `<!DOCTYPE html>${renderToStaticMarkup(
-    <AuthEmail type={input.type} locale={locale} copy={copy} url={input.url} />
+    <AuthEmail
+      type={input.type}
+      locale={locale}
+      copy={copy}
+      url={input.url}
+      name={input.name}
+    />
   )}`;
   return {
     subject: copy.subject,
     html,
-    text: buildEmailText(input.type, copy, input.url),
+    text: buildEmailText(input.type, copy, input.url, undefined, input.name),
   };
 }
