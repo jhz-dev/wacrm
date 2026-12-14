@@ -39,8 +39,8 @@ export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: {
-    default: 'chatteo',
-    template: '%s — chatteo',
+    default: 'Chatteo',
+    template: '%s — Chatteo',
   },
   robots: {
     index: true,

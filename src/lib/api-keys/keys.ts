@@ -14,7 +14,7 @@
 //
 // Why the `chatteo_live_` prefix
 //   - Self-identifying: a leaked string is instantly recognisable as
-//     a chatteo key (handy for secret-scanners like GitGuardian).
+//     a Chatteo key (handy for secret-scanners like GitGuardian).
 //   - Forward-compatible: leaves room for a `chatteo_test_` variant if
 //     a sandbox mode is ever added, without reshaping the format.
 //   - Backward-compatible: keys issued before the rebrand keep the

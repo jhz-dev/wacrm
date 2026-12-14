@@ -94,7 +94,7 @@
     "panelAiBody": "It handles the repetitive messages and hands the thread over when it matters."
   },
   "Sidebar": {
-    "title": "chatteo",
+    "title": "Chatteo",
     "primaryNav": "Primary",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
@@ -1812,7 +1812,7 @@
       "done": "Done",
       "dialogTitle": "Invite a teammate",
       "networkError": "Could not reach the server. Try again?",
-      "fallbackAccountName": "our chatteo account",
+      "fallbackAccountName": "our Chatteo account",
       "dialogDesc": "Generate a one-time invite link. Share it via WhatsApp, Slack, or any channel you like — no email service required.",
       "roleLabel": "Role",
       "validForLabel": "Link valid for",
@@ -1829,7 +1829,7 @@
       "labelTooLong": "Label must be {max} characters or fewer",
       "copied": "Invite link copied",
       "clipboardBlocked": "Clipboard blocked — copy the link manually",
-      "whatsappMessage": "Join {accountName} on chatteo using this link (valid for {expiresInDays} days): {url}",
+      "whatsappMessage": "Join {accountName} on Chatteo using this link (valid for {expiresInDays} days): {url}",
       "createFailed": "Failed to create invitation"
     },
     "tagsAndFields": {
@@ -1950,8 +1950,8 @@
       "saveResubmit": "Save & Resubmit",
       "submitApproval": "Submit for Approval",
       "deleteDialogTitle": "Delete template?",
-      "deleteMetaDesc": "\"{name}\" will be deleted from Meta and from chatteo. Active broadcasts using this template will start failing on their next send. This can't be undone.",
-      "deleteLocalDesc": "\"{name}\" will be deleted from chatteo. It was never submitted to Meta, so no remote cleanup is needed.",
+      "deleteMetaDesc": "\"{name}\" will be deleted from Meta and from Chatteo. Active broadcasts using this template will start failing on their next send. This can't be undone.",
+      "deleteLocalDesc": "\"{name}\" will be deleted from Chatteo. It was never submitted to Meta, so no remote cleanup is needed.",
       "deleting": "Deleting…",
       "delete": "Delete",
       "toastLoadFailed": "Failed to load templates",
@@ -2003,7 +2003,7 @@
       "notConnected": "Not Connected",
       "connectedDesc": "Your access token authenticates with Meta. See Registration status below for whether webhooks are actually wired.",
       "notConnectedDesc": "Configure your Meta API credentials below to connect your WhatsApp Business account.",
-      "registered": "Registered — Meta will deliver events to chatteo",
+      "registered": "Registered — Meta will deliver events to Chatteo",
       "notRegistered": "Not registered — Meta will not deliver events",
       "verifyWithMeta": "Verify with Meta",
       "subscribedSince": "Subscribed since {date}. Click Verify with Meta if events stop arriving.",
@@ -2028,7 +2028,7 @@
       "twoStepPin": "Two-step verification PIN",
       "optional": "(optional)",
       "pinPlaceholder": "6-digit PIN from Meta WhatsApp Manager",
-      "pinHint": "Needed only to wire inbound messages for a production number. Set it in Meta Business Manager → WhatsApp Accounts → Phone Numbers → Two-step verification, then paste it here so chatteo can subscribe the number — otherwise Meta routes inbound events to whichever app last claimed it (the symptom that hits second numbers under a shared WABA). Meta test numbers have no PIN and are pre-registered — leave this blank for them. Leaving it blank also keeps an existing registration untouched.",
+      "pinHint": "Needed only to wire inbound messages for a production number. Set it in Meta Business Manager → WhatsApp Accounts → Phone Numbers → Two-step verification, then paste it here so Chatteo can subscribe the number — otherwise Meta routes inbound events to whichever app last claimed it (the symptom that hits second numbers under a shared WABA). Meta test numbers have no PIN and are pre-registered — leave this blank for them. Leaving it blank also keeps an existing registration untouched.",
       "webhookTitle": "Webhook Configuration",
       "webhookDesc": "Use this URL as your webhook callback in the Meta App Dashboard.",
       "webhookUrl": "Webhook Callback URL",
@@ -2302,7 +2302,7 @@
     },
     "aiConfig": {
       "title": "Agent setup",
-      "description": "Bring your own OpenAI, Anthropic, or OpenAI-compatible API key. chatteo calls the provider directly with your key — no per-seat AI fees, and your data stays yours. This powers AI-drafted replies in the inbox, the auto-reply bot, and the Playground.",
+      "description": "Bring your own OpenAI, Anthropic, or OpenAI-compatible API key. Chatteo calls the provider directly with your key — no per-seat AI fees, and your data stays yours. This powers AI-drafted replies in the inbox, the auto-reply bot, and the Playground.",
       "adminOnlyConfig": "Only admins and owners can change the AI configuration.",
       "loadFailed": "Failed to load AI configuration",
       "providerAndKey": "Provider & key",
@@ -3118,7 +3118,7 @@
       "wabaIdDigits": "WhatsApp Business Account ID must contain only digits — copy it from Meta → WhatsApp → API Setup.",
       "pinDigits": "PIN must be exactly 6 digits.",
       "validateFailed": "Failed to validate configuration",
-      "numberLinkedElsewhere": "This WhatsApp phone number is already linked to another account on this instance. Each phone number can only be connected to one chatteo user.",
+      "numberLinkedElsewhere": "This WhatsApp phone number is already linked to another account on this instance. Each phone number can only be connected to one Chatteo user.",
       "encryptFailed": "Failed to encrypt token. Check that ENCRYPTION_KEY is a valid 64-character hex string in your environment variables.",
       "updateFailed": "Failed to update configuration",
       "saveFailed": "Failed to save configuration",
@@ -3327,7 +3327,7 @@
       "disconnected": "Not connected",
       "publicKeyLabel": "Public key",
       "webhookSecretSaved": "Webhook secret saved",
-      "webhookSecretMissing": "No webhook secret: payment events will not reach chatteo"
+      "webhookSecretMissing": "No webhook secret: payment events will not reach Chatteo"
     },
     "form": {
       "title": "Your Wompi account keys",
@@ -3354,7 +3354,7 @@
     },
     "byoa": {
       "title": "Your account, your money",
-      "body": "chatteo uses your own Wompi account: your customers pay straight into your Wompi account, with no intermediaries. chatteo only orchestrates the charges and shows you the status.",
+      "body": "Chatteo uses your own Wompi account: your customers pay straight into your Wompi account, with no intermediaries. Chatteo only orchestrates the charges and shows you the status.",
       "howTitle": "How to connect it",
       "howStep1": "Create or sign in to your account at wompi.co.",
       "howStep2": "In Wompi, go to the API Keys section and copy your public and private keys.",
@@ -3415,7 +3415,7 @@
         "post_due_1": "Collections: {title} — follow-up day +1",
         "post_due_3": "Collections: {title} — follow-up day +3"
       },
-      "description": "Reminder scheduled by chatteo inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
+      "description": "Reminder scheduled by Chatteo inside the legal collection window (Law 2300 of 2023, arts. 3 and 5, Colombia).",
       "messages": {
         "pre_due": {
           "link": "Hi 👋 A friendly reminder that payment for \"{title}\" is due on {due}. You can pay securely here: {url}. Already paid? Thank you! You can ignore this message.",

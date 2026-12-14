@@ -39,7 +39,7 @@ Un CRM que convierte la operación de WhatsApp en un flujo ordenado: inbox compa
 
 ## Brand Commitments
 
-- Nombre: **chatteo**. Dominio de producto `app.chatteo.co`, marketing `chatteo.co`.
+- Nombre: **Chatteo**, siempre con C mayúscula al escribirlo como marca. Dominios, URLs, emails y slugs van en minúscula: `chatteo.co`, `app.chatteo.co`, `auth@chatteo.co`. Dominio de producto `app.chatteo.co`, marketing `chatteo.co`.
 - Voz: directa, en español colombiano, sin jerga técnica; le habla a un dueño de negocio, no a un desarrollador.
 - Terminología del producto: "cuenta", "inbox", "pipeline", "contacto", "automatización", "trial", "plan".
 - Identidad visual y paleta: ver `DESIGN.md`.

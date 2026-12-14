@@ -8,7 +8,7 @@
 
 /**
  * COP formateado con locale colombiano fijo (es-CO) para la UI
- * pública de chatteo: "$90.000" — punto de miles y sin espacio
+ * pública de Chatteo: "$90.000" — punto de miles y sin espacio
  * entre el símbolo y el número. es-CO inserta un NBSP tras el
  * "$"; el uso colombiano escrito no lo lleva, por eso se recorta.
  */

@@ -389,7 +389,7 @@ beforeEach(() => {
       contact_id: "c-1",
       deal_id: "d-1",
       gateway_link_id: "gwlink-A",
-      name: "Camiseta chatteo",
+      name: "Camiseta Chatteo",
       amount_cents: 150_000,
       currency: "COP",
       status: "open",
@@ -680,7 +680,7 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
     });
     const text = String(h.sendCalls[0].params.contentText);
     expect(text).toContain("$1.500");
-    expect(text).toContain("Camiseta chatteo");
+    expect(text).toContain("Camiseta Chatteo");
     expect(text).toMatch(/Confirmamos tu pago/);
 
     // Alerta in-app al owner (tipo de 068) con deep-link al chat.
@@ -693,13 +693,13 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
       conversation_id: "conv-1",
     });
     expect(String(h.notifications[0].body)).toContain("$1.500");
-    expect(String(h.notifications[0].body)).toContain("Camiseta chatteo");
+    expect(String(h.notifications[0].body)).toContain("Camiseta Chatteo");
 
     // Ledger con processed_at (misma tabla/semántica que suscripciones).
     expect(h.events).toHaveLength(1);
     expect(h.events[0].processed_at).toBeTruthy();
 
-    // La suscripción chatteo NO se toca en la rama BYOA.
+    // La suscripción Chatteo NO se toca en la rama BYOA.
     expect(h.invoiceUpdates).toHaveLength(0);
     expect(h.subscriptionUpdates).toHaveLength(0);
   });
@@ -853,7 +853,7 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
   it("payment_link_id desconocido → cae al flujo de suscripción sin romperse", async () => {
     // Firmado con el secret de ENV y referencia de suscripción: al no
     // matchear ninguna fila del ledger, se verifica y procesa como
-    // evento de la suscripción chatteo (invoice paid).
+    // evento de la suscripción Chatteo (invoice paid).
     const ev = signedEvent(
       approvedTxn({ id: "txn-200", payment_link_id: "gwlink-DESCONOCIDO" }),
     );

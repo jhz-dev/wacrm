@@ -4,7 +4,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
 /**
- * Landing de chatteo — servidor Next con ISR.
+ * Landing de Chatteo — servidor Next con ISR.
  *
  * Antes era `output: "export"`: HTML plano, sin runtime, y los precios
  * quedaban horneados en el build. Ahora corre como web service con

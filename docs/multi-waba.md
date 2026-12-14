@@ -1,4 +1,4 @@
-# Several WhatsApp Business Accounts on one chatteo deployment
+# Several WhatsApp Business Accounts on one Chatteo deployment
 
 Issue #500 asked how one deployment can serve accounts whose numbers
 belong to different WhatsApp Business Accounts (WABAs), given that
@@ -11,13 +11,13 @@ app secrets. This page walks through the three setups.
 
 | Value | Lives in | Scope |
 | --- | --- | --- |
-| Phone Number ID, WABA ID, access token, verify token, two-step PIN | `whatsapp_config` (one row per chatteo account, token encrypted) | per account |
+| Phone Number ID, WABA ID, access token, verify token, two-step PIN | `whatsapp_config` (one row per Chatteo account, token encrypted) | per account |
 | Webhook callback URL | your Meta App → WhatsApp → Configuration | per Meta App |
 | `META_APP_SECRET` | server environment | per deployment — **may list several** |
 | `META_APP_ID` | server environment | per deployment — single value |
 
 Meta signs every webhook delivery with the secret of the App the WABA
-is subscribed to. chatteo checks that signature against
+is subscribed to. Chatteo checks that signature against
 `META_APP_SECRET` before it looks at the body, then routes the payload
 to the account whose row holds the `phone_number_id` in the delivery.
 
@@ -33,23 +33,23 @@ brands. Nothing to configure beyond a single-tenant install.
 2. For each WABA, make sure the Business portfolio that owns it has
    access to the app (Business Settings → Accounts → WhatsApp accounts →
    Assigned assets, or add the WABA through the app's WhatsApp product).
-3. Each chatteo account opens Settings → WhatsApp connection and enters
+3. Each Chatteo account opens Settings → WhatsApp connection and enters
    its own Phone Number ID, WABA ID, a System User access token that
    can manage *that* WABA, a verify token, and (for production numbers)
    the two-step PIN.
 
-On save, chatteo verifies the number with the token, registers it
+On save, Chatteo verifies the number with the token, registers it
 (`POST /{phone_number_id}/register`, PIN required) and subscribes the
 WABA to the app (`POST /{waba_id}/subscribed_apps`).
 From then on Meta delivers every WABA's events to the one callback URL
-and chatteo fans them out by `phone_number_id`.
+and Chatteo fans them out by `phone_number_id`.
 
 Constraints:
 
-* One phone number can be connected to one chatteo account only — the
+* One phone number can be connected to one Chatteo account only — the
   route refuses a `phone_number_id` already claimed by another account.
 * The **verify token** typed into the Meta App's webhook settings must
-  equal the verify token saved by at least one chatteo account; the
+  equal the verify token saved by at least one Chatteo account; the
   handshake (`GET /api/whatsapp/webhook`) accepts any account's token.
   Using the same string in every account keeps this simple.
 
@@ -58,11 +58,11 @@ Constraints:
 Sometimes the WABAs cannot share an app: two clients each own their own
 Meta App and portfolio, or an existing app cannot be granted access to
 another business's WABA. Each app signs webhooks with its own secret,
-so chatteo needs all of them.
+so Chatteo needs all of them.
 
 1. In **every** Meta App, set the same callback URL
    (`https://<your host>/api/whatsapp/webhook`) and subscribe to
-   `messages`. Use a verify token that at least one chatteo account has
+   `messages`. Use a verify token that at least one Chatteo account has
    saved (see the note above).
 2. Set `META_APP_SECRET` to the comma-separated list of all those apps'
    secrets:
@@ -75,7 +75,7 @@ so chatteo needs all of them.
    delivery is accepted when its `X-Hub-Signature-256` matches **any**
    listed secret; each comparison is constant-time. An empty or
    comma-only value still fails closed — every request is rejected.
-3. Each chatteo account connects its number exactly as in setup A, using a
+3. Each Chatteo account connects its number exactly as in setup A, using a
    token generated inside the Business portfolio that owns its app.
    The save subscribes the WABA to *that* app (the one the token
    belongs to).
@@ -101,7 +101,7 @@ Workarounds until a per-account app id exists:
 * Put the WABAs that need image-header templates under the app named
   in `META_APP_ID`; or
 * Create image-header templates directly in WhatsApp Manager — once
-  approved, chatteo lists and sends them like any other template.
+  approved, Chatteo lists and sends them like any other template.
 
 A per-account `app_id` column on `whatsapp_config` would lift this; it
 is not planned for the near term because the only consumer is the

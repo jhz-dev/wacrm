@@ -1,8 +1,8 @@
-# chatteo landing
+# Chatteo landing
 
-Sitio público de marketing de chatteo: landing (`/`), precios (`/pricing`) y
+Sitio público de marketing de Chatteo: landing (`/`), precios (`/pricing`) y
 confirmación post-pago (`/gracias`). Es un workspace pnpm independiente del app
-(`chatteo` en la raíz del repo) y se exporta como sitio **100% estático**
+(`Chatteo` en la raíz del repo) y se exporta como sitio **100% estático**
 (`output: 'export'` → `landing/out`), servible desde cualquier CDN/hosting
 estático.
 

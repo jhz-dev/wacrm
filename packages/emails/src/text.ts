@@ -1,7 +1,7 @@
 import type { EmailCopy } from './copy';
 import type { AuthEmailType } from './types';
 
-const FOOTER = 'chatteo · app.chatteo.co · chatteo.co';
+const FOOTER = 'Chatteo · app.chatteo.co · chatteo.co';
 
 export function buildEmailText(
   type: AuthEmailType,

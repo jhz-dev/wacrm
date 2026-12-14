@@ -18,6 +18,10 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "tsx": "^4.23.16"
+  },
+  "scripts": {
+    "preview": "tsx scripts/preview.tsx"
   }
 }

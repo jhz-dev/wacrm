@@ -2,7 +2,7 @@
   "name": "chatteo-landing",
   "version": "0.1.0",
   "private": true,
-  "description": "Marketing site for chatteo (landing, /pricing, /gracias) — Next server with ISR, served from the marketing domain.",
+  "description": "Marketing site for Chatteo (landing, /pricing, /gracias) — Next server with ISR, served from the marketing domain.",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",

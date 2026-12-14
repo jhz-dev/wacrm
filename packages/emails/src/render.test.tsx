@@ -15,28 +15,28 @@ const LINK_TYPES: AuthEmailType[] = [
 
 const SUBJECTS: Record<AuthEmailType, Record<'es' | 'en', string>> = {
   signup: {
-    es: 'Confirma tu correo en chatteo',
-    en: 'Confirm your email on chatteo',
+    es: 'Confirma tu correo en Chatteo',
+    en: 'Confirm your email on Chatteo',
   },
   recovery: {
-    es: 'Restablece tu contraseña de chatteo',
-    en: 'Reset your chatteo password',
+    es: 'Restablece tu contraseña de Chatteo',
+    en: 'Reset your Chatteo password',
   },
   invite: {
-    es: 'Te invitaron a chatteo',
-    en: 'You have been invited to chatteo',
+    es: 'Te invitaron a Chatteo',
+    en: 'You have been invited to Chatteo',
   },
   magiclink: {
-    es: 'Tu enlace para entrar a chatteo',
-    en: 'Your link to sign in to chatteo',
+    es: 'Tu enlace para entrar a Chatteo',
+    en: 'Your link to sign in to Chatteo',
   },
   email_change: {
-    es: 'Confirma tu nuevo correo en chatteo',
-    en: 'Confirm your new email on chatteo',
+    es: 'Confirma tu nuevo correo en Chatteo',
+    en: 'Confirm your new email on Chatteo',
   },
   reauthentication: {
-    es: 'Tu código de verificación de chatteo',
-    en: 'Your chatteo verification code',
+    es: 'Tu código de verificación de Chatteo',
+    en: 'Your Chatteo verification code',
   },
 };
 
@@ -90,7 +90,7 @@ describe('reauthentication template', () => {
 });
 
 describe('brand shell', () => {
-  it('uses the chatteo palette, wordmark and footer', () => {
+  it('uses the Chatteo palette, wordmark and footer', () => {
     const { html } = renderAuthEmail({
       type: 'signup',
       locale: 'es',
@@ -100,7 +100,7 @@ describe('brand shell', () => {
     for (const color of ['#065F46', '#FFFBEB', '#92400E', '#D97706']) {
       expect(html).toContain(color);
     }
-    expect(html).toContain('chatteo');
+    expect(html).toContain('Chatteo');
     expect(html).toContain('app.chatteo.co');
     expect(html).toContain('chatteo.co');
     expect(html).toContain('<table');

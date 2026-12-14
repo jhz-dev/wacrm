@@ -1,6 +1,6 @@
 # Public API (`/api/v1`)
 
-The public API lets you drive your chatteo instance from your own
+The public API lets you drive your Chatteo instance from your own
 scripts and automations — send messages, manage contacts, launch
 broadcasts — without going through the dashboard UI.
 
@@ -27,7 +27,7 @@ In the dashboard: **Settings → API keys → New API key**. Only
 
 1. Give the key a name (after the integration that will use it).
 2. Grant the **scopes** it needs — nothing more (see below).
-3. Copy the key. **The full key is shown exactly once.** chatteo
+3. Copy the key. **The full key is shown exactly once.** Chatteo
    stores only a SHA-256 hash, so it can never be shown again. If you
    lose it, revoke it and create a new one.
 
@@ -255,7 +255,7 @@ Paginated. Each message includes its `direction` (`inbound` /
 `content_*`. The conversation is verified to belong to your account
 first (`404` otherwise).
 
-Attachments stored by chatteo have a `media_url` of the form
+Attachments stored by Chatteo have a `media_url` of the form
 `/api/media/<bucket>/<path>`, relative to your deployment. The storage
 buckets are private, so fetch it from your deployment with the same
 `Authorization: Bearer …` header (scope `messages:read`). The response
@@ -331,7 +331,7 @@ is returned.
 
 ## Webhooks
 
-Rather than polling, register an endpoint and chatteo will POST to it when
+Rather than polling, register an endpoint and Chatteo will POST to it when
 things happen in your account. **Migration required:** apply
 `supabase/migrations/028_webhook_endpoints.sql`.
 
@@ -347,7 +347,7 @@ things happen in your account. **Migration required:** apply
 
 All under scope `webhooks:manage`.
 
-- `POST /api/v1/webhooks` — register `{ "url": "https://…", "events": ["message.received"] }`. `url` must be `https://` and must not embed a username or password (`https://user:pass@…` is rejected with `400`; verify deliveries with the signing secret instead). **The response includes `secret` exactly once** — store it to verify signatures; chatteo keeps only an encrypted copy.
+- `POST /api/v1/webhooks` — register `{ "url": "https://…", "events": ["message.received"] }`. `url` must be `https://` and must not embed a username or password (`https://user:pass@…` is rejected with `400`; verify deliveries with the signing secret instead). **The response includes `secret` exactly once** — store it to verify signatures; Chatteo keeps only an encrypted copy.
 - `GET /api/v1/webhooks` — list your endpoints (never returns the secret).
 - `GET /api/v1/webhooks/{id}` — read one.
 - `PATCH /api/v1/webhooks/{id}` — update `url`, `events`, or `is_active` (re-enabling clears the failure counter).
@@ -357,7 +357,7 @@ All under scope `webhooks:manage`.
 curl -X POST https://your-crm.example.com/api/v1/webhooks \
   -H "Authorization: Bearer chatteo_live_xxx" \
   -H "Content-Type: application/json" \
-  -d '{ "url": "https://example.com/hooks/chatteo", "events": ["message.received"] }'
+  -d '{ "url": "https://example.com/hooks/Chatteo", "events": ["message.received"] }'
 # → 201 { "data": { "id": "…", "url": "…", "events": [...], "secret": "whsec_…" } }
 ```
 
@@ -407,7 +407,7 @@ const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
 
 Delivery is **best-effort**: a single attempt per event with a short
 timeout, and **redirects are not followed**. `message.status_updated`
-covers messages chatteo stores (inbox + API sends), not broadcast-only
+covers messages Chatteo stores (inbox + API sends), not broadcast-only
 sends, and — because providers re-send and re-order status callbacks —
 the same status may arrive more than once or out of order; **dedupe on
 `id` and don't assume ordering**. Each consecutive failure increments

@@ -2,7 +2,7 @@ import { getTranslations } from 'next-intl/server';
 
 // ============================================================
 // "Cómo funciona" de la landing — la secuencia que el visitante
-// necesita para poder imaginarse usando chatteo: conectar el
+// necesita para poder imaginarse usando Chatteo: conectar el
 // número, dejar que la IA responda y cobrar en el mismo chat.
 //
 // Los números 1-2-3 no son decoración: la secuencia ES la

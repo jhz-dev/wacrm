@@ -173,13 +173,13 @@ export function AuthEmail({ type, locale, copy, url, code }: AuthEmailProps) {
       <Head>
         <meta name="color-scheme" content="light" />
         <meta name="supported-color-schemes" content="light" />
-        <title>chatteo</title>
+        <title>Chatteo</title>
       </Head>
       <Preview>{copy.preheader}</Preview>
       <Body style={styles.body}>
         <Container style={styles.container}>
           <Section style={styles.header}>
-            <Text style={styles.wordmark}>chatteo</Text>
+            <Text style={styles.wordmark}>Chatteo</Text>
           </Section>
           <Section style={styles.content}>
             <Heading as="h1" style={styles.heading}>
@@ -210,7 +210,7 @@ export function AuthEmail({ type, locale, copy, url, code }: AuthEmailProps) {
         </Container>
         <Container style={styles.footer}>
           <Text style={styles.footerText}>
-            chatteo <span style={styles.accent}>&middot;</span> app.chatteo.co{' '}
+            Chatteo <span style={styles.accent}>&middot;</span> app.chatteo.co{' '}
             <span style={styles.accent}>&middot;</span> chatteo.co
           </Text>
           <Text style={styles.footerNote}>{copy.footerNote}</Text>

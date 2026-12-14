@@ -80,13 +80,13 @@ function LoginPageInner() {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Brand panel — desktop only. On mobile the mark moves above the
-          form so the first thing a user sees is still chatteo. */}
+          form so the first thing a user sees is still Chatteo. */}
       <aside className="hidden flex-col justify-between bg-primary p-12 text-primary-foreground lg:flex">
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-foreground text-primary">
             <MessageSquare className="h-5 w-5" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">chatteo</span>
+          <span className="text-lg font-semibold tracking-tight">Chatteo</span>
         </div>
 
         <div className="max-w-md">
@@ -128,7 +128,7 @@ function LoginPageInner() {
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <MessageSquare className="h-4 w-4" />
             </span>
-            <span className="text-base font-semibold tracking-tight">chatteo</span>
+            <span className="text-base font-semibold tracking-tight">Chatteo</span>
           </div>
 
           <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground">

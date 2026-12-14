@@ -3,7 +3,7 @@ import { BadgeCheck, Banknote } from 'lucide-react';
 
 // ============================================================
 // Ventana de conversación ilustrativa del hero — la evidencia de
-// producto que la landing necesita: cómo se ve vender con chatteo
+// producto que la landing necesita: cómo se ve vender con Chatteo
 // (la IA responde, el link de pago vive en el chat y el pago se
 // confirma sin salir de la conversación).
 //

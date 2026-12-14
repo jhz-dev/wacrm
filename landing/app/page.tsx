@@ -8,7 +8,7 @@ import { LandingValueProps } from '@/components/marketing/landing-value-props';
 import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 
 // ============================================================
-// Landing pública — la raíz `/` de chatteo.
+// Landing pública — la raíz `/` de Chatteo.
 //
 // Accesible sin sesión (el middleware no protege `/` ni
 // `/pricing`): hero con la visión y la conversación ilustrativa,
@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const description = t('meta.landingDescription');
   const url = canonicalUrl('/');
   return {
-    // absolute: el título ya trae la marca ("chatteo — …") y no
+    // absolute: el título ya trae la marca ("Chatteo — …") y no
     // debe pasar por el template del layout raíz.
     title: { absolute: title },
     description,

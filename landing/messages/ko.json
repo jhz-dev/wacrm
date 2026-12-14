@@ -1,9 +1,9 @@
 {
   "Marketing": {
     "meta": {
-      "landingTitle": "chatteo — 첫 메시지부터 주머니 속 돈까지",
+      "landingTitle": "Chatteo — 첫 메시지부터 주머니 속 돈까지",
       "landingDescription": "chatteo는 콜롬비아 비즈니스를 위한 WhatsApp CRM·채권 추심 플랫폼입니다. AI가 응답하고, 채팅에서 결제 링크를 보내며, 모든 금액은 콜롬비아 페소로 표시됩니다.",
-      "pricingTitle": "COP 가격 — chatteo",
+      "pricingTitle": "COP 가격 — Chatteo",
       "pricingDescription": "콜롬비아 페소 기준의 명확한 월 요금. 신용카드 없이 무료 체험을 시작하세요."
     },
     "nav": {
@@ -26,7 +26,7 @@
       "mockContact": "루이사 · 라 에스피가 베이커리",
       "mockCaption": "chatteo와의 대화 예시입니다.",
       "mockStatus": "온라인",
-      "mockSender": "chatteo AI",
+      "mockSender": "Chatteo AI",
       "mockMsg1": "안녕하세요, 초콜릿 케이크 가격이 어떻게 되나요?",
       "mockMsg2": "안녕하세요! 초콜릿 케이크는 COP $45,000이며 오늘 구매 가능합니다. 결제 링크를 보내드릴게요.",
       "mockPayTitle": "결제 링크",
@@ -80,7 +80,7 @@
     },
     "footer": {
       "tagline": "콜롬비아 비즈니스를 위한 WhatsApp CRM.",
-      "rights": "© {year} chatteo. 모든 권리 보유.",
+      "rights": "© {year} Chatteo. 모든 권리 보유.",
       "pricing": "가격",
       "login": "로그인",
       "signup": "계정 만들기"
