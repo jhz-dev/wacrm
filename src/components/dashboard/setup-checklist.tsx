@@ -68,6 +68,18 @@ export function SetupChecklist({ setup }: { setup: OverviewSetup }) {
         <CardContent className="py-8 text-center">
           <p className="text-sm font-semibold text-foreground">{t('previewTitle')}</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{t('previewHint')}</p>
+          <ul className="mx-auto mt-5 grid max-w-sm grid-cols-3 gap-2">
+            {(['conversations', 'response', 'deals'] as const).map((metric) => (
+              <li key={metric} className="rounded-lg border border-border/60 px-2 py-3">
+                <p className="text-[11px] leading-tight text-muted-foreground">
+                  {t(`previewMetrics.${metric}`)}
+                </p>
+                <p className="mt-1 text-lg font-semibold text-foreground/30" aria-hidden>
+                  —
+                </p>
+              </li>
+            ))}
+          </ul>
           <Link href="/inbox" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-4')}>
             {t('previewAction')}
           </Link>

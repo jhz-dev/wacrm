@@ -216,7 +216,8 @@
         "newContact": "Novo contato",
         "newDeal": "Novo negócio",
         "newBroadcast": "Novo disparo",
-        "newAutomation": "Nova automação"
+        "newAutomation": "Nova automação",
+        "create": "Create"
       },
       "health": {
         "title": "Saúde do número do WhatsApp",
@@ -229,7 +230,8 @@
         "perDay": "{count}/dia",
         "unlimited": "Sem limite diário",
         "disconnected": "WhatsApp não conectado",
-        "unavailable": "Não foi possível verificar seu número"
+        "unavailable": "Não foi possível verificar seu número",
+        "connect": "Connect"
       },
       "attention": {
         "waiting": "Aguardando resposta",
@@ -397,7 +399,12 @@
         },
         "previewTitle": "Seus números vão aparecer aqui",
         "previewHint": "Quando os clientes começarem a escrever, esta página mostra quem está esperando, a rapidez das respostas da equipe e como estão seus negócios e campanhas.",
-        "previewAction": "Abrir caixa de entrada"
+        "previewAction": "Abrir caixa de entrada",
+        "previewMetrics": {
+          "conversations": "Open conversations",
+          "response": "Response time",
+          "deals": "Closed deals"
+        }
       },
       "duration": {
         "seconds": "{value} s",
