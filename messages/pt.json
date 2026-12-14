@@ -419,7 +419,8 @@
   "Inbox": {
     "page": {
       "whatsappNotConnected": "O WhatsApp® não está conectado. Vá em Configurações para conectar sua conta.",
-      "openConversationFailed": "Não foi possível abrir a conversa. Atualize a caixa de entrada e tente novamente."
+      "openConversationFailed": "Não foi possível abrir a conversa. Atualize a caixa de entrada e tente novamente.",
+      "whatsappConnect": "Connect"
     },
     "conversationList": {
       "searchPlaceholder": "Buscar conversas...",
@@ -482,7 +483,8 @@
       "expired": "Expirada",
       "xhRemaining": "{hours}h restantes",
       "xmRemaining": "{minutes}min restantes",
-      "noCustomerMessages": "Nenhuma mensagem do cliente"
+      "noCustomerMessages": "Nenhuma mensagem do cliente",
+      "windowHint": "24 h window to reply on WhatsApp"
     },
     "composer": {
       "draftHint": "Toque em ✨ para redigir uma resposta com IA — você pode editá-la antes de enviar",
