@@ -44,7 +44,7 @@
   - Render branch: `chore/deps-cve-lockfile`
   - Render auto-deploy: on
   - Render health check: `/`
-  - Render region: same as existing `chatteo` service (verify)
+  - Render region: same as existing `Chatteo` service (verify)
 - **verify**:
   1. `<chatteo-marketing>.onrender.com` responds with 200 on `/` and `/pricing`
   2. `curl -sI https://<chatteo-marketing>.onrender.com/pricing | grep cache-control` returns `s-maxage=300`
@@ -60,8 +60,8 @@
 - **depends_on**: L-3
 - **files to touch**:
   - Render dashboard — `chatteo-marketing` service: add `chatteo.co` and `www.chatteo.co` as custom domains
-  - Render dashboard — existing `chatteo` service (srv-dce1hkd6e07s73an36ug): add `app.chatteo.co` as custom domain
-  - Remove `chatteo.co` and `www` from existing `chatteo` service (if present)
+  - Render dashboard — existing `Chatteo` service (srv-dce1hkd6e07s73an36ug): add `app.chatteo.co` as custom domain
+  - Remove `chatteo.co` and `www` from existing `Chatteo` service (if present)
 - **verify**:
   1. `app.chatteo.co` resolves to `chatteo-z52e.onrender.com` or Render IP (direct, no Cloudflare yet)
   2. Landing service accepts `chatteo.co` and `www.chatteo.co`
@@ -138,17 +138,17 @@
 - **files to touch**:
   - Git: merge `chore/deps-cve-lockfile` → `main`
   - Render dashboard — `chatteo-marketing` service: switch branch from `chore/deps-cve-lockfile` to `main`
-  - Render dashboard — existing `chatteo` service: disable auto-deploy (pin to `dc2e1c1` — pre-split state)
+  - Render dashboard — existing `Chatteo` service: disable auto-deploy (pin to `dc2e1c1` — pre-split state)
 - **verify**:
   1. `main` has the split monorepo (landing/ directory with ISR config)
   2. CI on `main` passes (typecheck + test both landing and app)
   3. `pnpm --filter chatteo-landing build` on `main` succeeds (isolated build, no CRM impact)
   4. `pnpm build` (root, CRM) on `main` succeeds (no landing workspace dependency)
   5. `chatteo-marketing` service deploys from `main`
-  6. `chatteo` service auto-deploy disabled (prevents unwanted rebuilds)
+  6. `Chatteo` service auto-deploy disabled (prevents unwanted rebuilds)
   7. Landing site still live at `chatteo.co` after merge
   8. CRM app `/` on `app.chatteo.co` still works (redirect to /login)
-- **rollback**: revert merge on `main` (git revert); switch `chatteo-marketing` back to `chore/deps-cve-lockfile` branch; re-enable auto-deploy on `chatteo` (C3: never delete the landing service before validating)
+- **rollback**: revert merge on `main` (git revert); switch `chatteo-marketing` back to `chore/deps-cve-lockfile` branch; re-enable auto-deploy on `Chatteo` (C3: never delete the landing service before validating)
 - **est. changed lines**: ~0 (merge + config only)
 
 ## Task 9: Update documentation

@@ -1,5 +1,7 @@
 # Design
 
+> Marca: se escribe **Chatteo** con C mayúscula; dominios, URLs y slugs van en minúscula (`chatteo.co`).
+
 > Extraído del código (13-dic-2026). Tokens verificados en `src/app/globals.css` y en las clases de `landing/`. Lo no verificado está marcado.
 
 ## Superficies

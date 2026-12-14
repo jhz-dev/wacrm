@@ -1,9 +1,9 @@
 {
   "Marketing": {
     "meta": {
-      "landingTitle": "chatteo — Da primeira mensagem ao dinheiro no seu bolso",
-      "landingDescription": "O chatteo é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
-      "pricingTitle": "Preços em COP — chatteo",
+      "landingTitle": "Chatteo — Da primeira mensagem ao dinheiro no seu bolso",
+      "landingDescription": "O Chatteo é o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia: IA que responde, links de pagamento no chat e tudo em pesos colombianos.",
+      "pricingTitle": "Preços em COP — Chatteo",
       "pricingDescription": "Preços mensais claros em pesos colombianos. Comece seu teste grátis, sem cartão de crédito."
     },
     "nav": {
@@ -18,15 +18,15 @@
     },
     "hero": {
       "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
-      "subtitle": "O chatteo transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
+      "subtitle": "O Chatteo transforma seus chats em um negócio organizado: a IA responde, a cobrança acontece pelo WhatsApp e tudo é em pesos colombianos. Tudo no mesmo lugar.",
       "ctaPrimary": "Teste grátis por 15 dias",
       "ctaSecondary": "Ver preços",
       "noCard": "Sem cartão de crédito. Cancele quando quiser.",
       "mockLabel": "Exemplo de uma conversa de vendas com IA e link de pagamento",
       "mockContact": "Luisa · Padaria La Espiga",
-      "mockCaption": "Exemplo ilustrativo de uma conversa com o chatteo.",
+      "mockCaption": "Exemplo ilustrativo de uma conversa com o Chatteo.",
       "mockStatus": "online",
-      "mockSender": "IA do chatteo",
+      "mockSender": "IA do Chatteo",
       "mockMsg1": "Olá, quanto custa o bolo de chocolate?",
       "mockMsg2": "Olá! O bolo de chocolate custa COP $45.000 e temos disponível hoje. Aqui está o link de pagamento.",
       "mockPayTitle": "Link de pagamento",
@@ -80,7 +80,7 @@
     },
     "footer": {
       "tagline": "O CRM de WhatsApp feito para negócios colombianos.",
-      "rights": "© {year} chatteo. Todos os direitos reservados.",
+      "rights": "© {year} Chatteo. Todos os direitos reservados.",
       "pricing": "Preços",
       "login": "Entrar",
       "signup": "Criar conta"

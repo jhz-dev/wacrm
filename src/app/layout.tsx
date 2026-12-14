@@ -30,8 +30,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const metadata: Metadata = {
   title: {
-    default: "chatteo",
-    template: "%s — chatteo",
+    default: "Chatteo",
+    template: "%s — Chatteo",
   },
   robots: {
     index: false,

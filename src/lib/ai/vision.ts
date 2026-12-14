@@ -115,7 +115,7 @@ export function modelSupportsVision(model: string): boolean {
 }
 
 /**
- * Default vision model for image turns (chatteo preset, decision D7):
+ * Default vision model for image turns (Chatteo preset, decision D7):
  * `google/gemini-3.5-flash` on OpenRouter — multimodal, cheap, same key
  * and base URL as the text model, so routing is a per-call model swap.
  * Referenced by `PRESET_CHATTEO.visionModel` (presets.ts).

@@ -1,5 +1,5 @@
 // ============================================================
-// /api/billing/checkout — primer cobro de la suscripción chatteo.
+// /api/billing/checkout — primer cobro de la suscripción Chatteo.
 //
 //   GET  — configuración pública-safe para la página de checkout:
 //          baseUrl + llave PÚBLICA (para tokenizar en el browser; la

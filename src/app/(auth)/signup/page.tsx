@@ -141,7 +141,7 @@ function SignupPageInner() {
           href={MARKETING_URL}
           className="mt-6 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
         >
-          chatteo
+          Chatteo
         </a>
       </div>
     );
@@ -314,7 +314,7 @@ function SignupPageInner() {
         href={MARKETING_URL}
         className="mt-6 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
       >
-        chatteo
+        Chatteo
       </a>
     </div>
   );

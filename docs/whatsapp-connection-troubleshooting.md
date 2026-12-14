@@ -2,10 +2,10 @@
 
 Settings → WhatsApp connection talks to the Meta Graph API in a fixed
 order when you click **Save Configuration**. When one of those calls
-fails, chatteo now tells you *which* call failed, *which field* to check,
+fails, Chatteo now tells you *which* call failed, *which field* to check,
 and gives you the Meta error code and trace id to quote to Meta support
 (issue #505). This page lists the common causes and the exact text
-chatteo shows for each.
+Chatteo shows for each.
 
 ## What Save Configuration does
 
@@ -48,7 +48,7 @@ The HTTP status also tells you who has to act: **400** means the fix
 is on the settings form (token, ids, PIN); **502** means Meta has to
 change something (rate limit, restriction, outage).
 
-## Common causes and what chatteo shows
+## Common causes and what Chatteo shows
 
 ### Phone Number ID is not an id
 
@@ -120,7 +120,7 @@ webhook simply never fired.
 ### Number not registered with the Cloud API (code 133010)
 
 > This phone number is not registered with the WhatsApp Cloud API yet.
-> Enter the two-step verification PIN below and save again so chatteo can
+> Enter the two-step verification PIN below and save again so Chatteo can
 > register it (POST /register).
 
 ### Wrong two-step PIN (codes 133005, 136025)
@@ -137,11 +137,11 @@ Too many wrong guesses (133008 / 133009) lock attempts for a while:
 
 ### Account restricted by Meta (code 131031, 368)
 
-Nothing in chatteo fixes this — it is a Meta policy or verification
+Nothing in Chatteo fixes this — it is a Meta policy or verification
 state.
 
 > Meta has restricted or locked this WhatsApp Business Account, so
-> nothing in chatteo can connect it. Open Meta Business Manager → Account
+> nothing in Chatteo can connect it. Open Meta Business Manager → Account
 > quality (or WhatsApp Manager → Overview) to see the restriction and
 > appeal it.
 
@@ -177,15 +177,15 @@ If the server cannot reach `graph.facebook.com` at all:
 2. Click **Verify with Meta** for a per-check breakdown
    (`phone_metadata_ok`, `waba_subscribed_to_app`,
    `locally_marked_registered`). Meta can accept the credentials and
-   show a subscribed WABA even when chatteo has no saved registration
+   show a subscribed WABA even when Chatteo has no saved registration
    timestamp for the number.
 3. If *Not registered* is the only failing check on a production number,
    find its six-digit two-step verification PIN in WhatsApp Manager. In
-   chatteo, re-enter the Access Token, enter the PIN, and click **Save
+   Chatteo, re-enter the Access Token, enter the PIN, and click **Save
    Configuration**. Meta's Developer Console test numbers are
    pre-registered. Leave the PIN blank for those numbers and use a test
    message to check delivery. When the first customer message arrives,
-   chatteo records the number as registered and the *Not registered*
+   Chatteo records the number as registered and the *Not registered*
    banner goes away, because Meta only delivers messages to a
    registered number.
 4. Confirm the webhook itself: in the Meta App → WhatsApp →
@@ -193,7 +193,7 @@ If the server cannot reach `graph.facebook.com` at all:
    the verify token must match the one saved here, and the `messages`
    field must be subscribed. `META_APP_SECRET` in the server
    environment must be *that* app's secret, or every delivery is
-   rejected with a 401 before chatteo looks at it.
+   rejected with a 401 before Chatteo looks at it.
 
 ## Where the mapping lives
 

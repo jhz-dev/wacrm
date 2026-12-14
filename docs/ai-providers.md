@@ -1,13 +1,13 @@
-# AI providers: per-account setup and the chatteo preset
+# AI providers: per-account setup and the Chatteo preset
 
-Every chatteo account brings its own AI key (BYO-key). The config lives in
+Every Chatteo account brings its own AI key (BYO-key). The config lives in
 one `ai_configs` row per account (key encrypted at rest) and is loaded by
 `loadAiConfig` (`src/lib/ai/config.ts`) for both the inbox draft route
 and the inbound auto-reply bot. There is no deployment-wide AI key:
 `loadAiConfig` returns `null` when the row or the key is missing, and
 callers treat that as "AI is not available".
 
-## The chatteo preset (decision D7)
+## The Chatteo preset (decision D7)
 
 Production runs on **OpenRouter** through the `openai_compatible`
 provider, starting on the cheapest tier (**DeepSeek V4 Flash**). The
@@ -88,7 +88,7 @@ The model ID is free text by design (`AI_PROVIDER_DEFAULT_MODEL` and
 | Concern | File |
 | --- | --- |
 | Generic tunables + prompt scaffold (upstream) | `src/lib/ai/defaults.ts` |
-| chatteo preset, es-CO prompt, config builder | `src/lib/ai/presets.ts` |
+| Chatteo preset, es-CO prompt, config builder | `src/lib/ai/presets.ts` |
 | Load/decrypt the account config | `src/lib/ai/config.ts` |
 | Provider adapters + base-URL normalization | `src/lib/ai/providers/` |
 | Persist/read config | `src/app/api/ai/config/route.ts` |
