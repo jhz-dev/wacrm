@@ -109,7 +109,7 @@ export async function POST(request: Request) {
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     for (const job of jobs) {
-      const rendered = renderAuthEmail({
+      const rendered = await renderAuthEmail({
         type: job.type,
         locale: job.locale,
         name: job.name,
