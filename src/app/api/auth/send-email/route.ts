@@ -29,7 +29,6 @@ import {
   isEmailActionType,
   parseHookSecret,
   resolveEmailJobs,
-  resolvePayloadSiteUrl,
   type SendEmailHookPayload,
 } from '@/lib/auth/send-email-hook';
 import { resolveSiteUrl } from '@/lib/site-url';
@@ -84,10 +83,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Prefer the Site URL Supabase sends in the signed payload (the app
-  // origin, https://app.chatteo.co). The env fallback can point at the
-  // marketing domain, where /auth/callback does not exist.
-  const siteUrl = resolvePayloadSiteUrl(body) ?? resolveSiteUrl();
+  const siteUrl = resolveSiteUrl();
   if (!siteUrl) {
     logResult(actionType, false);
     return NextResponse.json(
