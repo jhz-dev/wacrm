@@ -216,7 +216,8 @@
         "newContact": "새 연락처",
         "newDeal": "새 딜",
         "newBroadcast": "새 브로드캐스트",
-        "newAutomation": "새 자동화"
+        "newAutomation": "새 자동화",
+        "create": "Create"
       },
       "health": {
         "title": "WhatsApp 번호 상태",
@@ -229,7 +230,8 @@
         "perDay": "하루 {count}",
         "unlimited": "일일 한도 없음",
         "disconnected": "WhatsApp 연결 안 됨",
-        "unavailable": "번호 상태를 확인하지 못했습니다"
+        "unavailable": "번호 상태를 확인하지 못했습니다",
+        "connect": "Connect"
       },
       "attention": {
         "waiting": "답장 대기",
@@ -397,7 +399,12 @@
         },
         "previewTitle": "여기에 지표가 표시됩니다",
         "previewHint": "고객이 메시지를 보내기 시작하면 이 페이지에 대기 중인 고객, 팀의 답장 속도, 딜과 캠페인 현황이 표시됩니다.",
-        "previewAction": "인박스 열기"
+        "previewAction": "인박스 열기",
+        "previewMetrics": {
+          "conversations": "Open conversations",
+          "response": "Response time",
+          "deals": "Closed deals"
+        }
       },
       "duration": {
         "seconds": "{value}초",

@@ -216,7 +216,8 @@
         "newContact": "New contact",
         "newDeal": "New deal",
         "newBroadcast": "New broadcast",
-        "newAutomation": "New automation"
+        "newAutomation": "New automation",
+        "create": "Create"
       },
       "health": {
         "title": "WhatsApp number health",
@@ -229,7 +230,8 @@
         "perDay": "{count}/day",
         "unlimited": "No daily limit",
         "disconnected": "WhatsApp not connected",
-        "unavailable": "Couldn't check your number"
+        "unavailable": "Couldn't check your number",
+        "connect": "Connect"
       },
       "attention": {
         "waiting": "Waiting for a reply",
@@ -397,7 +399,12 @@
         },
         "previewTitle": "Your numbers will show up here",
         "previewHint": "Once customers start messaging you, this page shows who is waiting, how fast your team replies, and how your deals and campaigns are doing.",
-        "previewAction": "Open inbox"
+        "previewAction": "Open inbox",
+        "previewMetrics": {
+          "conversations": "Open conversations",
+          "response": "Response time",
+          "deals": "Closed deals"
+        }
       },
       "duration": {
         "seconds": "{value} s",

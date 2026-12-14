@@ -101,19 +101,21 @@ export function OverviewHeader({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <WhatsAppHealthChip />
-        <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
-          <TabsList aria-label={t('rangeLabel')}>
-            {OVERVIEW_RANGES.map((r) => (
-              <TabsTrigger key={r} value={String(r)} className="px-2.5 text-xs">
-                {t(`range.${r}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        {data && !needsSetup(data.setup) ? (
+          <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
+            <TabsList aria-label={t('rangeLabel')}>
+              {OVERVIEW_RANGES.map((r) => (
+                <TabsTrigger key={r} value={String(r)} className="px-2.5 text-xs">
+                  {t(`range.${r}`)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger className={buttonVariants({ size: 'sm' })}>
             <Plus aria-hidden />
-            {t('new')}
+            {t('create')}
             <ChevronDown className="opacity-70" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">

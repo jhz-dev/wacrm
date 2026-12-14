@@ -59,6 +59,9 @@ export function WhatsAppHealthChip() {
     >
       <span className={cn('size-2 shrink-0 rounded-full', dot)} aria-hidden />
       <span className="truncate">{label}</span>
+      {health.state === 'disconnected' ? (
+        <span className="shrink-0 font-medium text-foreground">{t('connect')}</span>
+      ) : null}
     </Link>
   )
 }
