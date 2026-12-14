@@ -41,7 +41,6 @@ export interface SendEmailHookPayload {
     token_hash?: string | null;
     token_hash_new?: string | null;
     redirect_to?: string | null;
-    site_url?: string | null;
   } | null;
 }
 
@@ -54,7 +53,8 @@ export interface EmailJob {
   code?: string;
 }
 
-/** Payload estructuralmente inválido (falta token/email/type). → 400. */export class InvalidEmailHookPayloadError extends Error {
+/** Payload estructuralmente inválido (falta token/email/type). → 400. */
+export class InvalidEmailHookPayloadError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'InvalidEmailHookPayloadError';
@@ -166,30 +166,6 @@ function resolveName(metadata: Record<string, unknown>): string | undefined {
   return nonEmptyString(metadata.full_name) ?? undefined;
 }
 
-/**
- * The app's signup sends `emailRedirectTo = <app origin>/auth/callback?next=…`,
- * so `email_data.redirect_to` carries the real app origin
- * (https://app.chatteo.co). `email_data.site_url` is Supabase's own API URL
- * (…supabase.co) and is NOT the app. Prefer the redirect_to origin when it
- * is a valid https URL; fall back to the env (NEXT_PUBLIC_SITE_URL) otherwise.
- */
-function httpsOrigin(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'https:') return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-export function resolvePayloadSiteUrl(
-  payload: SendEmailHookPayload
-): string | null {
-  return httpsOrigin(payload.email_data?.redirect_to);
-}
-
 export function resolveEmailJobs(
   payload: SendEmailHookPayload,
   siteUrl: string
@@ -202,8 +178,6 @@ export function resolveEmailJobs(
   if (!user || typeof user !== 'object') {
     throw new InvalidEmailHookPayloadError('Missing user');
   }
-
-  const effectiveSiteUrl = httpsOrigin(emailData.redirect_to) ?? siteUrl;
 
   const actionType = emailData.email_action_type;
   if (!isEmailActionType(actionType)) {
@@ -229,7 +203,7 @@ export function resolveEmailJobs(
     'email_data.token_hash'
   );
   const next =
-    resolveNextPath(actionType, emailData.redirect_to, effectiveSiteUrl) ??
+    resolveNextPath(actionType, emailData.redirect_to, siteUrl) ??
     defaultNextPath(actionType);
   if (!next) {
     throw new InvalidEmailHookPayloadError('Missing next path');
@@ -240,7 +214,7 @@ export function resolveEmailJobs(
     const tokenHashNew = nonEmptyString(emailData.token_hash_new);
     const url = (hash: string) =>
       buildActionUrl({
-        siteUrl: effectiveSiteUrl,
+        siteUrl,
         tokenHash: hash,
         type: 'email_change',
         next,
@@ -281,7 +255,7 @@ export function resolveEmailJobs(
       to: email,
       ...common,
       url: buildActionUrl({
-        siteUrl: effectiveSiteUrl,
+        siteUrl,
         tokenHash,
         type: actionType,
         next,
