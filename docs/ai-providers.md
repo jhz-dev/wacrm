@@ -1,6 +1,6 @@
 # AI providers: per-account setup and the chatteo preset
 
-Every wacrm account brings its own AI key (BYO-key). The config lives in
+Every chatteo account brings its own AI key (BYO-key). The config lives in
 one `ai_configs` row per account (key encrypted at rest) and is loaded by
 `loadAiConfig` (`src/lib/ai/config.ts`) for both the inbox draft route
 and the inbound auto-reply bot. There is no deployment-wide AI key:
