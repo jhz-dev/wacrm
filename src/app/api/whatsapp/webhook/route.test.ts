@@ -482,7 +482,7 @@ describe('inbound webhook: idempotent insert (#367)', () => {
 })
 
 describe('inbound webhook: registration inferred from delivery (#775)', () => {
-  it('marks a number registered when Meta delivers its first message and wacrm never registered it', async () => {
+  it('marks a number registered when Meta delivers its first message and chatteo never registered it', async () => {
     h.state.configRegisteredAt = null
 
     await runWebhook()

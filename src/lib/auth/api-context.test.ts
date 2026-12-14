@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { generateApiKey } from "@/lib/api-keys/keys";
+import { generateApiKey, hashApiKey } from "@/lib/api-keys/keys";
 import type { ApiKeyRow } from "@/lib/api-keys/store";
 import { ApiError } from "@/lib/api/v1/respond";
 import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
@@ -68,7 +68,7 @@ describe("requireApiKey", () => {
     expect(findActiveKeyByHash).not.toHaveBeenCalled();
   });
 
-  it("401s on a token that doesn't look like a wacrm key", async () => {
+  it("401s on a token that doesn't look like a chatteo key", async () => {
     await expectApiError(
       requireApiKey(reqWith("Bearer some-invite-token")),
       "unauthorized",
@@ -84,6 +84,15 @@ describe("requireApiKey", () => {
       "unauthorized",
       401,
     );
+  });
+
+  it("still validates a legacy wacrm_live_ key issued before the rebrand", async () => {
+    const legacy = "wacrm_live_legacyKeyBodyThatStillWorks";
+    findActiveKeyByHash.mockResolvedValue(row());
+    const ctx = await requireApiKey(reqWith(`Bearer ${legacy}`));
+    expect(ctx.authType).toBe("api_key");
+    expect(ctx.accountId).toBe("acct-1");
+    expect(findActiveKeyByHash).toHaveBeenCalledWith(hashApiKey(legacy));
   });
 
   it("returns a context for a valid key with no scope required", async () => {

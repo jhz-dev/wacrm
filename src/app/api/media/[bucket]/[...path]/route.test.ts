@@ -141,13 +141,13 @@ describe('GET /api/media/[bucket]/[...path]', () => {
   it("authorizes API keys against the key's account", async () => {
     h.apiKeyAccount = ACCOUNT
     const ok = await call('chat-media', [`account-${ACCOUNT}`, '1-a.jpg'], {
-      authorization: 'Bearer wacrm_live_x',
+      authorization: 'Bearer chatteo_live_x',
     })
     expect(ok.status).toBe(302)
 
     h.apiKeyAccount = OTHER
     const refused = await call('chat-media', [`account-${ACCOUNT}`, '1-a.jpg'], {
-      authorization: 'Bearer wacrm_live_x',
+      authorization: 'Bearer chatteo_live_x',
     })
     expect(refused.status).toBe(404)
   })

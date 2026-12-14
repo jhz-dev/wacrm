@@ -12,17 +12,32 @@
 //   only slow the per-request auth lookup. A fast hash with a UNIQUE
 //   index is the correct, indexable choice for opaque secrets.
 //
-// Why the `wacrm_live_` prefix
+// Why the `chatteo_live_` prefix
 //   - Self-identifying: a leaked string is instantly recognisable as
-//     a wacrm key (handy for secret-scanners like GitGuardian).
-//   - Forward-compatible: leaves room for a `wacrm_test_` variant if
+//     a chatteo key (handy for secret-scanners like GitGuardian).
+//   - Forward-compatible: leaves room for a `chatteo_test_` variant if
 //     a sandbox mode is ever added, without reshaping the format.
+//   - Backward-compatible: keys issued before the rebrand keep the
+//     legacy `wacrm_live_` prefix. `looksLikeApiKey` accepts both, so
+//     existing integrations keep working; new keys always use
+//     `chatteo_live_`.
 // ============================================================
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-/** Secret prefix on every key. Part of the plaintext, not a secret. */
-export const API_KEY_PREFIX = 'wacrm_live_';
+/** Secret prefix on every newly issued key. Part of the plaintext, not a secret. */
+export const API_KEY_PREFIX = 'chatteo_live_';
+
+/**
+ * Legacy prefix from before the rebrand. Never issued to new keys, but
+ * still accepted on the auth path so already-issued keys keep working.
+ */
+export const LEGACY_API_KEY_PREFIX = 'wacrm_live_';
+
+const ACCEPTED_API_KEY_PREFIXES = [
+  API_KEY_PREFIX,
+  LEGACY_API_KEY_PREFIX,
+] as const;
 
 /**
  * Length of the non-secret display prefix stored in `key_prefix` and
@@ -73,8 +88,8 @@ export function hashApiKey(plaintext: string): string {
  * malformed `Authorization` headers (e.g. a stale invite token).
  */
 export function looksLikeApiKey(value: string): boolean {
-  return (
-    value.startsWith(API_KEY_PREFIX) && value.length > API_KEY_PREFIX.length
+  return ACCEPTED_API_KEY_PREFIXES.some(
+    (prefix) => value.startsWith(prefix) && value.length > prefix.length
   );
 }
 
