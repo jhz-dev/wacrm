@@ -384,8 +384,8 @@ describe('POST /api/auth/send-email — metadata y errores de Resend', () => {
   });
 });
 
-describe('site URL — el payload del hook manda sobre la env', () => {
-  it('usa email_data.site_url aunque NEXT_PUBLIC_SITE_URL apunte a marketing', async () => {
+describe('site URL — el origin de redirect_to manda sobre la env', () => {
+  it('usa el origin de email_data.redirect_to aunque NEXT_PUBLIC_SITE_URL apunte a marketing', async () => {
     vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://chatteo.co');
 
     const res = await POST(
@@ -394,7 +394,7 @@ describe('site URL — el payload del hook manda sobre la env', () => {
         email_data: {
           email_action_type: 'signup',
           token_hash: 'hash_site_url',
-          site_url: 'https://app.chatteo.co',
+          redirect_to: 'https://app.chatteo.co/auth/callback?next=%2Fonboarding',
         },
       })
     );
@@ -406,7 +406,7 @@ describe('site URL — el payload del hook manda sobre la env', () => {
     expect(url.searchParams.get('token_hash')).toBe('hash_site_url');
   });
 
-  it('ignora un site_url no https y cae al fallback', async () => {
+  it('ignora un redirect_to no https y cae al fallback', async () => {
     vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://app.chatteo.co');
 
     const res = await POST(
@@ -415,7 +415,7 @@ describe('site URL — el payload del hook manda sobre la env', () => {
         email_data: {
           email_action_type: 'recovery',
           token_hash: 'hash_bad_site',
-          site_url: 'http://evil.example',
+          redirect_to: 'http://evil.example',
         },
       })
     );

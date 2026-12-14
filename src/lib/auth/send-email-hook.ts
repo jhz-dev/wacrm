@@ -167,10 +167,11 @@ function resolveName(metadata: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Supabase sends its configured Site URL in `email_data.site_url`. That is
- * the app origin (https://app.chatteo.co), while NEXT_PUBLIC_SITE_URL on
- * Render points at the marketing domain. Prefer the payload's origin when
- * it is a valid https URL; fall back to the env otherwise.
+ * The app's signup sends `emailRedirectTo = <app origin>/auth/callback?next=…`,
+ * so `email_data.redirect_to` carries the real app origin
+ * (https://app.chatteo.co). `email_data.site_url` is Supabase's own API URL
+ * (…supabase.co) and is NOT the app. Prefer the redirect_to origin when it
+ * is a valid https URL; fall back to the env (NEXT_PUBLIC_SITE_URL) otherwise.
  */
 function httpsOrigin(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -186,7 +187,7 @@ function httpsOrigin(value: unknown): string | null {
 export function resolvePayloadSiteUrl(
   payload: SendEmailHookPayload
 ): string | null {
-  return httpsOrigin(payload.email_data?.site_url);
+  return httpsOrigin(payload.email_data?.redirect_to);
 }
 
 export function resolveEmailJobs(
@@ -202,7 +203,7 @@ export function resolveEmailJobs(
     throw new InvalidEmailHookPayloadError('Missing user');
   }
 
-  const effectiveSiteUrl = httpsOrigin(emailData.site_url) ?? siteUrl;
+  const effectiveSiteUrl = httpsOrigin(emailData.redirect_to) ?? siteUrl;
 
   const actionType = emailData.email_action_type;
   if (!isEmailActionType(actionType)) {

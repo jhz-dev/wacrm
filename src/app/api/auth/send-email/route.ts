@@ -84,9 +84,10 @@ export async function POST(request: Request) {
     );
   }
 
-  // Prefer the Site URL Supabase sends in the signed payload (the app
-  // origin, https://app.chatteo.co). The env fallback can point at the
-  // marketing domain, where /auth/callback does not exist.
+  // Prefer the app origin from the signed payload's redirect_to
+  // (emailRedirectTo sent by the app = https://app.chatteo.co). The env
+  // fallback (NEXT_PUBLIC_SITE_URL) can point at the marketing domain,
+  // where /auth/callback does not exist.
   const siteUrl = resolvePayloadSiteUrl(body) ?? resolveSiteUrl();
   if (!siteUrl) {
     logResult(actionType, false);
