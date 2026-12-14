@@ -132,7 +132,11 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const showAccountStrip =
     !profileLoading &&
     !!account?.name &&
-    account.name !== profile?.full_name;
+    account.name !== profile?.full_name &&
+    // Without a full_name the trigger seeds the account name from the
+    // email, so the strip would repeat the email shown in the user
+    // block below and read as a second account.
+    account.name !== profile?.email;
 
   // Close the drawer when route changes — users opened it to navigate,
   // so once they pick a destination the drawer should get out of the way.

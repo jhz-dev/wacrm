@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Briefcase, ChevronDown, Plus, Radio, UserPlus, Zap } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -55,6 +56,17 @@ export function OverviewHeader({
   const formatDuration = useFormatDuration()
   const firstName = name?.trim().split(/\s+/)[0] || null
 
+  // The greeting must follow the user's clock, not the server's. During
+  // SSR `new Date(now).getHours()` is read in the server timezone, so a
+  // user at 22:51 in Bogotá saw "Buenos días". The initial render keeps
+  // the server value to avoid a hydration mismatch; once mounted it is
+  // recomputed in the browser's timezone.
+  const [dayPart, setDayPart] = useState<'morning' | 'afternoon' | 'evening' | null>(null)
+  useEffect(() => {
+    setDayPart(partOfDay(new Date()))
+  }, [])
+  const part = dayPart ?? partOfDay(new Date(now))
+
   let context: string | null = null
   if (data) {
     const a = data.attention
@@ -74,8 +86,8 @@ export function OverviewHeader({
           <>
             <h2 className="text-xl font-semibold tracking-tight text-foreground">
               {firstName
-                ? t(`greeting.${partOfDay(new Date(now))}`, { name: firstName })
-                : t(`greetingNoName.${partOfDay(new Date(now))}`)}
+                ? t(`greeting.${part}`, { name: firstName })
+                : t(`greetingNoName.${part}`)}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">{context}</p>
           </>
