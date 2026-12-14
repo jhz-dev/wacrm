@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import { MARKETING_URL } from "@/lib/marketing-url";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ function SignupPageInner() {
   // sends the verified user to /join/<token> so they land on the
   // redeem step instead of being dropped on /dashboard.
   const inviteToken = searchParams.get("invite");
+  const locale = useLocale();
   const t = useTranslations("SignupPage");
   const tb = useTranslations("Billing");
 
@@ -82,6 +83,7 @@ function SignupPageInner() {
       inviteToken,
       plan,
       origin: window.location.origin,
+      locale,
     });
 
     const { error } = await supabase.auth.signUp({

@@ -14,6 +14,8 @@ export interface SignupOptionsInput {
   plan: PlanId;
   /** window.location.origin — el redirect siempre vuelve a nuestro dominio. */
   origin: string;
+  /** Locale actual de next-intl — el Send Email Hook lo lee de user_metadata. */
+  locale?: string;
 }
 
 export function buildSignupOptions(input: SignupOptionsInput): {
@@ -35,9 +37,12 @@ export function buildSignupOptions(input: SignupOptionsInput): {
     ? `/join/${encodeURIComponent(input.inviteToken)}`
     : "/onboarding";
 
+  const locale = input.locale?.trim() || "es";
+
   return {
     data: {
       full_name: input.fullName,
+      locale,
       // El tier solo viaja en signups SIN invitación. Un signup
       // invitado crea una cuenta personal transitoria que
       // `redeem_invitation` borra al canjear; si esa cuenta tuviera un

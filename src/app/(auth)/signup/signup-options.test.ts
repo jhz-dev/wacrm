@@ -23,6 +23,7 @@ const BASE = {
   fullName: "María Gómez",
   inviteToken: null,
   origin: "https://app.chatteo.co",
+  locale: "es",
 };
 
 describe("buildSignupOptions — plan del trial (F6)", () => {
@@ -40,6 +41,25 @@ describe("buildSignupOptions — plan del trial (F6)", () => {
   it("signup normal sin tier explícito → default starter", () => {
     const opts = buildSignupOptions({ ...BASE, plan: "starter" });
     expect(opts.data.plan).toBe("starter");
+  });
+
+  it("incluye el locale de next-intl en user_metadata (lo lee el Send Email Hook)", () => {
+    const opts = buildSignupOptions({
+      ...BASE,
+      plan: "starter",
+      locale: "en",
+    });
+    expect(opts.data.locale).toBe("en");
+  });
+
+  it("sin locale explícito → default 'es'", () => {
+    const opts = buildSignupOptions({
+      fullName: "María Gómez",
+      inviteToken: null,
+      origin: "https://app.chatteo.co",
+      plan: "starter",
+    });
+    expect(opts.data.locale).toBe("es");
   });
 
   it("signup por invitación (?invite=) → OMITE plan (el invitado hereda el del invitador)", () => {
