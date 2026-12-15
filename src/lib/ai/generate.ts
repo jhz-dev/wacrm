@@ -198,6 +198,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
   let activeConfig = config
   let activeModel = model
   let fallbackAttempted = false
+  let fallbackUsed = false
 
   const callProvider = async (
     msgs: ChatMessage[],
@@ -250,6 +251,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
           )
           activeConfig = fallback
           activeModel = fallback.model
+          fallbackUsed = true
           return invokeProvider(
             fallback,
             buildProviderArgs(fallback, activeModel),
@@ -429,6 +431,16 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     ...parseGeneration(result.text, usage),
     modelUsed: activeModel,
     ...(toolRecords.length > 0 ? { toolCalls: toolRecords } : {}),
+    // Only emitted when the one-shot platform fallback actually ran: the
+    // normal path stays byte-compatible with callers/tests and the
+    // pipeline derives attribution from the caller's config.
+    ...(fallbackUsed
+      ? {
+          providerUsed: activeConfig.provider,
+          sourceUsed: activeConfig.source,
+          fallbackUsed: true,
+        }
+      : {}),
   }
 }
 
