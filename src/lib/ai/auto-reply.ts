@@ -1,14 +1,16 @@
 import { supabaseAdmin } from './admin-client'
 import { loadAiConfig } from './config'
-import { buildConversationContext } from './context'
+import { buildAgentContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
 import {
   AUDIO_STT_FAILURE_REPLY,
   buildSystemPrompt,
+  estimateMessagesTokens,
   formatImageTurn,
   formatVoiceTranscript,
 } from './defaults'
+import { updateConversationMemory } from './memory'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { incrementUsage } from '@/lib/billing/usage'
@@ -175,10 +177,15 @@ export async function dispatchInboundToAiReply(
     // re-attaches the same inbound as a fresh turn WITH the bytes, and a
     // stale duplicate would both echo the caption twice and falsely tell
     // the model it can't see the photo.
-    const messages = await buildConversationContext(
+    const {
+      messages,
+      summary: conversationSummary,
+      contactFacts,
+    } = await buildAgentContext(
       db,
+      accountId,
       conversationId,
-      undefined,
+      contactId,
       inboundImage && inboundMessageId
         ? { excludeMessageId: inboundMessageId }
         : {},
@@ -286,6 +293,11 @@ export async function dispatchInboundToAiReply(
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      summary: conversationSummary,
+      contactFacts,
+      // Reserve the tail's share of the ~6k input budget before fitting
+      // the KB excerpts (facts/summary caps are applied first).
+      messageTokens: estimateMessagesTokens(messages),
     })
 
     // Collections tooling (T4.4): la tool create_payment_link solo se
@@ -421,6 +433,26 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+
+    // Memoria del agente (S3): rolling summary + extracción de hechos de
+    // contacto, SIEMPRE después de enviar la respuesta y best-effort.
+    // `updateConversationMemory` ya mide el presupuesto del after() y
+    // nunca lanza; el try/catch es belt-and-braces para que un fallo de
+    // memoria jamás afecte la respuesta ya enviada ni la calificación.
+    try {
+      await updateConversationMemory({
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        startedAt: dispatchStartedAt,
+      })
+    } catch (err) {
+      console.warn(
+        '[ai auto-reply] memory update failed (best-effort):',
+        err instanceof Error ? err.message : err,
+      )
+    }
 
     // Calificación de leads (T4.5): TRAS responder y solo con el módulo
     // crm_ai contratado. Doble red best-effort: `hasModule` ya falla

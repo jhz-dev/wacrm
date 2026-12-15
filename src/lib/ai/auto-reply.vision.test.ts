@@ -29,7 +29,26 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
-vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
+vi.mock('./context', () => ({
+  buildConversationContext: h.buildConversationContext,
+  buildAgentContext: async (
+    db: unknown,
+    _accountId: string,
+    conversationId: string,
+    _contactId: string,
+    opts?: unknown,
+  ) => ({
+    messages: await h.buildConversationContext(db, conversationId, undefined, opts),
+    summary: null,
+    contactFacts: [],
+  }),
+}))
+vi.mock('./memory', () => ({
+  updateConversationMemory: vi.fn(async () => ({
+    summarized: false,
+    factsStored: 0,
+  })),
+}))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 // Collections tooling (T4.4): estos tests no ejercitan tools — el gate

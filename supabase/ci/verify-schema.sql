@@ -256,6 +256,38 @@ BEGIN
      ) NOT LIKE '%vector(4096)%' THEN
     RAISE EXCEPTION 'match_ai_knowledge_semantic is not vector(4096) — migration 086 did not apply';
   END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'conversations'
+      AND column_name IN ('ai_summary', 'ai_summary_message_id', 'ai_summary_at')
+  ) <> 3 THEN
+    RAISE EXCEPTION 'conversations ai_summary columns are missing — migration 087 did not apply';
+  END IF;
+  IF to_regclass('public.ai_contact_memory') IS NULL THEN
+    RAISE EXCEPTION 'public.ai_contact_memory is missing — migration 087 did not apply';
+  END IF;
+  IF to_regclass('public.idx_ai_contact_memory_account_contact_updated') IS NULL THEN
+    RAISE EXCEPTION 'idx_ai_contact_memory_account_contact_updated is missing — migration 087 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_contact_memory'
+      AND policyname = 'ai_contact_memory_select' AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION 'ai_contact_memory SELECT policy is missing — migration 087 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_contact_memory'
+      AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+  ) THEN
+    RAISE EXCEPTION 'ai_contact_memory has a client write policy — migration 087 must keep writes service_role-only';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.ai_contact_memory', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.ai_contact_memory', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.ai_contact_memory', 'DELETE') THEN
+    RAISE EXCEPTION 'authenticated can write ai_contact_memory directly — migration 087 grants are wrong';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END
