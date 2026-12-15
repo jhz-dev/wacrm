@@ -253,6 +253,12 @@ export interface GenerateResult {
   /** Every tool execution of this generation, in order (loop record
     *  for logging/audit). Undefined when no tool loop ran. */
   toolCalls?: ToolCallRecord[]
+  /** Present when the call switched away from the caller's resolved
+   *  platform config (one-shot fallback provider retry). Absent on the
+   *  normal path, where the caller's config is still authoritative. */
+  providerUsed?: AiProvider
+  sourceUsed?: AiMode
+  fallbackUsed?: boolean
 }
 
 /**

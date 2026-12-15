@@ -108,7 +108,7 @@ export async function buildAgentContext(
   db: SupabaseClient,
   accountId: string,
   conversationId: string,
-  contactId: string,
+  contactId: string | null,
   opts: BuildContextOptions = {},
 ): Promise<AgentContext> {
   const messages = await buildConversationContext(
@@ -140,26 +140,28 @@ export async function buildAgentContext(
   }
 
   let contactFacts: string[] = []
-  try {
-    const { data, error } = await db
-      .from('ai_contact_memory')
-      .select('fact')
-      .eq('account_id', accountId)
-      .eq('contact_id', contactId)
-      .order('updated_at', { ascending: false })
-      .limit(MAX_CONTACT_FACTS)
-    if (error) {
-      console.warn('[ai context] contact facts lookup failed (continuing):', error.message)
-    } else if (Array.isArray(data)) {
-      contactFacts = (data as { fact?: unknown }[])
-        .map((row) => (typeof row.fact === 'string' ? row.fact.trim() : ''))
-        .filter(Boolean)
+  if (contactId) {
+    try {
+      const { data, error } = await db
+        .from('ai_contact_memory')
+        .select('fact')
+        .eq('account_id', accountId)
+        .eq('contact_id', contactId)
+        .order('updated_at', { ascending: false })
+        .limit(MAX_CONTACT_FACTS)
+      if (error) {
+        console.warn('[ai context] contact facts lookup failed (continuing):', error.message)
+      } else if (Array.isArray(data)) {
+        contactFacts = (data as { fact?: unknown }[])
+          .map((row) => (typeof row.fact === 'string' ? row.fact.trim() : ''))
+          .filter(Boolean)
+      }
+    } catch (err) {
+      console.warn(
+        '[ai context] contact facts lookup failed (continuing):',
+        err instanceof Error ? err.message : err,
+      )
     }
-  } catch (err) {
-    console.warn(
-      '[ai context] contact facts lookup failed (continuing):',
-      err instanceof Error ? err.message : err,
-    )
   }
 
   return { messages, summary, contactFacts }

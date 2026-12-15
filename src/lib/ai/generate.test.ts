@@ -351,6 +351,9 @@ describe('generateReply — platform fallback', () => {
 
     expect(res.text).toBe('Fallback reply')
     expect(res.modelUsed).toBe('fb-model')
+    expect(res.providerUsed).toBe('openai_compatible')
+    expect(res.sourceUsed).toBe('platform')
+    expect(res.fallbackUsed).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0][0]).toBe('https://8.8.8.8/v1/chat/completions')
     expect(fetchMock.mock.calls[1][0]).toBe('https://1.1.1.1/v1/chat/completions')
