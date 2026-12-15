@@ -3373,6 +3373,11 @@
       "testFailed": "Wompi 연결을 확인하지 못했습니다. 몇 분 후에 다시 시도하세요."
     }
   },
+  "NotFound": {
+    "title": "이 페이지는 존재하지 않습니다",
+    "description": "주소를 확인하거나 홈으로 돌아가세요.",
+    "home": "홈으로 돌아가기"
+  },
   "Collections": {
     "api": {
       "invalidBody": "요청 본문이 올바른 JSON이 아닙니다",
