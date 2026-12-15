@@ -42,7 +42,10 @@ function errResponse(status: number, json: unknown): Response {
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
 
 describe('parseGeneration', () => {
   it('returns text with no handoff', () => {
@@ -314,5 +317,143 @@ describe('generateReply — OpenAI-compatible', () => {
     ).rejects.toMatchObject({ code: 'provider_error' })
 
     expect(fetchMock.mock.calls[0][1].redirect).toBe('manual')
+  })
+})
+
+describe('generateReply — platform fallback', () => {
+  const platformConfig = () =>
+    config({
+      provider: 'openai_compatible',
+      model: 'primary-model',
+      baseUrl: 'https://8.8.8.8/v1',
+      apiKey: 'platform-key',
+      source: 'platform',
+    })
+
+  it('retries once with the env fallback provider on a 401', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_MODEL', 'fb-model')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad key' } }))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Fallback reply' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+
+    expect(res.text).toBe('Fallback reply')
+    expect(res.modelUsed).toBe('fb-model')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://8.8.8.8/v1/chat/completions')
+    expect(fetchMock.mock.calls[1][0]).toBe('https://1.1.1.1/v1/chat/completions')
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer fb-key')
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('fb-model')
+  })
+
+  it('retries once on a network error', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('socket hang up'))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Recovered' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expect(res.text).toBe('Recovered')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not call the fallback again if the fallback also fails', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+      .mockResolvedValueOnce(errResponse(503, { error: { message: 'down' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ status: 502 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('never falls back for BYOK configs', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      generateReply({
+        config: config({
+          provider: 'openai_compatible',
+          baseUrl: 'https://8.8.8.8/v1',
+          source: 'byok',
+        }),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_key' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry non-retryable client errors (blocked URL)', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      generateReply({
+        config: config({
+          provider: 'openai_compatible',
+          baseUrl: 'https://127.0.0.1:11434/v1',
+          source: 'platform',
+        }),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'blocked_url', status: 400 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the original error when no fallback is configured', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_key', status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Sparkles, CheckCircle2, Trash2, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Sparkles, CheckCircle2, Trash2, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import { Button } from '@/components/ui/button';
@@ -27,7 +28,7 @@ import {
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
 import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
-import type { AiProvider } from '@/lib/ai/types';
+import type { AiMode, AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
 import { fetchAccountMembers, memberLabel } from '@/lib/account/members';
 import { useTranslations } from 'next-intl';
@@ -61,6 +62,8 @@ export function AiConfig() {
   const [removing, setRemoving] = useState(false);
 
   const [configured, setConfigured] = useState(false);
+  const [aiMode, setAiMode] = useState<AiMode>('platform');
+  const [platformAvailable, setPlatformAvailable] = useState(false);
   const [provider, setProvider] = useState<AiProvider>('openai');
   const [model, setModel] = useState(AI_PROVIDER_DEFAULT_MODEL.openai);
   const [baseUrl, setBaseUrl] = useState('');
@@ -94,10 +97,18 @@ export function AiConfig() {
         toast.error(data.error ?? t('loadFailed'));
         return;
       }
+      const available = Boolean(data.platform_available);
+      setPlatformAvailable(available);
       if (data.configured) {
         setConfigured(true);
-        setProvider(data.provider);
-        setModel(data.model);
+        const loadedMode: AiMode =
+          data.ai_mode === 'byok' || !available ? 'byok' : 'platform';
+        setAiMode(loadedMode);
+        // Platform-mode GET intentionally omits provider/model/base_url
+        // (env-derived) — keep the safe BYOK defaults for if the admin
+        // switches to their own key.
+        if (data.provider) setProvider(data.provider);
+        if (data.model) setModel(data.model);
         setBaseUrl(data.base_url ?? '');
         setSystemPrompt(data.system_prompt ?? '');
         setIsActive(data.is_active);
@@ -109,6 +120,23 @@ export function AiConfig() {
         setKeyEdited(false);
         setHasStoredEmbeddingsKey(Boolean(data.has_embeddings_key));
         setEmbeddingsKey(data.has_embeddings_key ? MASKED_KEY : '');
+        setEmbeddingsKeyEdited(false);
+      } else {
+        setConfigured(false);
+        setAiMode(available ? 'platform' : 'byok');
+        setProvider('openai');
+        setModel(AI_PROVIDER_DEFAULT_MODEL.openai);
+        setBaseUrl('');
+        setSystemPrompt('');
+        setIsActive(false);
+        setAutoReplyEnabled(false);
+        setMaxPerConversation(3);
+        setHandoffAgentId('');
+        setHasStoredKey(false);
+        setApiKey('');
+        setKeyEdited(false);
+        setHasStoredEmbeddingsKey(false);
+        setEmbeddingsKey('');
         setEmbeddingsKeyEdited(false);
       }
     } catch {
@@ -146,18 +174,25 @@ export function AiConfig() {
   const embeddingsKeyPayload = () =>
     embeddingsKeyEdited ? embeddingsKey.trim() || null : undefined;
 
-  const buildBody = () => ({
-    provider,
-    model: model.trim(),
-    base_url: provider === 'openai_compatible' ? baseUrl.trim() : null,
-    api_key: keyPayload(),
-    embeddings_api_key: embeddingsKeyPayload(),
-    system_prompt: systemPrompt.trim() || null,
-    is_active: isActive,
-    auto_reply_enabled: autoReplyEnabled,
-    auto_reply_max_per_conversation: maxPerConversation,
-    handoff_agent_id: handoffAgentId || null,
-  });
+  const buildBody = () => {
+    const common = {
+      ai_mode: aiMode,
+      embeddings_api_key: embeddingsKeyPayload(),
+      system_prompt: systemPrompt.trim() || null,
+      is_active: isActive,
+      auto_reply_enabled: autoReplyEnabled,
+      auto_reply_max_per_conversation: maxPerConversation,
+      handoff_agent_id: handoffAgentId || null,
+    };
+    if (aiMode === 'platform') return common;
+    return {
+      ...common,
+      provider,
+      model: model.trim(),
+      base_url: provider === 'openai_compatible' ? baseUrl.trim() : null,
+      api_key: keyPayload(),
+    };
+  };
 
   const handleTest = async () => {
     setTesting(true);
@@ -183,17 +218,24 @@ export function AiConfig() {
   };
 
   const handleSave = async () => {
-    if (!model.trim()) {
-      toast.error(t('missingModel'));
-      return;
-    }
-    if (provider === 'openai_compatible' && !baseUrl.trim()) {
-      toast.error(t('missingBaseUrl'));
-      return;
-    }
-    if (!configured && !keyEdited) {
-      toast.error(t('missingApiKey'));
-      return;
+    if (aiMode === 'platform') {
+      if (!platformAvailable) {
+        toast.error(t('platformUnavailable'));
+        return;
+      }
+    } else {
+      if (!model.trim()) {
+        toast.error(t('missingModel'));
+        return;
+      }
+      if (provider === 'openai_compatible' && !baseUrl.trim()) {
+        toast.error(t('missingBaseUrl'));
+        return;
+      }
+      if (!hasStoredKey && !keyEdited) {
+        toast.error(t('missingApiKey'));
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -225,6 +267,7 @@ export function AiConfig() {
         invalidateAiAccountStatus();
         toast.success(t('removeSuccess'));
         setConfigured(false);
+        setAiMode(platformAvailable ? 'platform' : 'byok');
         setBaseUrl('');
         setHasStoredKey(false);
         setApiKey('');
@@ -278,141 +321,194 @@ export function AiConfig() {
               <Sparkles className="h-4 w-4 text-primary" /> {t('providerAndKey')}
             </CardTitle>
             <CardDescription>
-              {t('encryptionNotice')}
+              {aiMode === 'platform'
+                ? t('platformModeDesc')
+                : t('encryptionNotice')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>{t('provider')}</Label>
-                <Select
-                  value={provider}
-                  onValueChange={(v) => handleProviderChange(v as AiProvider)}
-                  disabled={disabled}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="openai">{PROVIDER_LABEL.openai}</SelectItem>
-                    <SelectItem value="anthropic">
-                      {PROVIDER_LABEL.anthropic}
-                    </SelectItem>
-                    <SelectItem value="openai_compatible">
-                      {t('providerOpenAiCompatible')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setAiMode('platform')}
+                disabled={disabled || !platformAvailable}
+                aria-pressed={aiMode === 'platform'}
+                className={cn(
+                  'rounded-lg border p-3 text-left transition-colors',
+                  aiMode === 'platform'
+                    ? 'border-primary bg-primary/5'
+                    : 'border-border hover:bg-muted/40',
+                  !platformAvailable && 'cursor-not-allowed opacity-60',
+                )}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  {t('platformMode')}
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  {platformAvailable
+                    ? t('platformModeDesc')
+                    : t('platformUnavailable')}
+                </span>
+              </button>
 
-              <div className="space-y-2">
-                <Label htmlFor="ai-model">{t('model')}</Label>
-                <Input
-                  id="ai-model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
-                  disabled={disabled}
-                />
-              </div>
-
-              {provider === 'openai_compatible' && (
-                <div className="space-y-2">
-                  <Label htmlFor="ai-base-url">{t('baseUrl')}</Label>
-                  <Input
-                    id="ai-base-url"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder="https://api.example.com/v1"
-                    disabled={disabled}
-                    autoComplete="off"
-                  />
-                  <p className="text-xs text-muted-foreground">{t('baseUrlHint')}</p>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setAiMode('byok')}
+                disabled={disabled}
+                aria-pressed={aiMode === 'byok'}
+                className={cn(
+                  'rounded-lg border p-3 text-left transition-colors',
+                  aiMode === 'byok'
+                    ? 'border-primary bg-primary/5'
+                    : 'border-border hover:bg-muted/40',
+                )}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <KeyRound className="h-4 w-4" />
+                  {t('advancedByok')}
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  {t('byokModeDesc')}
+                </span>
+              </button>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="ai-key">{t('apiKey')}</Label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
+            {aiMode === 'byok' && (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>{t('provider')}</Label>
+                    <Select
+                      value={provider}
+                      onValueChange={(v) => handleProviderChange(v as AiProvider)}
+                      disabled={disabled}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="openai">{PROVIDER_LABEL.openai}</SelectItem>
+                        <SelectItem value="anthropic">
+                          {PROVIDER_LABEL.anthropic}
+                        </SelectItem>
+                        <SelectItem value="openai_compatible">
+                          {t('providerOpenAiCompatible')}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="ai-model">{t('model')}</Label>
+                    <Input
+                      id="ai-model"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
+                      disabled={disabled}
+                    />
+                  </div>
+
+                  {provider === 'openai_compatible' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="ai-base-url">{t('baseUrl')}</Label>
+                      <Input
+                        id="ai-base-url"
+                        value={baseUrl}
+                        onChange={(e) => setBaseUrl(e.target.value)}
+                        placeholder="https://api.example.com/v1"
+                        disabled={disabled}
+                        autoComplete="off"
+                      />
+                      <p className="text-xs text-muted-foreground">{t('baseUrlHint')}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="ai-key">{t('apiKey')}</Label>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Input
+                        id="ai-key"
+                        type={showKey ? 'text' : 'password'}
+                        value={apiKey}
+                        onChange={(e) => {
+                          setApiKey(e.target.value);
+                          setKeyEdited(true);
+                        }}
+                        onFocus={() => {
+                          if (!keyEdited && hasStoredKey) {
+                            setApiKey('');
+                            setKeyEdited(true);
+                          }
+                        }}
+                        placeholder={KEY_PLACEHOLDER[provider]}
+                        disabled={disabled}
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowKey((s) => !s)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        tabIndex={-1}
+                      >
+                        {showKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                    <Button
+                      variant="outline"
+                      onClick={handleTest}
+                      disabled={disabled || testing}
+                    >
+                      {testing ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                      )}
+                      {t('testKey')}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="ai-embeddings-key">
+                    {t('embeddingsKey')}{' '}
+                    <span className="font-normal text-muted-foreground">
+                      {t('optionalSemanticSearch')}
+                    </span>
+                  </Label>
                   <Input
-                    id="ai-key"
-                    type={showKey ? 'text' : 'password'}
-                    value={apiKey}
+                    id="ai-embeddings-key"
+                    type="password"
+                    value={embeddingsKey}
                     onChange={(e) => {
-                      setApiKey(e.target.value);
-                      setKeyEdited(true);
+                      setEmbeddingsKey(e.target.value);
+                      setEmbeddingsKeyEdited(true);
                     }}
                     onFocus={() => {
-                      if (!keyEdited && hasStoredKey) {
-                        setApiKey('');
-                        setKeyEdited(true);
+                      if (!embeddingsKeyEdited && hasStoredEmbeddingsKey) {
+                        setEmbeddingsKey('');
+                        setEmbeddingsKeyEdited(true);
                       }
                     }}
-                    placeholder={KEY_PLACEHOLDER[provider]}
+                    placeholder="sk-... (OpenAI)"
                     disabled={disabled}
                     autoComplete="off"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((s) => !s)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    tabIndex={-1}
-                  >
-                    {showKey ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
+                  <p className="text-xs text-muted-foreground">
+                    {t('embeddingsHint', {
+                      sameKeyText: provider === 'openai' ? t('sameKeyText') : '',
+                    })}
+                  </p>
                 </div>
-                <Button
-                  variant="outline"
-                  onClick={handleTest}
-                  disabled={disabled || testing}
-                >
-                  {testing ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="mr-2 h-4 w-4" />
-                  )}
-                  {t('testKey')}
-                </Button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="ai-embeddings-key">
-                {t('embeddingsKey')}{' '}
-                <span className="font-normal text-muted-foreground">
-                  {t('optionalSemanticSearch')}
-                </span>
-              </Label>
-              <Input
-                id="ai-embeddings-key"
-                type="password"
-                value={embeddingsKey}
-                onChange={(e) => {
-                  setEmbeddingsKey(e.target.value);
-                  setEmbeddingsKeyEdited(true);
-                }}
-                onFocus={() => {
-                  if (!embeddingsKeyEdited && hasStoredEmbeddingsKey) {
-                    setEmbeddingsKey('');
-                    setEmbeddingsKeyEdited(true);
-                  }
-                }}
-                placeholder="sk-... (OpenAI)"
-                disabled={disabled}
-                autoComplete="off"
-              />
-              <p className="text-xs text-muted-foreground">
-                {t('embeddingsHint', {
-                  sameKeyText: provider === 'openai' ? t('sameKeyText') : '',
-                })}
-              </p>
-            </div>
+              </>
+            )}
           </CardContent>
         </Card>
 

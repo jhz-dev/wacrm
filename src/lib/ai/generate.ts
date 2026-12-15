@@ -30,6 +30,39 @@ import { generateOpenAi } from './providers/openai'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { generateAnthropic } from './providers/anthropic'
 import type { ProviderArgs } from './providers/shared'
+import { loadPlatformFallbackConfig } from './platform'
+
+/**
+ * Platform-provider failures that justify ONE fallback attempt:
+ * auth (401), payment/quota (402), rate limit (429), any 5xx, and
+ * transport/timeout errors. Client/config errors (400 bad URL, etc.)
+ * are not retried against a different provider.
+ */
+function isRetryablePlatformError(err: unknown): boolean {
+  if (!(err instanceof AiError)) return false
+  if (err.status === 401 || err.status === 402 || err.status === 429) return true
+  if (err.status >= 500) return true
+  return err.code === 'network_error' || err.code === 'timeout'
+}
+
+function invokeProvider(
+  config: AiConfig,
+  providerArgs: ProviderArgs,
+): Promise<ProviderResult> {
+  switch (config.provider) {
+    case 'openai':
+      return generateOpenAi(providerArgs)
+    case 'openai_compatible':
+      return generateOpenAiCompatible(providerArgs)
+    case 'anthropic':
+      return generateAnthropic(providerArgs)
+    default:
+      throw new AiError(`Unsupported AI provider: ${config.provider}`, {
+        code: 'unsupported_provider',
+        status: 400,
+      })
+  }
+}
 
 export interface GenerateArgs {
   config: AiConfig
@@ -141,12 +174,13 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
   const budgetExhausted = (): boolean =>
     turnBudgetMs !== null && Date.now() - turnStart >= turnBudgetMs
 
-  const baseProviderArgs: Omit<ProviderArgs, 'messages' | 'timeoutMs'> = {
-    apiKey: config.apiKey,
-    model,
-    systemPrompt,
-    baseUrl: config.baseUrl,
-  }
+  // Active provider config: starts as the resolved account config and,
+  // for platform-sourced calls only, may switch ONCE to the optional
+  // fallback provider (env-configured, e.g. OpenRouter) on retryable
+  // failures. BYOK configs never fall back to a deployment key.
+  let activeConfig = config
+  let activeModel = model
+  let fallbackAttempted = false
 
   const callProvider = async (
     msgs: ChatMessage[],
@@ -160,27 +194,49 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       withTools && turnBudgetMs !== null
         ? turnBudgetMs - (Date.now() - turnStart)
         : null
-    const providerArgs: ProviderArgs = {
-      ...baseProviderArgs,
+    const timeoutForCall =
+      remainingBudget !== null
+        ? Math.max(remainingBudget, 1_000)
+        : timeoutMs
+    const buildProviderArgs = (
+      cfg: AiConfig,
+      modelId: string,
+    ): ProviderArgs => ({
+      apiKey: cfg.apiKey,
+      model: modelId,
+      systemPrompt,
+      baseUrl: cfg.baseUrl,
       messages: msgs,
-      timeoutMs:
-        remainingBudget !== null
-          ? Math.max(remainingBudget, 1_000)
-          : timeoutMs,
+      timeoutMs: timeoutForCall,
       ...(withTools && toolsActive ? { tools: args.tools } : {}),
-    }
-    switch (config.provider) {
-      case 'openai':
-        return generateOpenAi(providerArgs)
-      case 'openai_compatible':
-        return generateOpenAiCompatible(providerArgs)
-      case 'anthropic':
-        return generateAnthropic(providerArgs)
-      default:
-        throw new AiError(`Unsupported AI provider: ${config.provider}`, {
-          code: 'unsupported_provider',
-          status: 400,
-        })
+    })
+
+    try {
+      return await invokeProvider(
+        activeConfig,
+        buildProviderArgs(activeConfig, activeModel),
+      )
+    } catch (err) {
+      if (
+        activeConfig.source === 'platform' &&
+        !fallbackAttempted &&
+        isRetryablePlatformError(err)
+      ) {
+        fallbackAttempted = true
+        const fallback = loadPlatformFallbackConfig()
+        if (fallback) {
+          console.warn(
+            `[ai generate] platform provider failed (${err instanceof AiError ? `${err.code}/${err.status}` : 'error'}) — retrying once with the fallback provider.`,
+          )
+          activeConfig = fallback
+          activeModel = fallback.model
+          return invokeProvider(
+            fallback,
+            buildProviderArgs(fallback, activeModel),
+          )
+        }
+      }
+      throw err
     }
   }
 
@@ -351,7 +407,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
 
   return {
     ...parseGeneration(result.text, usage),
-    modelUsed: model,
+    modelUsed: activeModel,
     ...(toolRecords.length > 0 ? { toolCalls: toolRecords } : {}),
   }
 }

@@ -2302,7 +2302,7 @@
     },
     "aiConfig": {
       "title": "Configuración del agente",
-      "description": "Usa tu propia clave de OpenAI, Anthropic o de una API compatible con OpenAI. Chatteo llama al proveedor directamente con tu clave, sin cargos de IA por puesto, y tus datos siguen siendo tuyos. Esto impulsa las respuestas redactadas por IA, el bot de respuesta automática y el Playground.",
+      "description": "Usa la IA de Chatteo (incluida) o, en modo avanzado, tu propia clave de OpenAI, Anthropic o de una API compatible con OpenAI. Esto impulsa las respuestas redactadas por IA, el bot de respuesta automática y el Playground.",
       "adminOnlyConfig": "Solo los administradores y propietarios pueden cambiar la configuración de IA.",
       "loadFailed": "Error al cargar la configuración de IA",
       "providerAndKey": "Proveedor y clave",
@@ -2342,7 +2342,12 @@
       "providerOpenAiCompatible": "API compatible con OpenAI",
       "baseUrl": "URL base",
       "baseUrlHint": "URL base de la API compatible con OpenAI, por ejemplo https://api.groq.com/openai/v1. /chat/completions se añade automáticamente, salvo que incluyas esa ruta.",
-      "missingBaseUrl": "Introduce la URL base de la API compatible con OpenAI."
+      "missingBaseUrl": "Introduce la URL base de la API compatible con OpenAI.",
+      "platformMode": "Usar la IA de Chatteo (incluida)",
+      "platformModeDesc": "Chatteo pone el modelo de IA: no administras claves de API ni pagas cargos de IA por puesto. El uso se rige por tu plan.",
+      "platformUnavailable": "La IA de Chatteo no está disponible en este servidor. Usa tu propia clave de API.",
+      "advancedByok": "Avanzado / Usar mi propia clave",
+      "byokModeDesc": "Conecta OpenAI, Anthropic o una API compatible con OpenAI con tu clave. Las solicitudes van directo de Chatteo a tu proveedor."
     },
     "aiKnowledge": {
       "loadFailed": "Error al cargar la base de conocimiento",
@@ -3035,6 +3040,8 @@
       "updateConversationFailed": "Error al actualizar la conversación",
       "loadConfigFailed": "Error al cargar la configuración de IA",
       "providerInvalid": "El proveedor debe ser \"openai\", \"anthropic\" o \"openai_compatible\"",
+      "aiModeInvalid": "ai_mode debe ser \"platform\" o \"byok\"",
+      "platformNotConfigured": "La IA de plataforma no está disponible en este servidor.",
       "baseUrlRequired": "base_url es obligatorio para openai_compatible",
       "baseUrlInvalid": "base_url debe ser una URL http(s) válida",
       "modelRequired": "El modelo es obligatorio",

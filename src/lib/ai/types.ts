@@ -9,9 +9,26 @@
 export type AiProvider = 'openai' | 'anthropic' | 'openai_compatible'
 
 /**
+ * Where an account's chat calls get their provider credentials from:
+ *  - `platform`: the deployment's platform key (`loadPlatformAiConfig`).
+ *  - `byok`: the account's own encrypted key in `ai_configs`.
+ */
+export type AiMode = 'platform' | 'byok'
+
+/** Parameterized embeddings provider config. The fields are stored on
+ *  `ai_configs` (per-account BYOK) or derived from platform env. */
+export interface EmbeddingsConfig {
+  baseUrl: string
+  apiKey: string
+  model: string
+  dimensions: number
+}
+
+/**
  * Account AI setup, decrypted and ready to use. Produced by
- * `loadAiConfig` — `apiKey` is the plaintext BYO provider key
- * (stored AES-256-GCM-encrypted at rest).
+ * `loadAiConfig` — `apiKey` is the plaintext provider key (either the
+ * account's BYO key, stored AES-256-GCM-encrypted at rest, or the
+ * server-only platform key).
  */
 export interface AiConfig {
   provider: AiProvider
@@ -19,6 +36,12 @@ export interface AiConfig {
   /** Base URL for OpenAI-compatible providers; null for native providers. */
   baseUrl: string | null
   apiKey: string
+  /** Credential source for this resolved config. Optional on literals
+   *  built in-memory; `loadAiConfig` always sets it. */
+  source?: AiMode
+  /** Resolved embeddings provider (null until configured). Optional on
+   *  in-memory literals; `loadAiConfig` always sets it. */
+  embeddings?: EmbeddingsConfig | null
   systemPrompt: string | null
   isActive: boolean
   autoReplyEnabled: boolean

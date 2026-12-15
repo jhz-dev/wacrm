@@ -2302,7 +2302,7 @@
     },
     "aiConfig": {
       "title": "에이전트 설정",
-      "description": "OpenAI, Anthropic 또는 OpenAI 호환 API 키를 직접 사용하세요. chatteo는 입력한 키로 제공업체를 직접 호출하므로 좌석당 AI 요금이 없으며 데이터는 그대로 유지됩니다. 받은 키는 받은편지함 AI 초안, 자동 응답 봇, Playground에 사용됩니다.",
+      "description": "Chatteo AI(포함)를 사용하거나 고급 모드에서 OpenAI, Anthropic 또는 OpenAI 호환 API 키를 직접 연결하세요. 받은편지함 AI 초안, 자동 응답 봇, Playground에 사용됩니다.",
       "adminOnlyConfig": "관리자와 소유자만 AI 설정을 변경할 수 있습니다.",
       "loadFailed": "AI 설정을 불러오지 못했습니다",
       "providerAndKey": "공급자 & 키",
@@ -2342,7 +2342,12 @@
       "providerOpenAiCompatible": "OpenAI 호환 API",
       "baseUrl": "기본 URL",
       "baseUrlHint": "OpenAI 호환 API의 기본 URL입니다. 예: https://api.groq.com/openai/v1. /chat/completions 경로는 직접 입력하지 않는 경우 자동으로 추가됩니다.",
-      "missingBaseUrl": "OpenAI 호환 API의 기본 URL을 입력하세요."
+      "missingBaseUrl": "OpenAI 호환 API의 기본 URL을 입력하세요.",
+      "platformMode": "Chatteo AI 사용(포함)",
+      "platformModeDesc": "Chatteo가 AI 모델을 제공합니다. 관리할 API 키도 없고 좌석당 AI 요금도 없습니다. 사용량은 요금제를 따릅니다.",
+      "platformUnavailable": "이 서버에서는 Chatteo AI를 사용할 수 없습니다. 대신 직접 API 키를 사용하세요.",
+      "advancedByok": "고급 / 내 키 사용",
+      "byokModeDesc": "OpenAI, Anthropic 또는 OpenAI 호환 API를 직접 키로 연결하세요. 요청은 Chatteo에서 제공업체로 바로 전송됩니다."
     },
     "aiKnowledge": {
       "loadFailed": "지식베이스를 불러오지 못했습니다",
@@ -3035,6 +3040,8 @@
       "updateConversationFailed": "대화를 업데이트하지 못했습니다",
       "loadConfigFailed": "AI 설정을 불러오지 못했습니다",
       "providerInvalid": "제공자는 \"openai\", \"anthropic\" 또는 \"openai_compatible\"이어야 합니다",
+      "aiModeInvalid": "ai_mode는 \"platform\" 또는 \"byok\"이어야 합니다",
+      "platformNotConfigured": "이 서버에서는 플랫폼 AI를 사용할 수 없습니다.",
       "baseUrlRequired": "openai_compatible에는 base_url이 필수입니다",
       "baseUrlInvalid": "base_url은 올바른 http(s) URL이어야 합니다",
       "modelRequired": "모델은 필수입니다",

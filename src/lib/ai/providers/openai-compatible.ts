@@ -13,82 +13,22 @@ import {
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
 import { getT } from '@/lib/i18n/translate'
+import {
+  PRIVATE_HOST_ALLOWLIST_ENV,
+  allowedPrivateHosts,
+  normalizeHost,
+  normalizeOpenAiCompatibleBaseUrl,
+} from './base-url'
 
 const t = getT('LibErrors')
 
-const PRIVATE_HOST_ALLOWLIST_ENV = 'AI_PROVIDER_ALLOWED_PRIVATE_HOSTS'
-
-function normalizeHost(host: string): string {
-  return host.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
-}
-
-function allowedPrivateHosts(): Set<string> {
-  return new Set(
-    (process.env[PRIVATE_HOST_ALLOWLIST_ENV] ?? '')
-      .split(',')
-      .map(normalizeHost)
-      .filter(Boolean),
-  )
-}
+export { normalizeOpenAiCompatibleBaseUrl } from './base-url'
 
 function blockedUrlError(): AiError {
   return new AiError(t('ai.compatBlockedUrl', { envVar: PRIVATE_HOST_ALLOWLIST_ENV }), {
     code: 'blocked_url',
     status: 400,
   })
-}
-
-export function normalizeOpenAiCompatibleBaseUrl(baseUrl: string): string {
-  const value = baseUrl.trim().replace(/\/+$/, '')
-  if (!value) {
-    throw new AiError(t('ai.compatBaseUrlRequired'), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  let parsed: URL
-  try {
-    parsed = new URL(value)
-  } catch {
-    throw new AiError(t('ai.compatBaseUrlInvalid'), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new AiError(t('ai.compatBaseUrlProtocol'), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  if (parsed.protocol === 'http:' && !allowedPrivateHosts().has(normalizeHost(parsed.hostname))) {
-    throw new AiError(t('ai.compatBaseUrlHttpsRequired', { envVar: PRIVATE_HOST_ALLOWLIST_ENV }), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  if (parsed.username || parsed.password) {
-    throw new AiError(t('ai.compatBaseUrlCredentials'), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  if (parsed.search || parsed.hash) {
-    throw new AiError(t('ai.compatBaseUrlQuery'), {
-      code: 'invalid_base_url',
-      status: 400,
-    })
-  }
-
-  const normalized = parsed.toString().replace(/\/+$/, '')
-  return normalized.endsWith('/chat/completions')
-    ? normalized
-    : `${normalized}/chat/completions`
 }
 
 interface OpenAiCompatibleResponse {
