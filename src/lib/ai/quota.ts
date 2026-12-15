@@ -6,7 +6,8 @@
 // On: `claim_ai_reply_quota` reserva cupo atómico ANTES de generar
 // (fail-closed), `release_ai_reply_quota` compensa los turnos que no
 // terminan en una respuesta saliente del bot, y solo una respuesta
-// saliente exitosa queda contada.
+// saliente exitosa queda contada. El tope por conversación es mensual
+// (`ai_conversation_usage.replies` del período), no lifetime.
 //
 // Logs sin PII: solo ids de cuenta/conversación y códigos/mensajes de
 // error de la RPC; nunca contenido de mensajes ni credenciales.
@@ -50,6 +51,7 @@ export interface AiQuotaClaimResult {
 
 export interface AiQuotaPerConversation {
   conversation_id: string
+  /** Bot replies in the current monthly period (`ai_conversation_usage.replies`). */
   replies: number
   limit: number | null
   remaining: number | null
@@ -446,13 +448,28 @@ export async function getAiQuotaSnapshot(
     if (opts.conversationId) {
       const { data: conv } = await db
         .from('conversations')
-        .select('id, ai_reply_count')
+        .select('id')
         .eq('id', opts.conversationId)
         .eq('account_id', accountId)
         .maybeSingle()
       if (conv) {
+        // Per-conversation replies are scoped to the current monthly
+        // period (migration 091), not the lifetime ai_reply_count.
+        const { data: usageRow, error: usageErr } = await db
+          .from('ai_conversation_usage')
+          .select('replies')
+          .eq('account_id', accountId)
+          .eq('conversation_id', opts.conversationId)
+          .eq('period', period)
+          .maybeSingle()
+        if (usageErr) {
+          console.error(
+            '[ai quota] conversation replies lookup failed:',
+            usageErr.message,
+          )
+        }
         const replies = numberOrZero(
-          (conv as { ai_reply_count?: unknown }).ai_reply_count,
+          (usageRow as { replies?: unknown } | null)?.replies,
         )
         perConversation = {
           conversation_id: opts.conversationId,

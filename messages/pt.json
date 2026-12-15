@@ -3141,6 +3141,7 @@
     "ai": {
       "pausedRequired": "paused (booleano) é obrigatório",
       "updateConversationFailed": "Falha ao atualizar a conversa",
+      "quotaResumeBlocked": "O assistente atingiu o limite mensal de respostas; você pode responder manualmente ou aguardar o próximo mês.",
       "loadConfigFailed": "Falha ao carregar a configuração de IA",
       "providerInvalid": "O provedor deve ser \"openai\", \"anthropic\" ou \"openai_compatible\"",
       "aiModeInvalid": "ai_mode deve ser \"platform\" ou \"byok\"",

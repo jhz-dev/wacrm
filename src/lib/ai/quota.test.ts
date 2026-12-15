@@ -270,10 +270,15 @@ describe('getAiQuotaSnapshot', () => {
         { account_id: 'acc-2', period, metric: 'ai_messages', used: 1 },
       ],
       ai_conversation_usage: [
-        { account_id: 'acc-1', conversation_id: 'conv-1', period },
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-1',
+          period,
+          replies: 12,
+        },
       ],
       conversations: [
-        { id: 'conv-1', account_id: 'acc-1', ai_reply_count: 12 },
+        { id: 'conv-1', account_id: 'acc-1', ai_reply_count: 999 },
       ],
     })
 
@@ -307,6 +312,56 @@ describe('getAiQuotaSnapshot', () => {
         conversations_exhausted: false,
         exhausted: true,
       },
+    })
+  })
+
+  it('reads per-conversation replies from the current period, ignoring lifetime ai_reply_count and old periods', async () => {
+    const period = currentPeriodKey(now)
+    const db = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'pro',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'pro',
+          name: 'Pro',
+          ai_conversations_mo: 20,
+          ai_messages_mo: 2500,
+          ai_max_per_conversation: 150,
+        },
+      ],
+      usage_counters: [],
+      ai_conversation_usage: [
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-old',
+          period: '2026-11-01',
+          replies: 150,
+        },
+      ],
+      conversations: [
+        {
+          id: 'conv-old',
+          account_id: 'acc-1',
+          ai_reply_count: 150,
+        },
+      ],
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', {
+      now,
+      conversationId: 'conv-old',
+    })
+    expect(snap.period).toBe(period)
+    expect(snap.usage.per_conversation).toEqual({
+      conversation_id: 'conv-old',
+      replies: 0,
+      limit: 150,
+      remaining: 150,
     })
   })
 

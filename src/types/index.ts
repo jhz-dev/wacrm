@@ -187,15 +187,24 @@ export interface Conversation {
   updated_at: string;
   contact?: Contact;
   /**
-   * AI auto-reply state for this thread (migration 029 + 033):
-   *  - `ai_autoreply_disabled` — the bot is paused here (a human took
-   *    over, or the model handed off). Sticky until re-enabled.
-   *  - `ai_reply_count` — how many times the bot has auto-replied,
-   *    checked against the account's per-conversation cap.
+   * AI auto-reply state for this thread (migration 029 + 033 + 088/091):
+   *  - `ai_autoreply_disabled` — the bot is paused here. Manual/handoff
+   *    pauses are sticky until a human resumes; quota pauses clear
+   *    automatically when the monthly period changes.
+   *  - `ai_disable_reason` — why the bot is paused (`quota` | `handoff` |
+   *    `manual`).
+   *  - `ai_quota_paused_period` — monthly period in which the quota pause
+   *    was set, so a new period can auto-clear it.
+   *  - `ai_reply_count` — lifetime bot replies for analytics/legacy.
+   *    Under `AI_QUOTA_ENFORCEMENT` the per-conversation cap is checked
+   *    against `ai_conversation_usage.replies` for the current month, not
+   *    this lifetime counter.
    *  - `ai_handoff_summary` — short internal note the bot wrote when it
    *    handed off, shown to whoever takes the thread over.
    */
   ai_autoreply_disabled?: boolean;
+  ai_disable_reason?: 'quota' | 'handoff' | 'manual' | null;
+  ai_quota_paused_period?: string | null;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
 }

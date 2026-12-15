@@ -203,3 +203,109 @@ describe('migración 089 — metering y enforcement de cuota IA', () => {
     expect(sql).not.toMatch(/alter column/)
   })
 })
+
+const PERIOD_MIGRATION_NAME = '091_ai_quota_monthly_per_conversation.sql'
+
+function readPeriodMigration(): string {
+  return readFileSync(join(migrationsDir, PERIOD_MIGRATION_NAME), 'utf8')
+}
+
+describe('migración 091 — cupo mensual por conversación y auto-limpieza de pausa por cuota', () => {
+  it('existe y es la siguiente después de 090', () => {
+    const names = readdirSync(migrationsDir)
+      .filter((n) => n.endsWith('.sql'))
+      .sort()
+    expect(names).toContain(PERIOD_MIGRATION_NAME)
+    const idx = names.indexOf(PERIOD_MIGRATION_NAME)
+    expect(names[idx - 1]).toMatch(/^090_/)
+  })
+
+  it('agrega replies mensual y el período de pausa por cuota', () => {
+    const sql = norm(stripLineComments(readPeriodMigration()))
+    expect(sql).toMatch(
+      /ALTER TABLE ai_conversation_usage ADD COLUMN IF NOT EXISTS replies integer NOT NULL DEFAULT 0;/i,
+    )
+    expect(sql).toMatch(
+      /ADD CONSTRAINT ai_conversation_usage_replies_check CHECK \(replies >= 0\)/i,
+    )
+    expect(sql).toMatch(
+      /ALTER TABLE conversations ADD COLUMN IF NOT EXISTS ai_quota_paused_period date;/i,
+    )
+  })
+
+  it('claim_ai_reply_quota usa respuestas del período y auto-limpia pausas por cuota de períodos anteriores', () => {
+    const raw = stripLineComments(readPeriodMigration())
+    const sql = norm(raw)
+    expect(sql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.claim_ai_reply_quota\( p_account_id uuid, p_conversation_id uuid \)/i,
+    )
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.claim_ai_reply_quota\(uuid, uuid\) FROM PUBLIC, anon, authenticated;/i,
+    )
+    expect(sql).toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.claim_ai_reply_quota\(uuid, uuid\) TO service_role;/i,
+    )
+    const header = raw.slice(
+      raw.indexOf('CREATE OR REPLACE FUNCTION public.claim_ai_reply_quota'),
+      raw.indexOf('AS $$', raw.indexOf('CREATE OR REPLACE FUNCTION public.claim_ai_reply_quota')),
+    )
+    expect(norm(header)).toMatch(/SECURITY DEFINER/i)
+    expect(norm(header)).toMatch(/SET search_path = public/i)
+
+    const body = functionBody(raw, 'claim_ai_reply_quota')
+    // Lee el estado de pausa y su período.
+    expect(body).toMatch(
+      /SELECT c\.assigned_agent_id, c\.ai_autoreply_disabled, c\.ai_disable_reason, c\.ai_quota_paused_period/i,
+    )
+    // Auto-clear solo si el motivo es quota y el período es anterior (o sin marca legado).
+    expect(body).toMatch(
+      /IF v_disabled AND v_disable_reason = 'quota' AND \(v_quota_paused_period IS NULL OR v_quota_paused_period < v_period\) THEN/i,
+    )
+    expect(body).toMatch(
+      /UPDATE conversations SET ai_autoreply_disabled = false, ai_disable_reason = NULL, ai_quota_paused_period = NULL/i,
+    )
+    // Tope por conversación desde ai_conversation_usage del período actual.
+    expect(body).toMatch(
+      /SELECT COALESCE\(u\.replies, 0\) INTO v_replies FROM ai_conversation_usage u WHERE u\.account_id = p_account_id AND u\.conversation_id = p_conversation_id AND u\.period = v_period/i,
+    )
+    expect(body).toMatch(/v_replies >= v_limit_conversation/i)
+    expect(body).not.toMatch(/SELECT c\.assigned_agent_id, c\.ai_autoreply_disabled, c\.ai_reply_count/i)
+    // Toda denegación por cupo marca período actual.
+    expect(body).toMatch(
+      /SET ai_autoreply_disabled = true, ai_disable_reason = 'quota', ai_quota_paused_period = v_period/i,
+    )
+    // Reserva: replies +1 en la fila del período y ai_messages +1.
+    expect(body).toMatch(
+      /INSERT INTO ai_conversation_usage \(account_id, conversation_id, period, replies\) VALUES \(p_account_id, p_conversation_id, v_period, 1\)/i,
+    )
+    expect(body).toMatch(/SET replies = replies \+ 1/i)
+    expect(body).toMatch(/SET used = used \+ 1/i)
+    // ai_reply_count se conserva para legado/analítica.
+    expect(body).toMatch(/SET ai_reply_count = ai_reply_count \+ 1/i)
+  })
+
+  it('release_ai_reply_quota compensa replies del período y borra la fila solo si vuelve a 0', () => {
+    const raw = stripLineComments(readPeriodMigration())
+    const sql = norm(raw)
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.release_ai_reply_quota\(uuid, uuid, boolean\) FROM PUBLIC, anon, authenticated;/i,
+    )
+    expect(sql).toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.release_ai_reply_quota\(uuid, uuid, boolean\) TO service_role;/i,
+    )
+    const body = functionBody(raw, 'release_ai_reply_quota')
+    expect(body).toMatch(/SET replies = GREATEST\(replies - 1, 0\)/i)
+    expect(body).toMatch(/AND period = v_period AND replies > 0/i)
+    expect(body).toMatch(/IF p_release_conversation THEN DELETE FROM ai_conversation_usage/i)
+    expect(body).toMatch(/AND period = v_period AND replies <= 0/i)
+    expect(body).toMatch(/SET used = GREATEST\(used - 1, 0\)/i)
+    expect(body).toMatch(/ai_reply_count = GREATEST\(ai_reply_count - 1, 0\)/i)
+  })
+
+  it('es expand-only: no dropea tablas/columnas ni cambia tipos', () => {
+    const sql = norm(stripLineComments(readPeriodMigration())).toLowerCase()
+    expect(sql).not.toMatch(/drop table/)
+    expect(sql).not.toMatch(/drop column/)
+    expect(sql).not.toMatch(/alter column/)
+  })
+})

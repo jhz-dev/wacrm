@@ -149,12 +149,12 @@ function seedAdmin(overrides: Partial<Record<string, Record<string, unknown>[]>>
       { account_id: 'acc-2', period, metric: 'ai_messages', used: 999 },
     ],
     ai_conversation_usage: [
-      { account_id: 'acc-1', conversation_id: 'conv-1', period },
-      { account_id: 'acc-2', conversation_id: 'conv-other', period },
+      { account_id: 'acc-1', conversation_id: 'conv-1', period, replies: 7 },
+      { account_id: 'acc-2', conversation_id: 'conv-other', period, replies: 50 },
     ],
     conversations: [
-      { id: 'conv-1', account_id: 'acc-1', ai_reply_count: 7 },
-      { id: 'conv-other', account_id: 'acc-2', ai_reply_count: 50 },
+      { id: 'conv-1', account_id: 'acc-1', ai_reply_count: 999 },
+      { id: 'conv-other', account_id: 'acc-2', ai_reply_count: 999 },
     ],
     ...overrides,
   })
