@@ -150,6 +150,17 @@ export function ProfileForm() {
         throw new Error(t('saveFailed', { message: updateError.message }));
       }
 
+      // Keep the auth user's metadata in sync: the Send Email Hook reads
+      // full_name from user_metadata to greet the user by name. If this
+      // fails the profile name is still saved and the greeting falls back
+      // to "Hola:".
+      const { error: metaError } = await supabase.auth.updateUser({
+        data: { full_name: trimmedName },
+      });
+      if (metaError) {
+        console.warn('[profile] could not sync full_name to user metadata');
+      }
+
       // Email change goes through Supabase Auth, which emails a
       // confirmation to both the old and new addresses. We don't
       // touch profiles.email — Supabase will push the change there
