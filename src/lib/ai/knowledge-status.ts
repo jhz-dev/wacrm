@@ -13,6 +13,7 @@ export const KNOWLEDGE_DOCUMENT_SOURCES = [
   'onboarding_qa',
   'upload',
   'vertical_seed',
+  'web',
 ] as const;
 export type KnowledgeDocumentSource =
   (typeof KNOWLEDGE_DOCUMENT_SOURCES)[number];

@@ -310,6 +310,13 @@ BEGIN
     RAISE EXCEPTION
       'ai_knowledge_documents_source_check does not allow onboarding sources — migration 088 did not apply';
   END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_knowledge_documents_source_check')
+     ) NOT LIKE '%''web''%' THEN
+    RAISE EXCEPTION
+      'ai_knowledge_documents_source_check does not allow web — migration 090 did not apply';
+  END IF;
   IF pg_get_functiondef(
        'public.match_ai_knowledge_fts(uuid,text,integer)'::regprocedure
      ) NOT LIKE '%status = ''active''%'
