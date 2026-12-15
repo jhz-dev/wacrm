@@ -37,6 +37,9 @@ export const BUSINESS_DESCRIPTION_MAX = 4000;
 export const BUSINESS_ANSWER_MAX = 500;
 export const BUSINESS_FAQ_MAX_ITEMS = 6;
 export const BUSINESS_WEBSITE_URL_MAX = 2048;
+export const AI_MAX_PER_CONVERSATION_MIN = 1;
+export const AI_MAX_PER_CONVERSATION_MAX = 50;
+export const AI_MAX_PER_CONVERSATION_DEFAULT = 10;
 
 export const KNOWLEDGE_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
 export const KNOWLEDGE_UPLOAD_MAX_FILES = 6;
@@ -68,6 +71,8 @@ export interface BusinessInput {
   websiteUrl?: string;
   /** Ids de documentos ya creados (p. ej. uploads) que se asocian al paso. */
   knowledgeDocIds?: string[];
+  /** Override Business de respuestas por conversación (1..50). */
+  aiMaxPerConversation?: number;
 }
 
 export type BusinessValidationErrorCode =
@@ -76,6 +81,7 @@ export type BusinessValidationErrorCode =
   | 'answer_too_long'
   | 'faq_too_many'
   | 'invalid_website_url'
+  | 'invalid_ai_max_per_conversation'
   | 'empty';
 
 export type BusinessValidationResult =
@@ -203,6 +209,22 @@ export function validateBusinessPayload(raw: unknown): BusinessValidationResult 
       if (ids.length >= 50) break;
     }
     if (ids.length > 0) value.knowledgeDocIds = ids;
+  }
+
+  if (
+    raw.aiMaxPerConversation !== undefined &&
+    Object.prototype.hasOwnProperty.call(raw, 'aiMaxPerConversation')
+  ) {
+    const rawMax = raw.aiMaxPerConversation;
+    if (
+      typeof rawMax !== 'number' ||
+      !Number.isInteger(rawMax) ||
+      rawMax < AI_MAX_PER_CONVERSATION_MIN ||
+      rawMax > AI_MAX_PER_CONVERSATION_MAX
+    ) {
+      return { ok: false, code: 'invalid_ai_max_per_conversation' };
+    }
+    value.aiMaxPerConversation = rawMax;
   }
 
   if (

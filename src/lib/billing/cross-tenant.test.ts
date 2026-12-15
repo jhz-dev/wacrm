@@ -327,9 +327,9 @@ function seed() {
         modules: ["crm_ai", "collections"],
         max_agents: 2,
         max_conversations_mo: 1000,
-        ai_conversations_mo: 5,
-        ai_messages_mo: 500,
-        ai_max_per_conversation: 100,
+        ai_conversations_mo: 30,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
         is_active: true,
         sort_order: 1,
       },
@@ -341,13 +341,31 @@ function seed() {
         modules: ["crm_ai", "collections", "scheduling"],
         max_agents: null,
         max_conversations_mo: null,
-        ai_conversations_mo: 20,
-        ai_messages_mo: 2500,
-        ai_max_per_conversation: 150,
+        ai_conversations_mo: 100,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
         is_active: true,
         sort_order: 2,
       },
+      {
+        id: "business",
+        name: "Business",
+        price_cop_monthly: 200000,
+        price_cop_yearly: 2000000,
+        modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
+        max_agents: null,
+        max_conversations_mo: null,
+        ai_conversations_mo: null,
+        ai_messages_mo: 10000,
+        ai_max_per_conversation: 10,
+        is_active: true,
+        sort_order: 3,
+      },
     ],
+    accounts: (["A", "B"] as const).map((s) => ({
+      id: `acc-${s}`,
+      ai_max_per_conversation_override: s === "A" ? 40 : 25,
+    })),
     usage_counters: (["A", "B"] as const).map((s) => ({
       account_id: `acc-${s}`,
       period,
@@ -379,6 +397,7 @@ function seed() {
     accounts: (["A", "B"] as const).map((s) => ({
       id: `acc-${s}`,
       name: `Cuenta ${s}`,
+      ai_max_per_conversation_override: s === "A" ? 40 : 25,
     })),
     plans: structuredClone(adminTables.plans),
     billing_invoices: (["A", "B"] as const).map((s) => ({
@@ -602,11 +621,24 @@ describe.each(["A", "B"] as SessionKey[])(
       expect(res.status).toBe(200);
       const quota = res.body.quota as {
         plan_id: string | null;
-        limits: { ai_messages_mo: number | null };
+        max_per_conversation_override: number | null;
+        can_override_max_per_conversation: boolean;
+        limits: {
+          ai_messages_mo: number | null;
+          ai_conversations_mo: number | null;
+          ai_max_per_conversation: number | null;
+        };
         usage: { ai_messages: number; ai_conversations: number };
       };
       expect(quota.plan_id).toBe(s === "A" ? "pro" : "starter");
-      expect(quota.limits.ai_messages_mo).toBe(s === "A" ? 2500 : 500);
+      expect(quota.limits.ai_messages_mo).toBeNull();
+      expect(quota.limits.ai_conversations_mo).toBe(s === "A" ? 100 : 30);
+      // Starter/Pro ignoran el override aunque exista en su cuenta.
+      expect(quota.can_override_max_per_conversation).toBe(false);
+      expect(quota.limits.ai_max_per_conversation).toBe(10);
+      expect(quota.max_per_conversation_override).toBe(
+        s === "A" ? 40 : 25,
+      );
       expect(quota.usage.ai_messages).toBe(USAGE_USED[s]);
       // Una sola fila de ai_conversation_usage por cuenta: si faltara el
       // filtro account_id, ambas sesiones verían 2.
@@ -616,6 +648,41 @@ describe.each(["A", "B"] as SessionKey[])(
       expect(wire).not.toContain(String(USAGE_USED[other]));
       expectWireClean(wire, other);
 
+      expectScopedQueries(s);
+      expect(rowsOf(other)).toEqual(otherBefore);
+    });
+
+    it("override Business por cuenta nunca afecta los límites de la otra cuenta", async () => {
+      h.session = s;
+      // Ambas cuentas pasan a Business: cada una debe leer SOLO su
+      // propio override de accounts (A=40, B=25).
+      for (const row of adminTables.subscriptions) {
+        row.plan_id = "business";
+      }
+      const otherBefore = rowsOf(other);
+
+      const res = (await getAiUsage(
+        new Request("http://t/api/ai/usage?days=1"),
+      )) as unknown as Res;
+      expect(res.status).toBe(200);
+      const quota = res.body.quota as {
+        plan_id: string | null;
+        max_per_conversation_override: number | null;
+        can_override_max_per_conversation: boolean;
+        limits: { ai_max_per_conversation: number | null };
+      };
+      expect(quota.plan_id).toBe("business");
+      expect(quota.can_override_max_per_conversation).toBe(true);
+      expect(quota.max_per_conversation_override).toBe(
+        s === "A" ? 40 : 25,
+      );
+      expect(quota.limits.ai_max_per_conversation).toBe(
+        s === "A" ? 40 : 25,
+      );
+      expect(quota.limits.ai_max_per_conversation).not.toBe(
+        s === "A" ? 25 : 40,
+      );
+      expect(JSON.stringify(res.body)).not.toContain(`acc-${other}`);
       expectScopedQueries(s);
       expect(rowsOf(other)).toEqual(otherBefore);
     });

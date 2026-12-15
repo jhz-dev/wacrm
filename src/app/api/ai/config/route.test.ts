@@ -11,6 +11,21 @@ const h = vi.hoisted(() => ({
   }[],
   updates: [] as Record<string, unknown>[],
   inserts: [] as Record<string, unknown>[],
+  accountUpdates: [] as {
+    col: string
+    id: unknown
+    patch: Record<string, unknown>
+  }[],
+  planQuota: {
+    plan_id: 'starter' as string | null,
+    plan_name: 'Starter' as string | null,
+    plan_max: 10 as number | null,
+    override: null as number | null,
+    effective_max: 10 as number | null,
+    ai_conversations_mo: 30 as number | null,
+    ai_messages_mo: null as number | null,
+    can_override: false,
+  },
 }))
 
 vi.mock('next/server', () => ({
@@ -38,7 +53,21 @@ function fakeSupabase() {
       return { error: null }
     },
   }
-  return { from: () => chain }
+  return {
+    from: (table: string) => {
+      if (table === 'accounts') {
+        return {
+          update: (patch: Record<string, unknown>) => ({
+            eq: async (col: string, id: unknown) => {
+              h.accountUpdates.push({ col, id, patch })
+              return { error: null }
+            },
+          }),
+        }
+      }
+      return chain
+    },
+  }
 }
 
 vi.mock('@/lib/auth/account', () => ({
@@ -83,8 +112,18 @@ vi.mock('@/lib/ai/embeddings', () => ({
   },
 }))
 
+vi.mock('@/lib/ai/quota', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ai/quota')>()
+  return {
+    ...actual,
+    getAiPlanQuota: async () => h.planQuota,
+  }
+})
+
 import { GET, POST } from './route'
 import { __resetRateLimitForTests } from '@/lib/rate-limit'
+import { currentPeriodKey } from '@/lib/billing/usage'
+import enMessages from '../../../../../messages/en.json'
 
 function post(body: Record<string, unknown>) {
   return POST(
@@ -108,6 +147,17 @@ beforeEach(() => {
   h.embedCalls = []
   h.updates = []
   h.inserts = []
+  h.accountUpdates = []
+  h.planQuota = {
+    plan_id: 'starter',
+    plan_name: 'Starter',
+    plan_max: 10,
+    override: null,
+    effective_max: 10,
+    ai_conversations_mo: 30,
+    ai_messages_mo: null,
+    can_override: false,
+  }
   h.stored = {
     id: 'cfg-1',
     provider: 'openai_compatible',
@@ -285,6 +335,18 @@ describe('GET /api/ai/config', () => {
       platform_available: true,
       has_key: false,
       has_embeddings_key: false,
+      quota: {
+        enforcement_enabled: false,
+        plan_id: 'starter',
+        plan_name: 'Starter',
+        ai_conversations_mo: 30,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
+        plan_max_per_conversation: 10,
+        max_per_conversation_override: null,
+        can_override_max_per_conversation: false,
+        renewal_period: currentPeriodKey(),
+      },
     })
     expect(JSON.stringify(res.body)).not.toContain('nan-canary-key')
   })
@@ -359,5 +421,176 @@ describe('GET /api/ai/config', () => {
     expect(JSON.stringify(res.body)).not.toContain('enc-byok-key')
     expect(res.body).not.toHaveProperty('api_key')
     expect(res.body).not.toHaveProperty('embeddings_api_key')
+  })
+
+  it('returns Business effective quota + override without leaking secrets', async () => {
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    vi.stubEnv('AI_PLATFORM_ENABLED', 'true')
+    vi.stubEnv('NAN_API_KEY', 'nan-canary-key')
+    h.planQuota = {
+      plan_id: 'business',
+      plan_name: 'Business',
+      plan_max: 10,
+      override: 25,
+      effective_max: 25,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    }
+    h.stored = null
+    // (quota is additive on configured:false too)
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(res.body.quota).toEqual({
+      enforcement_enabled: true,
+      plan_id: 'business',
+      plan_name: 'Business',
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      ai_max_per_conversation: 25,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: 25,
+      can_override_max_per_conversation: true,
+      renewal_period: currentPeriodKey(),
+    })
+    const wire = JSON.stringify(res.body)
+    expect(wire).not.toContain('nan-canary-key')
+    expect(wire).not.toContain('api_key')
+  })
+})
+
+describe('POST /api/ai/config — Business per-conversation override', () => {
+  const platformEnv = () => {
+    vi.stubEnv('AI_PLATFORM_ENABLED', 'true')
+    vi.stubEnv('NAN_API_KEY', 'nan-canary-key')
+  }
+  const businessQuota = (override: number | null = null) => ({
+    plan_id: 'business',
+    plan_name: 'Business',
+    plan_max: 10,
+    override,
+    effective_max: override ?? 10,
+    ai_conversations_mo: null,
+    ai_messages_mo: 10000,
+    can_override: true,
+  })
+
+  it('accepts and persists 1 and 50 for an enforced Business account', async () => {
+    platformEnv()
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.planQuota = businessQuota(null)
+    for (const value of [1, 50]) {
+      h.accountUpdates = []
+      const res = await post({
+        ai_mode: 'platform',
+        ai_max_per_conversation_override: value,
+      })
+      expect(res.status).toBe(200)
+      expect(h.accountUpdates).toEqual([
+        {
+          col: 'id',
+          id: 'acc-1',
+          patch: { ai_max_per_conversation_override: value },
+        },
+      ])
+    }
+  })
+
+  it('accepts null to clear the override and skips the update when unchanged', async () => {
+    platformEnv()
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.planQuota = businessQuota(25)
+    const same = await post({
+      ai_mode: 'platform',
+      ai_max_per_conversation_override: 25,
+    })
+    expect(same.status).toBe(200)
+    expect(h.accountUpdates).toEqual([])
+
+    const cleared = await post({
+      ai_mode: 'platform',
+      ai_max_per_conversation_override: null,
+    })
+    expect(cleared.status).toBe(200)
+    expect(h.accountUpdates).toEqual([
+      {
+        col: 'id',
+        id: 'acc-1',
+        patch: { ai_max_per_conversation_override: null },
+      },
+    ])
+  })
+
+  it('rejects invalid values (0, 51, fractional, non-number) before saving', async () => {
+    platformEnv()
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.planQuota = businessQuota(null)
+    for (const value of [0, 51, 2.5, '10']) {
+      const res = await post({
+        ai_mode: 'platform',
+        ai_max_per_conversation_override: value,
+      })
+      expect(res.status, String(value)).toBe(400)
+      expect(res.body.error).toBe(enMessages.Api.ai.overrideInvalid)
+    }
+    expect(h.accountUpdates).toEqual([])
+    expect(h.updates).toEqual([])
+  })
+
+  it('rejects override for Starter/Pro/non-plan and when enforcement is off', async () => {
+    platformEnv()
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.planQuota = {
+      plan_id: 'starter',
+      plan_name: 'Starter',
+      plan_max: 10,
+      override: null,
+      effective_max: 10,
+      ai_conversations_mo: 30,
+      ai_messages_mo: null,
+      can_override: false,
+    }
+    const starter = await post({
+      ai_mode: 'platform',
+      ai_max_per_conversation_override: 20,
+    })
+    expect(starter.status).toBe(403)
+    expect(starter.body.error).toBe(enMessages.Api.ai.overrideNotAllowed)
+
+    h.planQuota = {
+      ...h.planQuota,
+      plan_id: null,
+      plan_name: null,
+      ai_conversations_mo: null,
+      effective_max: null,
+    }
+    const noPlan = await post({
+      ai_mode: 'platform',
+      ai_max_per_conversation_override: 20,
+    })
+    expect(noPlan.status).toBe(403)
+
+    h.planQuota = businessQuota(null)
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    const flagOff = await post({
+      ai_mode: 'platform',
+      ai_max_per_conversation_override: 20,
+    })
+    expect(flagOff.status).toBe(400)
+    expect(flagOff.body.error).toBe(enMessages.Api.ai.overrideUnavailable)
+    expect(h.accountUpdates).toEqual([])
+    expect(h.updates).toEqual([])
+  })
+
+  it('keeps legacy auto_reply_max_per_conversation clamping 1..20 when flag is off', async () => {
+    platformEnv()
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    const res = await post({
+      ai_mode: 'platform',
+      auto_reply_max_per_conversation: 99,
+    })
+    expect(res.status).toBe(200)
+    expect(h.updates[0].auto_reply_max_per_conversation).toBe(20)
+    expect(h.accountUpdates).toEqual([])
   })
 })

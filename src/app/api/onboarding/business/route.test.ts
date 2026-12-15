@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 
@@ -28,6 +28,16 @@ const h = vi.hoisted(() => ({
     errors: [] as string[],
   },
   webIngestError: null as Error | null,
+  planQuota: {
+    plan_id: "starter" as string | null,
+    plan_name: "Starter" as string | null,
+    plan_max: 10 as number | null,
+    override: null as number | null,
+    effective_max: 10 as number | null,
+    ai_conversations_mo: 30 as number | null,
+    ai_messages_mo: null as number | null,
+    can_override: false,
+  },
 }));
 
 vi.mock("next/server", () => ({
@@ -91,6 +101,14 @@ vi.mock("@/lib/ai/web-ingest", () => ({
 vi.mock("@/lib/ai/admin-client", () => ({
   supabaseAdmin: () => makeAdmin(),
 }));
+
+vi.mock("@/lib/ai/quota", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/quota")>();
+  return {
+    ...actual,
+    getAiPlanQuota: async () => h.planQuota,
+  };
+});
 
 let seq = 0;
 
@@ -157,6 +175,7 @@ function makeAdmin() {
 }
 
 import { POST } from "./route";
+import enMessages from "../../../../../messages/en.json";
 
 type Res = {
   status: number;
@@ -190,7 +209,21 @@ beforeEach(() => {
   h.webIngestCalls = [];
   h.webIngestResult = { documents: [], keywordOnly: false, errors: [] };
   h.webIngestError = null;
+  h.planQuota = {
+    plan_id: "starter",
+    plan_name: "Starter",
+    plan_max: 10,
+    override: null,
+    effective_max: 10,
+    ai_conversations_mo: 30,
+    ai_messages_mo: null,
+    can_override: false,
+  };
   seq = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("POST /api/onboarding/business", () => {
@@ -448,5 +481,86 @@ describe("POST /api/onboarding/business", () => {
     expect(res.body.errors).toEqual(["https://example.com/: HTTP 500"]);
     expect(res.body.documents).toHaveLength(1);
     expect(h.updates).toHaveLength(1);
+  });
+
+  it("Business + enforcement ON persiste aiMaxPerConversation en accounts (no en onboarding_state)", async () => {
+    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    h.planQuota = {
+      plan_id: "business",
+      plan_name: "Business",
+      plan_max: 10,
+      override: null,
+      effective_max: 10,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    };
+    const res = await post({
+      businessDescription: "Peluquería",
+      aiMaxPerConversation: 20,
+      account_id: "acc-otra",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(h.updates).toHaveLength(1);
+    expect(h.updates[0].id).toBe("acc-sesion");
+    expect(h.updates[0].patch).toMatchObject({
+      ai_max_per_conversation_override: 20,
+    });
+    const state = res.body.state as Record<string, unknown>;
+    expect(state).not.toHaveProperty("aiMaxPerConversation");
+    expect(state).not.toHaveProperty("ai_max_per_conversation_override");
+    expect(typeof state.kbCapturedAt).toBe("string");
+  });
+
+  it("aiMaxPerConversation inválido (rango/tipo/null) → 400 antes de escribir", async () => {
+    for (const bad of [0, 51, 1.5, "10", null]) {
+      const res = await post({
+        businessDescription: "Peluquería",
+        aiMaxPerConversation: bad,
+      });
+      expect(res.status, String(bad)).toBe(400);
+      expect(res.body.error).toBe(
+        enMessages.Api.onboarding.businessAiMaxInvalid,
+      );
+    }
+    expect(h.updates).toEqual([]);
+    expect(h.docsInserted).toEqual([]);
+    expect(h.ingestCalls).toEqual([]);
+  });
+
+  it("rechaza aiMaxPerConversation para Starter/Pro o enforcement OFF (403, sin writes)", async () => {
+    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    const starter = await post({
+      businessDescription: "Peluquería",
+      aiMaxPerConversation: 20,
+    });
+    expect(starter.status).toBe(403);
+    expect(starter.body.error).toBe(
+      enMessages.Api.onboarding.businessAiMaxNotAllowed,
+    );
+    expect(h.updates).toEqual([]);
+    expect(h.docsInserted).toEqual([]);
+
+    h.planQuota = {
+      plan_id: "business",
+      plan_name: "Business",
+      plan_max: 10,
+      override: null,
+      effective_max: 10,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    };
+    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "false");
+    const flagOff = await post({
+      businessDescription: "Peluquería",
+      aiMaxPerConversation: 20,
+    });
+    expect(flagOff.status).toBe(403);
+    expect(flagOff.body.error).toBe(
+      enMessages.Api.onboarding.businessAiMaxNotAllowed,
+    );
+    expect(h.updates).toEqual([]);
+    expect(h.docsInserted).toEqual([]);
   });
 });

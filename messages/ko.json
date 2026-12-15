@@ -98,8 +98,12 @@
           "descriptionTooLong": "설명은 {max}자를 초과할 수 없습니다.",
           "answerTooLong": "각 답변은 {max}자를 초과할 수 없습니다.",
           "faqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다.",
-          "invalidWebsiteUrl": "http:// 또는 https://로 시작하는 유효한 URL을 입력해 주세요."
-        }
+          "invalidWebsiteUrl": "http:// 또는 https://로 시작하는 유효한 URL을 입력해 주세요.",
+          "invalidAiMaxPerConversation": "1~50 사이의 정수를 입력하세요."
+        },
+        "aiMaxPerConversationLabel": "대화당 최대 AI 응답 수",
+        "aiMaxPerConversationHint": "대화당 1~50개의 응답을 설정할 수 있으며 기본값은 10입니다.",
+        "aiMaxPerConversationPlaceholder": "10"
       }
     },
     "verticals": {
@@ -2405,7 +2409,11 @@
       "platformModeDesc": "Chatteo가 AI 모델을 제공합니다. 관리할 API 키도 없고 좌석당 AI 요금도 없습니다. 사용량은 요금제를 따릅니다.",
       "platformUnavailable": "이 서버에서는 Chatteo AI를 사용할 수 없습니다. 대신 직접 API 키를 사용하세요.",
       "advancedByok": "고급 / 내 키 사용",
-      "byokModeDesc": "OpenAI, Anthropic 또는 OpenAI 호환 API를 직접 키로 연결하세요. 요청은 Chatteo에서 제공업체로 바로 전송됩니다."
+      "byokModeDesc": "OpenAI, Anthropic 또는 OpenAI 호환 API를 직접 키로 연결하세요. 요청은 Chatteo에서 제공업체로 바로 전송됩니다.",
+      "planPerConversationLimit": "{plan} 요금제는 대화당 최대 {limit}개의 응답을 허용하며, 매월 1일에 갱신됩니다.",
+      "planPerConversationLimitDesc": "이 한도는 요금제에 의해 설정됩니다. 변경하려면 요금제를 업그레이드하세요.",
+      "businessPerConversationLabel": "대화당 최대 응답 수",
+      "businessPerConversationHint": "1~50 사이, 기본값은 10입니다."
     },
     "aiKnowledge": {
       "loadFailed": "지식베이스를 불러오지 못했습니다",
@@ -2588,7 +2596,7 @@
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
     "unread": "읽지 않음",
     "aiQuotaTitle": "AI 응답 할당량에 도달했습니다",
-    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요."
+    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요. 할당량은 다음 달 1일에 갱신됩니다."
   },
   "Agents": {
     "title": "AI 에이전트",
@@ -2637,7 +2645,10 @@
       "fairUseNote": "공정 사용으로 눈에 보이는 하드 제한 없이 봇이 계속 작동합니다.",
       "usedOf": "{used} / {limit}",
       "usedCount": "{used}개 사용",
-      "exhausted": "할당량 도달"
+      "exhausted": "할당량 도달",
+      "renewalNote": "매월 1일에 갱신됩니다.",
+      "repliesPerConversation": "대화당 최대 {limit}개 응답",
+      "botRepliesUsed": "이번 달 {used}개 응답"
     }
   },
   "Interactive": {
@@ -3078,7 +3089,9 @@
       "businessFaqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다",
       "businessInvalidWebsiteUrl": "웹사이트 URL이 올바르지 않습니다 (http:// 또는 https://로 시작해야 합니다)",
       "businessEmpty": "사업 설명, 웹사이트 URL 또는 답변을 하나 이상 입력하세요",
-      "businessSaveFailed": "사업 지식 문서를 저장하지 못했습니다"
+      "businessSaveFailed": "사업 지식 문서를 저장하지 못했습니다",
+      "businessAiMaxInvalid": "대화당 최대 응답 수는 1~50 사이의 정수여야 합니다.",
+      "businessAiMaxNotAllowed": "현재 요금제 또는 구성에서는 대화당 응답 수를 설정할 수 없습니다."
     },
     "common": {
       "notFound": "찾을 수 없습니다",
@@ -3197,7 +3210,10 @@
         "uploadUnreadable": "파일을 읽지 못했습니다. 올바른 PDF 또는 텍스트 파일인지 확인하세요",
         "uploadLimitReached": "최대 {max}개 파일까지 업로드할 수 있습니다",
         "uploadStorageFailed": "업로드한 파일을 저장하지 못했습니다"
-      }
+      },
+      "overrideNotAllowed": "현재 요금제에서는 대화당 응답 수를 설정할 수 없습니다.",
+      "overrideInvalid": "대화당 최대 응답 수는 1~50 사이의 정수여야 합니다.",
+      "overrideUnavailable": "대화당 최대 응답 수는 AI 할당량 적용이 활성화된 경우에만 설정할 수 있습니다."
     },
     "automations": {
       "copyName": "{name} (복사본)",

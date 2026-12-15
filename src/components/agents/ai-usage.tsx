@@ -31,6 +31,10 @@ export interface AiQuotaInfo {
   plan_name: string | null;
   enforcement_enabled: boolean;
   fair_use: boolean;
+  renewal_period?: string;
+  plan_max_per_conversation?: number | null;
+  max_per_conversation_override?: number | null;
+  can_override_max_per_conversation?: boolean;
   limits: {
     ai_messages_mo: number | null;
     ai_conversations_mo: number | null;
@@ -298,6 +302,11 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
   const perConversationLimit = quota.limits.ai_max_per_conversation;
   const messagesUsed = quota.usage.ai_messages;
   const conversationsUsed = quota.usage.ai_conversations;
+  // Starter/Pro have no separate monthly reply cap (derived from
+  // conversations × per-conversation cap). Never render "Unlimited"
+  // for them; show the bot replies used plus the per-conversation cap.
+  const derivedReplyCap =
+    !quota.fair_use && messagesLimit === null;
 
   return (
     <div className="space-y-3 rounded-md border border-border p-3">
@@ -318,17 +327,33 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <QuotaMeter
-          label={t('botReplies')}
-          used={messagesUsed}
-          limit={messagesLimit}
-          unlimitedLabel={
-            quota.fair_use ? t('fairUse') : t('unlimited')
-          }
-          fairUse={quota.fair_use}
-          fairUseNote={t('fairUseNote')}
-          usedLabel={t('usedCount', { used: messagesUsed })}
-        />
+        {derivedReplyCap ? (
+          <div className="rounded-md border border-border/70 p-2.5">
+            <p className="text-xs text-muted-foreground">{t('botReplies')}</p>
+            <p className="mt-1 text-base font-semibold tabular-nums text-foreground">
+              {t('botRepliesUsed', { used: messagesUsed })}
+            </p>
+            {perConversationLimit !== null && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t('repliesPerConversation', {
+                  limit: perConversationLimit,
+                })}
+              </p>
+            )}
+          </div>
+        ) : (
+          <QuotaMeter
+            label={t('botReplies')}
+            used={messagesUsed}
+            limit={messagesLimit}
+            unlimitedLabel={
+              quota.fair_use ? t('fairUse') : t('unlimited')
+            }
+            fairUse={quota.fair_use}
+            fairUseNote={t('fairUseNote')}
+            usedLabel={t('usedCount', { used: messagesUsed })}
+          />
+        )}
         <QuotaMeter
           label={t('aiConversations')}
           used={conversationsUsed}
@@ -338,7 +363,7 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
         />
       </div>
 
-      {perConversationLimit !== null && (
+      {!derivedReplyCap && perConversationLimit !== null && (
         <p className="text-xs text-muted-foreground">
           <span className="font-medium text-foreground">
             {t('perConversation')}:
@@ -346,6 +371,8 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
           {t('perConversationLimit', { limit: perConversationLimit })}
         </p>
       )}
+
+      <p className="text-xs text-muted-foreground">{t('renewalNote')}</p>
     </div>
   );
 }

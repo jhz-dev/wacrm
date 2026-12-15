@@ -97,9 +97,9 @@ function seedAdmin({
       {
         id: 'starter',
         name: 'Starter',
-        ai_conversations_mo: 5,
-        ai_messages_mo: 500,
-        ai_max_per_conversation: 100,
+        ai_conversations_mo: 30,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
       },
     ],
     usage_counters: [
@@ -153,26 +153,13 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
     expect(h.updates).toEqual([])
   })
 
-  it('rejects resume with 409 when the account monthly reply cap is exhausted', async () => {
-    h.conv = {
-      id: 'conv-1',
-      ai_disable_reason: 'manual',
-      ai_quota_paused_period: null,
-    }
-    h.admin = seedAdmin({ messagesUsed: 500 })
-    const res = await call(POST, { paused: false })
-    expect(res.status).toBe(409)
-    expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
-    expect(h.updates).toEqual([])
-  })
-
   it('rejects resume with 409 when the per-conversation monthly cap is exhausted', async () => {
     h.conv = {
       id: 'conv-1',
       ai_disable_reason: 'handoff',
       ai_quota_paused_period: null,
     }
-    h.admin = seedAdmin({ conversationReplies: 100 })
+    h.admin = seedAdmin({ conversationReplies: 10 })
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(409)
     expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
@@ -185,7 +172,7 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
       ai_disable_reason: 'manual',
       ai_quota_paused_period: null,
     }
-    h.admin = seedAdmin({ extraConversationRows: 5 })
+    h.admin = seedAdmin({ extraConversationRows: 30 })
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(409)
     expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
@@ -198,7 +185,7 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
       ai_disable_reason: 'handoff',
       ai_quota_paused_period: null,
     }
-    h.admin = seedAdmin({ conversationReplies: 2, extraConversationRows: 4 })
+    h.admin = seedAdmin({ conversationReplies: 2, extraConversationRows: 29 })
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(200)
     expect(h.updates).toHaveLength(1)
@@ -248,7 +235,7 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
       ai_disable_reason: 'quota',
       ai_quota_paused_period: currentPeriodKey(),
     }
-    h.admin = seedAdmin({ messagesUsed: 500 })
+    h.admin = seedAdmin({ conversationReplies: 10 })
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(200)
     expect(h.updates[0]).toMatchObject({

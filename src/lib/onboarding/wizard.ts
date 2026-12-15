@@ -26,16 +26,66 @@ import {
   type OnboardingStepStatus,
 } from "./state";
 
+/** Plan activo expuesto por GET /api/onboarding para el paso Business. */
+export interface OnboardingPlanInfo {
+  id: string;
+  name: string;
+  is_business: boolean;
+  enforcement_enabled: boolean;
+  plan_max_per_conversation: number;
+  max_per_conversation_override: number | null;
+  effective_max_per_conversation: number;
+}
+
 /** Respuesta validada de GET /api/onboarding. */
 export interface OnboardingSnapshot {
   state: OnboardingState;
   detected: OnboardingDetected;
   accountName: string;
   finished: boolean;
+  plan: OnboardingPlanInfo | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseIntegerInRange(
+  value: unknown,
+  min: number,
+  max: number,
+): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  if (value < min || value > max) return null;
+  return value;
+}
+
+/** Parse tolerante del plan (respuestas viejas sin `plan` → null). */
+function parseOnboardingPlan(value: unknown): OnboardingPlanInfo | null {
+  if (!isRecord(value)) return null;
+  const id = typeof value.id === "string" && value.id.trim() ? value.id.trim() : null;
+  if (!id) return null;
+  const name =
+    typeof value.name === "string" && value.name.trim() ? value.name : id;
+  const planMax =
+    parseIntegerInRange(value.plan_max_per_conversation, 1, 1000) ?? 10;
+  const override = parseIntegerInRange(
+    value.max_per_conversation_override,
+    1,
+    50,
+  );
+  const effectiveMax =
+    parseIntegerInRange(value.effective_max_per_conversation, 1, 1000) ??
+    (value.is_business === true && override !== null ? override : planMax);
+  return {
+    id,
+    name,
+    is_business: value.is_business === true,
+    enforcement_enabled: value.enforcement_enabled === true,
+    plan_max_per_conversation: planMax,
+    max_per_conversation_override: override,
+    effective_max_per_conversation: effectiveMax,
+  };
 }
 
 /** Valida y normaliza el cuerpo de GET /api/onboarding. Null si no
@@ -52,6 +102,7 @@ export function parseOnboardingSnapshot(json: unknown): OnboardingSnapshot | nul
     accountName:
       typeof json.accountName === "string" ? json.accountName : "",
     finished: json.finished === true,
+    plan: parseOnboardingPlan(json.plan),
   };
 }
 

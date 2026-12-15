@@ -31,6 +31,7 @@ function snapshot(partial: Partial<OnboardingSnapshot> = {}): OnboardingSnapshot
     detected: { whatsapp: false, payments: false },
     accountName: "Gimnasio Norte",
     finished: false,
+    plan: null,
     ...partial,
   };
 }
@@ -302,6 +303,65 @@ describe("WizardBody — paso 4 'Tu negocio' (S4b)", () => {
     });
     expect(html).not.toContain("Descripción de tu negocio");
     expect(html).toContain(ob.steps.whatsapp.title);
+  });
+
+  it("Business + enforcement ON → muestra campo de respuestas por conversación 1..50", () => {
+    const html = body({
+      businessUnlocked: true,
+      snapshot: snapshot({
+        state: { vertical: "clinic" },
+        plan: {
+          id: "business",
+          name: "Business",
+          is_business: true,
+          enforcement_enabled: true,
+          plan_max_per_conversation: 10,
+          max_per_conversation_override: 25,
+          effective_max_per_conversation: 25,
+        },
+      }),
+    });
+    expect(html).toContain(ob.steps.business.aiMaxPerConversationLabel);
+    expect(html).toContain(ob.steps.business.aiMaxPerConversationHint);
+    expect(html).toContain('id="business-ai-max-per-conversation"');
+    expect(html).toContain('value="25"');
+  });
+
+  it("Starter/Pro o enforcement OFF → NO muestra campo de respuestas por conversación", () => {
+    const starter = body({
+      businessUnlocked: true,
+      snapshot: snapshot({
+        state: { vertical: "clinic" },
+        plan: {
+          id: "starter",
+          name: "Starter",
+          is_business: false,
+          enforcement_enabled: true,
+          plan_max_per_conversation: 10,
+          max_per_conversation_override: null,
+          effective_max_per_conversation: 10,
+        },
+      }),
+    });
+    expect(starter).not.toContain(ob.steps.business.aiMaxPerConversationLabel);
+    expect(starter).not.toContain('id="business-ai-max-per-conversation"');
+
+    const flagOff = body({
+      businessUnlocked: true,
+      snapshot: snapshot({
+        state: { vertical: "clinic" },
+        plan: {
+          id: "business",
+          name: "Business",
+          is_business: true,
+          enforcement_enabled: false,
+          plan_max_per_conversation: 10,
+          max_per_conversation_override: null,
+          effective_max_per_conversation: 10,
+        },
+      }),
+    });
+    expect(flagOff).not.toContain(ob.steps.business.aiMaxPerConversationLabel);
   });
 });
 

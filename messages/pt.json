@@ -98,8 +98,12 @@
           "descriptionTooLong": "A descrição não pode ultrapassar {max} caracteres.",
           "answerTooLong": "Cada resposta não pode ultrapassar {max} caracteres.",
           "faqTooMany": "Você pode adicionar até {max} perguntas frequentes.",
-          "invalidWebsiteUrl": "Informe uma URL válida que comece com http:// ou https://."
-        }
+          "invalidWebsiteUrl": "Informe uma URL válida que comece com http:// ou https://.",
+          "invalidAiMaxPerConversation": "Digite um número inteiro entre 1 e 50."
+        },
+        "aiMaxPerConversationLabel": "Máximo de respostas de IA por conversa",
+        "aiMaxPerConversationHint": "Você pode configurar entre 1 e 50 respostas por conversa; o padrão é 10.",
+        "aiMaxPerConversationPlaceholder": "10"
       }
     },
     "verticals": {
@@ -2405,7 +2409,11 @@
       "platformModeDesc": "O Chatteo fornece o modelo de IA — você não gerencia chaves de API nem paga cobranças de IA por usuário. O uso segue o seu plano.",
       "platformUnavailable": "A IA do Chatteo não está disponível neste servidor. Use sua própria chave de API.",
       "advancedByok": "Avançado / Usar minha própria chave",
-      "byokModeDesc": "Conecte OpenAI, Anthropic ou uma API compatível com OpenAI com sua própria chave. As solicitações vão direto do Chatteo para o seu provedor."
+      "byokModeDesc": "Conecte OpenAI, Anthropic ou uma API compatível com OpenAI com sua própria chave. As solicitações vão direto do Chatteo para o seu provedor.",
+      "planPerConversationLimit": "Seu plano {plan} permite até {limit} respostas por conversa; renova no dia 1.º de cada mês.",
+      "planPerConversationLimitDesc": "Este limite é definido pelo seu plano. Faça upgrade para alterá-lo.",
+      "businessPerConversationLabel": "Máximo de respostas por conversa",
+      "businessPerConversationHint": "Entre 1 e 50; padrão 10."
     },
     "aiKnowledge": {
       "loadFailed": "Falha ao carregar a base de conhecimento",
@@ -2588,7 +2596,7 @@
     "emptyDesc": "Você verá um alerta aqui quando alguém atribuir uma conversa a você.",
     "unread": "Não lidas",
     "aiQuotaTitle": "Cota de respostas da IA atingida",
-    "aiQuotaBody": "O agente de IA atingiu a cota deste mês e parou de responder automaticamente. Revise o uso em Agentes → Uso ou faça upgrade do plano."
+    "aiQuotaBody": "O agente de IA atingiu a cota deste mês e parou de responder automaticamente. Revise o uso em Agentes → Uso ou faça upgrade do seu plano. A cota é renovada no dia 1.º do mês seguinte."
   },
   "Agents": {
     "title": "Agentes de IA",
@@ -2637,7 +2645,10 @@
       "fairUseNote": "O uso razoável mantém o bot ativo sem um limite rígido visível.",
       "usedOf": "{used} / {limit}",
       "usedCount": "{used} usadas",
-      "exhausted": "Cota atingida"
+      "exhausted": "Cota atingida",
+      "renewalNote": "Renova no dia 1.º de cada mês.",
+      "repliesPerConversation": "Até {limit} respostas por conversa",
+      "botRepliesUsed": "{used} respostas neste mês"
     }
   },
   "Interactive": {
@@ -3078,7 +3089,9 @@
       "businessFaqTooMany": "Você pode adicionar até {max} perguntas frequentes",
       "businessInvalidWebsiteUrl": "A URL do site não é válida (deve começar com http:// ou https://)",
       "businessEmpty": "Adicione uma descrição do negócio, a URL do site ou pelo menos uma resposta",
-      "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio"
+      "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio",
+      "businessAiMaxInvalid": "O máximo de respostas por conversa deve ser um número inteiro entre 1 e 50.",
+      "businessAiMaxNotAllowed": "Este plano ou configuração não permite definir respostas por conversa."
     },
     "common": {
       "notFound": "Não encontrado",
@@ -3197,7 +3210,10 @@
         "uploadUnreadable": "Não foi possível ler o arquivo. Verifique se é um PDF ou arquivo de texto válido",
         "uploadLimitReached": "Você pode enviar até {max} arquivos",
         "uploadStorageFailed": "Não foi possível armazenar o arquivo enviado"
-      }
+      },
+      "overrideNotAllowed": "Seu plano não permite configurar respostas por conversa.",
+      "overrideInvalid": "O máximo por conversa deve ser um número inteiro entre 1 e 50.",
+      "overrideUnavailable": "O máximo por conversa só pode ser configurado com o controle de cota de IA ativado."
     },
     "automations": {
       "copyName": "{name} (Cópia)",

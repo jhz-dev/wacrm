@@ -39,6 +39,57 @@ describe("parseOnboardingSnapshot", () => {
       detected: { whatsapp: true, payments: false },
       accountName: "Gym Norte",
       finished: false,
+      plan: null,
+    });
+  });
+
+  it("parsea el plan tolerante (Business + enforcement + override) y tolera ausencia/basura", () => {
+    const snap = parseOnboardingSnapshot({
+      ...SNAPSHOT_BODY,
+      plan: {
+        id: "business",
+        name: "Business",
+        is_business: true,
+        enforcement_enabled: true,
+        plan_max_per_conversation: 10,
+        max_per_conversation_override: 25,
+        effective_max_per_conversation: 25,
+      },
+    });
+    expect(snap?.plan).toEqual({
+      id: "business",
+      name: "Business",
+      is_business: true,
+      enforcement_enabled: true,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: 25,
+      effective_max_per_conversation: 25,
+    });
+
+    const garbage = parseOnboardingSnapshot({
+      ...SNAPSHOT_BODY,
+      plan: { id: "", name: 42 },
+    });
+    expect(garbage?.plan).toBeNull();
+
+    const partial = parseOnboardingSnapshot({
+      ...SNAPSHOT_BODY,
+      plan: {
+        id: "business",
+        is_business: true,
+        enforcement_enabled: true,
+        plan_max_per_conversation: 10,
+        max_per_conversation_override: 999,
+      },
+    });
+    expect(partial?.plan).toEqual({
+      id: "business",
+      name: "business",
+      is_business: true,
+      enforcement_enabled: true,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: null,
+      effective_max_per_conversation: 10,
     });
   });
 

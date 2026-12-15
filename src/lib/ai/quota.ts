@@ -57,6 +57,20 @@ export interface AiQuotaPerConversation {
   remaining: number | null
 }
 
+export interface AiPlanQuota {
+  plan_id: string | null
+  plan_name: string | null
+  /** Default del plan para respuestas por conversación. */
+  plan_max: number | null
+  /** Override configurado en accounts (solo Business lo aplica). */
+  override: number | null
+  /** Límite efectivo tras aplicar (o ignorar) el override. */
+  effective_max: number | null
+  ai_conversations_mo: number | null
+  ai_messages_mo: number | null
+  can_override: boolean
+}
+
 export interface AiQuotaSnapshot {
   period: string
   plan_id: string | null
@@ -64,6 +78,11 @@ export interface AiQuotaSnapshot {
   enforcement_enabled: boolean
   /** Business: límites "ilimitados" con fair-use interno. */
   fair_use: boolean
+  /** Primer día del período mensual de cuota (YYYY-MM-01). */
+  renewal_period: string
+  plan_max_per_conversation: number | null
+  max_per_conversation_override: number | null
+  can_override_max_per_conversation: boolean
   limits: {
     ai_messages_mo: number | null
     ai_conversations_mo: number | null
@@ -345,6 +364,111 @@ interface PlanQuotaRow {
   ai_max_per_conversation: number | null
 }
 
+function emptyPlanQuota(): AiPlanQuota {
+  return {
+    plan_id: null,
+    plan_name: null,
+    plan_max: null,
+    override: null,
+    effective_max: null,
+    ai_conversations_mo: null,
+    ai_messages_mo: null,
+    can_override: false,
+  }
+}
+
+function validOverride(value: unknown): number | null {
+  const n = numberOrNull(value)
+  if (n === null || !Number.isInteger(n) || n < 1 || n > 50) return null
+  return n
+}
+
+/**
+ * Plan vivo de la cuenta (subscription LIVE + plans) y override por
+ * cuenta de respuestas por conversación. Scoped siempre a `accountId`.
+ * El override SOLO afecta el límite efectivo de Business; en
+ * Starter/Pro se expone el valor crudo pero `effective_max` usa el
+ * default del plan (misma defensa que `claim_ai_reply_quota`).
+ */
+export async function getAiPlanQuota(
+  db: SupabaseClient,
+  accountId: string,
+): Promise<AiPlanQuota> {
+  const empty = emptyPlanQuota()
+  try {
+    const { data: subRow, error: subErr } = await db
+      .from('subscriptions')
+      .select('plan_id')
+      .eq('account_id', accountId)
+      .in('status', [...LIVE_SUBSCRIPTION_STATUSES])
+      .maybeSingle()
+    if (subErr) {
+      console.error('[ai quota] subscription lookup failed:', subErr.message)
+    }
+    const planId =
+      typeof (subRow as { plan_id?: unknown } | null)?.plan_id === 'string'
+        ? (subRow as { plan_id: string }).plan_id
+        : null
+
+    let plan: PlanQuotaRow | null = null
+    if (planId) {
+      const { data: planRow, error: planErr } = await db
+        .from('plans')
+        .select(
+          'id, name, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation',
+        )
+        .eq('id', planId)
+        .maybeSingle()
+      if (planErr) {
+        console.error('[ai quota] plan lookup failed:', planErr.message)
+      }
+      plan = (planRow as PlanQuotaRow | null) ?? null
+    }
+
+    const { data: accountRow, error: accountErr } = await db
+      .from('accounts')
+      .select('ai_max_per_conversation_override')
+      .eq('id', accountId)
+      .maybeSingle()
+    if (accountErr) {
+      console.error(
+        '[ai quota] account override lookup failed:',
+        accountErr.message,
+      )
+    }
+    const override = validOverride(
+      (accountRow as { ai_max_per_conversation_override?: unknown } | null)
+        ?.ai_max_per_conversation_override,
+    )
+
+    if (!planId || !plan) {
+      return { ...empty, override }
+    }
+
+    const canOverride = plan.id === 'business'
+    const planMax = numberOrNull(plan.ai_max_per_conversation) ?? 10
+    const effectiveMax =
+      canOverride && override !== null ? override : planMax
+
+    return {
+      plan_id: plan.id,
+      plan_name: plan.name ?? null,
+      plan_max: planMax,
+      override,
+      effective_max: effectiveMax,
+      ai_conversations_mo: numberOrNull(plan.ai_conversations_mo),
+      ai_messages_mo: numberOrNull(plan.ai_messages_mo),
+      can_override: canOverride,
+    }
+  } catch (err) {
+    console.error(
+      '[ai quota] plan quota lookup failed:',
+      err instanceof Error ? err.message : err,
+    )
+    return empty
+  }
+}
+
 function emptySnapshot(period: string): AiQuotaSnapshot {
   return {
     period,
@@ -352,6 +476,10 @@ function emptySnapshot(period: string): AiQuotaSnapshot {
     plan_name: null,
     enforcement_enabled: isQuotaEnforcementEnabled(),
     fair_use: false,
+    renewal_period: period,
+    plan_max_per_conversation: null,
+    max_per_conversation_override: null,
+    can_override_max_per_conversation: false,
     limits: {
       ai_messages_mo: null,
       ai_conversations_mo: null,
@@ -384,34 +512,7 @@ export async function getAiQuotaSnapshot(
   const empty = emptySnapshot(period)
 
   try {
-    const { data: subRow, error: subErr } = await db
-      .from('subscriptions')
-      .select('plan_id')
-      .eq('account_id', accountId)
-      .in('status', [...LIVE_SUBSCRIPTION_STATUSES])
-      .maybeSingle()
-    if (subErr) {
-      console.error('[ai quota] subscription lookup failed:', subErr.message)
-    }
-    const planId =
-      typeof (subRow as { plan_id?: unknown } | null)?.plan_id === 'string'
-        ? ((subRow as { plan_id: string }).plan_id)
-        : null
-
-    let plan: PlanQuotaRow | null = null
-    if (planId) {
-      const { data: planRow, error: planErr } = await db
-        .from('plans')
-        .select(
-          'id, name, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation',
-        )
-        .eq('id', planId)
-        .maybeSingle()
-      if (planErr) {
-        console.error('[ai quota] plan lookup failed:', planErr.message)
-      }
-      plan = (planRow as PlanQuotaRow | null) ?? null
-    }
+    const planQuota = await getAiPlanQuota(db, accountId)
 
     const { data: counterRow, error: counterErr } = await db
       .from('usage_counters')
@@ -440,9 +541,9 @@ export async function getAiQuotaSnapshot(
     }
     const conversationsUsed = Array.isArray(convRows) ? convRows.length : 0
 
-    const conversationsLimit = plan?.ai_conversations_mo ?? null
-    const messagesLimit = plan?.ai_messages_mo ?? null
-    const perConversationLimit = plan?.ai_max_per_conversation ?? null
+    const conversationsLimit = planQuota.ai_conversations_mo
+    const messagesLimit = planQuota.ai_messages_mo
+    const perConversationLimit = planQuota.effective_max
 
     let perConversation: AiQuotaPerConversation | null = null
     if (opts.conversationId) {
@@ -490,10 +591,14 @@ export async function getAiQuotaSnapshot(
 
     return {
       period,
-      plan_id: planId,
-      plan_name: plan?.name ?? null,
+      plan_id: planQuota.plan_id,
+      plan_name: planQuota.plan_name,
       enforcement_enabled: isQuotaEnforcementEnabled(),
-      fair_use: planId === 'business',
+      fair_use: planQuota.plan_id === 'business',
+      renewal_period: period,
+      plan_max_per_conversation: planQuota.plan_max,
+      max_per_conversation_override: planQuota.override,
+      can_override_max_per_conversation: planQuota.can_override,
       limits: {
         ai_messages_mo: messagesLimit,
         ai_conversations_mo: conversationsLimit,

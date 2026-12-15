@@ -240,6 +240,18 @@ export function WizardBody({
               initialDescription={snapshot.state.businessDescription}
               initialProfile={snapshot.state.businessProfile}
               initialWebsiteUrl={snapshot.state.websiteUrl}
+              showPerConversation={Boolean(
+                snapshot.plan?.is_business &&
+                  snapshot.plan.enforcement_enabled,
+              )}
+              planMaxPerConversation={
+                snapshot.plan?.plan_max_per_conversation ?? 10
+              }
+              initialMaxPerConversation={
+                snapshot.plan?.max_per_conversation_override ??
+                snapshot.plan?.plan_max_per_conversation ??
+                10
+              }
               onCompleted={onBusinessCompleted}
             />
           ) : current.id === "vertical" ? (

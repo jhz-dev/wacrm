@@ -3,6 +3,7 @@ import { createFakeDb } from '@/lib/flows/fake-db.test-helper'
 import { currentPeriodKey } from '@/lib/billing/usage'
 import {
   claimAiReplyQuota,
+  getAiPlanQuota,
   getAiQuotaSnapshot,
   isQuotaEnforcementEnabled,
   isQuotaExhaustedReason,
@@ -40,11 +41,11 @@ describe('claimAiReplyQuota', () => {
               reason: 'allowed',
               period: '2026-12-01',
               messages_used: 9,
-              messages_limit: 500,
+              messages_limit: null,
               conversations_used: 2,
-              conversations_limit: 5,
+              conversations_limit: 30,
               conversation_replies: 1,
-              conversation_limit: 100,
+              conversation_limit: 10,
               conversation_counted: true,
             },
           ],
@@ -64,11 +65,11 @@ describe('claimAiReplyQuota', () => {
       reason: 'allowed',
       period: '2026-12-01',
       messages_used: 9,
-      messages_limit: 500,
+      messages_limit: null,
       conversations_used: 2,
-      conversations_limit: 5,
+      conversations_limit: 30,
       conversation_replies: 1,
-      conversation_limit: 100,
+      conversation_limit: 10,
       conversation_counted: true,
     })
   })
@@ -85,7 +86,7 @@ describe('claimAiReplyQuota', () => {
           conversations_used: 3,
           conversations_limit: null,
           conversation_replies: 5,
-          conversation_limit: 200,
+          conversation_limit: 10,
           conversation_counted: false,
         },
         error: null,
@@ -245,28 +246,32 @@ describe('notifyAiQuotaExhausted', () => {
 describe('getAiQuotaSnapshot', () => {
   const now = new Date('2026-12-15T12:00:00Z')
 
-  it('resolves plan limits, usage, remaining, status and per-conversation cap', async () => {
+  it('resolves Starter limits (no separate monthly reply cap) and per-conversation cap', async () => {
     const period = currentPeriodKey(now)
     const db = createFakeDb({
       subscriptions: [
         {
           id: 'sub-1',
           account_id: 'acc-1',
-          plan_id: 'pro',
+          plan_id: 'starter',
           status: 'active',
         },
       ],
       plans: [
         {
-          id: 'pro',
-          name: 'Pro',
-          ai_conversations_mo: 20,
-          ai_messages_mo: 2500,
-          ai_max_per_conversation: 150,
+          id: 'starter',
+          name: 'Starter',
+          ai_conversations_mo: 30,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
         },
       ],
+      accounts: [
+        { id: 'acc-1', ai_max_per_conversation_override: null },
+        { id: 'acc-2', ai_max_per_conversation_override: 25 },
+      ],
       usage_counters: [
-        { account_id: 'acc-1', period, metric: 'ai_messages', used: 2500 },
+        { account_id: 'acc-1', period, metric: 'ai_messages', used: 42 },
         { account_id: 'acc-2', period, metric: 'ai_messages', used: 1 },
       ],
       ai_conversation_usage: [
@@ -274,7 +279,7 @@ describe('getAiQuotaSnapshot', () => {
           account_id: 'acc-1',
           conversation_id: 'conv-1',
           period,
-          replies: 12,
+          replies: 7,
         },
       ],
       conversations: [
@@ -288,29 +293,33 @@ describe('getAiQuotaSnapshot', () => {
     })
     expect(snap).toMatchObject({
       period,
-      plan_id: 'pro',
-      plan_name: 'Pro',
+      plan_id: 'starter',
+      plan_name: 'Starter',
       fair_use: false,
+      renewal_period: period,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: null,
+      can_override_max_per_conversation: false,
       limits: {
-        ai_messages_mo: 2500,
-        ai_conversations_mo: 20,
-        ai_max_per_conversation: 150,
+        ai_messages_mo: null,
+        ai_conversations_mo: 30,
+        ai_max_per_conversation: 10,
       },
       usage: {
-        ai_messages: 2500,
+        ai_messages: 42,
         ai_conversations: 1,
         per_conversation: {
           conversation_id: 'conv-1',
-          replies: 12,
-          limit: 150,
-          remaining: 138,
+          replies: 7,
+          limit: 10,
+          remaining: 3,
         },
       },
-      remaining: { ai_messages: 0, ai_conversations: 19 },
+      remaining: { ai_messages: null, ai_conversations: 29 },
       status: {
-        messages_exhausted: true,
+        messages_exhausted: false,
         conversations_exhausted: false,
-        exhausted: true,
+        exhausted: false,
       },
     })
   })
@@ -330,18 +339,19 @@ describe('getAiQuotaSnapshot', () => {
         {
           id: 'pro',
           name: 'Pro',
-          ai_conversations_mo: 20,
-          ai_messages_mo: 2500,
-          ai_max_per_conversation: 150,
+          ai_conversations_mo: 100,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
         },
       ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: null }],
       usage_counters: [],
       ai_conversation_usage: [
         {
           account_id: 'acc-1',
           conversation_id: 'conv-old',
           period: '2026-11-01',
-          replies: 150,
+          replies: 10,
         },
       ],
       conversations: [
@@ -360,12 +370,14 @@ describe('getAiQuotaSnapshot', () => {
     expect(snap.usage.per_conversation).toEqual({
       conversation_id: 'conv-old',
       replies: 0,
-      limit: 150,
-      remaining: 150,
+      limit: 10,
+      remaining: 10,
     })
+    expect(snap.limits.ai_messages_mo).toBeNull()
+    expect(snap.remaining.ai_messages).toBeNull()
   })
 
-  it('marks Business as fair-use with unlimited conversations and no hard UI cap', async () => {
+  it('marks Business as fair-use with unlimited conversations and default 10 per conversation', async () => {
     const period = currentPeriodKey(now)
     const db = createFakeDb({
       subscriptions: [
@@ -382,9 +394,10 @@ describe('getAiQuotaSnapshot', () => {
           name: 'Business',
           ai_conversations_mo: null,
           ai_messages_mo: 10000,
-          ai_max_per_conversation: 200,
+          ai_max_per_conversation: 10,
         },
       ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: null }],
       usage_counters: [
         { account_id: 'acc-1', period, metric: 'ai_messages', used: 50 },
       ],
@@ -392,8 +405,213 @@ describe('getAiQuotaSnapshot', () => {
     })
     const snap = await getAiQuotaSnapshot(db as never, 'acc-1', { now })
     expect(snap.fair_use).toBe(true)
+    expect(snap.can_override_max_per_conversation).toBe(true)
+    expect(snap.plan_max_per_conversation).toBe(10)
+    expect(snap.max_per_conversation_override).toBeNull()
     expect(snap.limits.ai_conversations_mo).toBeNull()
+    expect(snap.limits.ai_max_per_conversation).toBe(10)
     expect(snap.remaining.ai_conversations).toBeNull()
     expect(snap.remaining.ai_messages).toBe(9950)
+  })
+
+  it('applies the Business per-account override to effective limits and per-conversation cap', async () => {
+    const period = currentPeriodKey(now)
+    const db = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'business',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'business',
+          name: 'Business',
+          ai_conversations_mo: null,
+          ai_messages_mo: 10000,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: 25 }],
+      usage_counters: [],
+      ai_conversation_usage: [
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-1',
+          period,
+          replies: 5,
+        },
+      ],
+      conversations: [{ id: 'conv-1', account_id: 'acc-1' }],
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', {
+      now,
+      conversationId: 'conv-1',
+    })
+    expect(snap.plan_max_per_conversation).toBe(10)
+    expect(snap.max_per_conversation_override).toBe(25)
+    expect(snap.can_override_max_per_conversation).toBe(true)
+    expect(snap.limits.ai_max_per_conversation).toBe(25)
+    expect(snap.usage.per_conversation).toEqual({
+      conversation_id: 'conv-1',
+      replies: 5,
+      limit: 25,
+      remaining: 20,
+    })
+  })
+
+  it('ignores a stale override for Starter/Pro (defense in depth)', async () => {
+    const db = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'pro',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'pro',
+          name: 'Pro',
+          ai_conversations_mo: 100,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: 25 }],
+      usage_counters: [],
+      ai_conversation_usage: [],
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', { now })
+    expect(snap.can_override_max_per_conversation).toBe(false)
+    expect(snap.plan_max_per_conversation).toBe(10)
+    expect(snap.max_per_conversation_override).toBe(25)
+    expect(snap.limits.ai_max_per_conversation).toBe(10)
+  })
+
+  it('flags conversations_exhausted when Starter reaches its 30 monthly conversations', async () => {
+    const period = currentPeriodKey(now)
+    const db = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'starter',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'starter',
+          name: 'Starter',
+          ai_conversations_mo: 30,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [],
+      usage_counters: [],
+      ai_conversation_usage: Array.from({ length: 30 }, (_, i) => ({
+        account_id: 'acc-1',
+        conversation_id: `conv-${i}`,
+        period,
+        replies: 1,
+      })),
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', { now })
+    expect(snap.status).toEqual({
+      messages_exhausted: false,
+      conversations_exhausted: true,
+      exhausted: true,
+    })
+    expect(snap.remaining.ai_conversations).toBe(0)
+  })
+})
+
+describe('getAiPlanQuota', () => {
+  it('resolves plan limits and override scoped by accountId (cross-tenant isolation)', async () => {
+    const db = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'business',
+          status: 'active',
+        },
+        {
+          id: 'sub-2',
+          account_id: 'acc-2',
+          plan_id: 'business',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'business',
+          name: 'Business',
+          ai_conversations_mo: null,
+          ai_messages_mo: 10000,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [
+        { id: 'acc-1', ai_max_per_conversation_override: 40 },
+        { id: 'acc-2', ai_max_per_conversation_override: 20 },
+      ],
+    })
+    const a = await getAiPlanQuota(db as never, 'acc-1')
+    const b = await getAiPlanQuota(db as never, 'acc-2')
+    expect(a).toMatchObject({
+      plan_id: 'business',
+      plan_name: 'Business',
+      plan_max: 10,
+      override: 40,
+      effective_max: 40,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    })
+    expect(b).toMatchObject({ override: 20, effective_max: 20 })
+  })
+
+  it('returns nulls with no subscription and tolerates an out-of-range stored override', async () => {
+    const noPlanDb = createFakeDb({ subscriptions: [], plans: [], accounts: [] })
+    await expect(getAiPlanQuota(noPlanDb as never, 'acc-1')).resolves.toEqual({
+      plan_id: null,
+      plan_name: null,
+      plan_max: null,
+      override: null,
+      effective_max: null,
+      ai_conversations_mo: null,
+      ai_messages_mo: null,
+      can_override: false,
+    })
+
+    const badOverrideDb = createFakeDb({
+      subscriptions: [
+        {
+          id: 'sub-1',
+          account_id: 'acc-1',
+          plan_id: 'business',
+          status: 'active',
+        },
+      ],
+      plans: [
+        {
+          id: 'business',
+          name: 'Business',
+          ai_conversations_mo: null,
+          ai_messages_mo: 10000,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: 99 }],
+    })
+    const q = await getAiPlanQuota(badOverrideDb as never, 'acc-1')
+    expect(q.override).toBeNull()
+    expect(q.effective_max).toBe(10)
   })
 })

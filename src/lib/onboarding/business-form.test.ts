@@ -120,6 +120,43 @@ describe("buildBusinessPayload", () => {
     expect(result).toEqual({ ok: false, code: "faq_too_many", max: 6 });
   });
 
+  it("incluye aiMaxPerConversation válido (1..50) y lo omite vacío", () => {
+    const withMax = buildBusinessPayload({
+      ...emptyBusinessForm(),
+      description: "Vendemos café",
+      aiMaxPerConversation: "25",
+    });
+    expect(withMax).toEqual({
+      ok: true,
+      payload: {
+        businessDescription: "Vendemos café",
+        aiMaxPerConversation: 25,
+      },
+    });
+    const omitted = buildBusinessPayload({
+      ...emptyBusinessForm(),
+      description: "Vendemos café",
+      aiMaxPerConversation: "   ",
+    });
+    expect(omitted).toEqual({
+      ok: true,
+      payload: { businessDescription: "Vendemos café" },
+    });
+  });
+
+  it("valida aiMaxPerConversation (0, 51, decimal, texto) → invalid_ai_max_per_conversation", () => {
+    for (const bad of ["0", "51", "2.5", "abc", "-1"]) {
+      expect(
+        buildBusinessPayload({
+          ...emptyBusinessForm(),
+          description: "Vendemos café",
+          aiMaxPerConversation: bad,
+        }),
+        bad,
+      ).toEqual({ ok: false, code: "invalid_ai_max_per_conversation" });
+    }
+  });
+
   it("businessFormFromState prellena descripción, perfil y sitio web", () => {
     expect(
       businessFormFromState("Vendemos empanadas", {
@@ -136,6 +173,7 @@ describe("buildBusinessPayload", () => {
       shipping: "",
       policies: "",
       faq: ["¿Abren festivos?"],
+      aiMaxPerConversation: "",
     });
     expect(
       businessFormFromState(undefined, undefined, "https://katycabakery.co")

@@ -9,7 +9,7 @@
  * persistencia de onboarding_state SIEMPRE con el accountId de la
  * sesión. Mismo patrón de mocks que api/wompi/config/route.test.ts.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 
@@ -33,6 +33,16 @@ const h = vi.hoisted(() => ({
   adminUpdates: [] as { id: unknown; patch: Record<string, unknown> }[],
   adminUpdateError: null as { message: string } | null,
   accountSelectError: null as { message: string } | null,
+  planQuota: {
+    plan_id: "starter" as string | null,
+    plan_name: "Starter" as string | null,
+    plan_max: 10 as number | null,
+    override: null as number | null,
+    effective_max: 10 as number | null,
+    ai_conversations_mo: 30 as number | null,
+    ai_messages_mo: null as number | null,
+    can_override: false,
+  },
 }));
 
 vi.mock("next/server", () => ({
@@ -93,6 +103,14 @@ vi.mock("@/lib/ai/vertical-knowledge", async (importOriginal) => {
 vi.mock("@/lib/ai/admin-client", () => ({
   supabaseAdmin: () => makeFakeAdmin(),
 }));
+
+vi.mock("@/lib/ai/quota", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/quota")>();
+  return {
+    ...actual,
+    getAiPlanQuota: async () => h.planQuota,
+  };
+});
 
 /** Cliente SSR falso para el getCurrentAccount REAL + detecciones. */
 function makeFakeSsr() {
@@ -212,6 +230,20 @@ beforeEach(() => {
   h.adminUpdates = [];
   h.adminUpdateError = null;
   h.accountSelectError = null;
+  h.planQuota = {
+    plan_id: "starter",
+    plan_name: "Starter",
+    plan_max: 10,
+    override: null,
+    effective_max: 10,
+    ai_conversations_mo: 30,
+    ai_messages_mo: null,
+    can_override: false,
+  };
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("GET /api/onboarding", () => {
@@ -285,6 +317,65 @@ describe("GET /api/onboarding", () => {
     h.onboardingState = { skipped: true, completedAt: "2027-01-01T00:00:00Z" };
     const res = (await GET()) as unknown as Res;
     expect(res.body.finished).toBe(true);
+  });
+
+  it("expone el plan vivo Business + overlay con enforcement y override", async () => {
+    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    h.planQuota = {
+      plan_id: "business",
+      plan_name: "Business",
+      plan_max: 10,
+      override: 25,
+      effective_max: 25,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    };
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(200);
+    expect(res.body.plan).toEqual({
+      id: "business",
+      name: "Business",
+      is_business: true,
+      enforcement_enabled: true,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: 25,
+      effective_max_per_conversation: 25,
+    });
+  });
+
+  it("plan null cuando la cuenta no tiene plan vivo; enforcement refleja el flag", async () => {
+    h.planQuota = {
+      plan_id: null,
+      plan_name: null,
+      plan_max: null,
+      override: null,
+      effective_max: null,
+      ai_conversations_mo: null,
+      ai_messages_mo: null,
+      can_override: false,
+    };
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(200);
+    expect(res.body.plan).toBeNull();
+
+    h.planQuota = {
+      plan_id: "business",
+      plan_name: "Business",
+      plan_max: 10,
+      override: null,
+      effective_max: 10,
+      ai_conversations_mo: null,
+      ai_messages_mo: 10000,
+      can_override: true,
+    };
+    const off = (await GET()) as unknown as Res;
+    expect(off.body.plan).toMatchObject({
+      id: "business",
+      is_business: true,
+      enforcement_enabled: false,
+      effective_max_per_conversation: 10,
+    });
   });
 });
 

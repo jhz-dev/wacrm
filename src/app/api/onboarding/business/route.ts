@@ -23,6 +23,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/ai/admin-client";
 import { resolveEmbeddingsConfig } from "@/lib/ai/config";
 import { ingestDocument } from "@/lib/ai/knowledge";
+import { getAiPlanQuota, isQuotaEnforcementEnabled } from "@/lib/ai/quota";
 import { ingestWebKnowledge } from "@/lib/ai/web-ingest";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { getT } from "@/lib/i18n/translate";
@@ -49,6 +50,7 @@ const VALIDATION_ERROR_KEYS: Record<BusinessValidationErrorCode, string> = {
   answer_too_long: "onboarding.businessAnswerTooLong",
   faq_too_many: "onboarding.businessFaqTooMany",
   invalid_website_url: "onboarding.businessInvalidWebsiteUrl",
+  invalid_ai_max_per_conversation: "onboarding.businessAiMaxInvalid",
   empty: "onboarding.businessEmpty",
 };
 
@@ -82,6 +84,23 @@ export async function POST(request: Request) {
     const value = validation.value;
 
     const admin = supabaseAdmin();
+
+    // Override de respuestas por conversación: solo Business con
+    // enforcement ON. Se valida antes de tocar documentos/estado para
+    // que un intento no autorizado no deje efectos parciales.
+    if (value.aiMaxPerConversation !== undefined) {
+      const planQuota = await getAiPlanQuota(admin, accountId);
+      if (
+        !isQuotaEnforcementEnabled() ||
+        planQuota.plan_id !== "business" ||
+        !planQuota.can_override
+      ) {
+        return NextResponse.json(
+          { error: t("onboarding.businessAiMaxNotAllowed") },
+          { status: 403 },
+        );
+      }
+    }
 
     const { data: row, error: rowErr } = await admin
       .from("accounts")
@@ -197,9 +216,14 @@ export async function POST(request: Request) {
       new Date().toISOString(),
     );
 
+    const accountPatch: Record<string, unknown> = { onboarding_state: next };
+    if (value.aiMaxPerConversation !== undefined) {
+      accountPatch.ai_max_per_conversation_override =
+        value.aiMaxPerConversation;
+    }
     const { error: updateErr } = await admin
       .from("accounts")
-      .update({ onboarding_state: next })
+      .update(accountPatch)
       .eq("id", accountId);
     if (updateErr) {
       console.error("[onboarding/business] state persist failed:", updateErr);
