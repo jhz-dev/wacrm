@@ -107,4 +107,121 @@ describe('findUnsupportedPriceReply', () => {
     expect(amounts.join(',')).not.toContain('Ana')
     expect(amounts.join(',')).not.toContain('pedido')
   })
+
+  describe('derived totals from KB prices', () => {
+    const KATYCA_KB = [
+      'Menú Katyca Bakery: cheesecake pequeño $13.000, mediano $80.000, grande $120.000, torta $75.000, especial $90.000.',
+    ]
+
+    it('allows 412000 = 3 x 120000 + 4 x 13000', () => {
+      const res = findUnsupportedPriceReply(
+        'Tres cheesecakes grandes y cuatro pequeños. Total: $412.000.',
+        KATYCA_KB,
+      )
+      expect(res.flagged).toBe(false)
+      expect(res.offendingAmounts).toEqual([])
+    })
+
+    it('allows 240000 = 2 x 120000', () => {
+      const res = findUnsupportedPriceReply('El total es $240.000.', KATYCA_KB)
+      expect(res.flagged).toBe(false)
+      expect(res.offendingAmounts).toEqual([])
+    })
+
+    it('still flags 45000 (not an exact combination)', () => {
+      const res = findUnsupportedPriceReply(
+        'El tinturado cuesta $45.000.',
+        KATYCA_KB,
+      )
+      expect(res.flagged).toBe(true)
+      expect(res.offendingAmounts).toEqual(['45000'])
+    })
+
+    it('flags 412000 when the 13000 price is missing from KB', () => {
+      const res = findUnsupportedPriceReply(
+        'Total: $412.000.',
+        ['Menú: cheesecake mediano $80.000, grande $120.000, torta $75.000, especial $90.000.'],
+      )
+      expect(res.flagged).toBe(true)
+      expect(res.offendingAmounts).toEqual(['412000'])
+    })
+
+    it('still flags invented fees and discounts even with rich KB prices', () => {
+      const res = findUnsupportedPriceReply(
+        'El tinturado cuesta $45.000, el domicilio $5.000 y hay descuento 20%.',
+        KATYCA_KB,
+      )
+      expect(res.flagged).toBe(true)
+      expect(res.offendingAmounts).toEqual(['45000', '5000'])
+    })
+
+    it('does not allow an amount merely because it is larger than a KB price', () => {
+      const res = findUnsupportedPriceReply('Cuesta $60.000.', [
+        'Precio: $50.000',
+      ])
+      expect(res.flagged).toBe(true)
+      expect(res.offendingAmounts).toEqual(['60000'])
+    })
+
+    it('allows multiples up to 50 units and flags 51 units', () => {
+      const kb = ['Precio: $50.000', 'Precio: $13.000']
+      expect(
+        findUnsupportedPriceReply('Total: $2.500.000.', kb).flagged,
+      ).toBe(false)
+      const overBound = findUnsupportedPriceReply('Total: $2.550.000.', kb)
+      expect(overBound.flagged).toBe(true)
+      expect(overBound.offendingAmounts).toEqual(['2550000'])
+    })
+
+    it('handles single-price KB and duplicated amounts deterministically', () => {
+      const kb = [
+        'Precio: $13.000',
+        'Precio: $13.000',
+        'Cheesecake: $120.000',
+        'Cheesecake grande: $120.000',
+      ]
+      expect(
+        findUnsupportedPriceReply('Total: $412.000.', kb).flagged,
+      ).toBe(false)
+      // A single distinct price keeps exact-match strictness (no arbitrary multiples).
+      expect(
+        findUnsupportedPriceReply('Total: $13.000.', ['Precio: $13.000'])
+          .flagged,
+      ).toBe(false)
+      expect(
+        findUnsupportedPriceReply('Total: $650.000.', [
+          'Precio: $13.000',
+          'Precio: $13.000',
+        ]).flagged,
+      ).toBe(true)
+      expect(
+        findUnsupportedPriceReply('Total: $663.000.', [
+          'Precio: $13.000',
+          'Precio: $13.000',
+        ]).flagged,
+      ).toBe(true)
+    })
+
+    it('handles zero, negative, and huge amounts without crashing', () => {
+      expect(
+        findUnsupportedPriceReply('Total: $0.', KATYCA_KB).flagged,
+      ).toBe(false)
+      expect(
+        findUnsupportedPriceReply('El precio es $-5.000.', KATYCA_KB).flagged,
+      ).toBe(true)
+      const huge = findUnsupportedPriceReply(
+        'Total: $999.999.999.999.',
+        KATYCA_KB,
+      )
+      expect(huge.flagged).toBe(true)
+      expect(huge.offendingAmounts).toEqual(['999999999999'])
+    })
+
+    it('allows derived totals from trustedContext too', () => {
+      const res = findUnsupportedPriceReply('Total: $36.000.', [], {
+        trustedContext: 'Menú: $12.000, $18.000',
+      })
+      expect(res.flagged).toBe(false)
+    })
+  })
 })
