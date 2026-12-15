@@ -14,7 +14,8 @@
     "a11y": {
       "skipToContent": "본문으로 건너뛰기",
       "mainNav": "주 탐색",
-      "footerNav": "푸터 탐색"
+      "footerNav": "푸터 탐색",
+      "legalNav": "법적 링크"
     },
     "hero": {
       "title": "첫 메시지부터 주머니 속 돈까지, WhatsApp을 떠나지 않고",

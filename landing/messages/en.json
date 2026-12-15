@@ -14,7 +14,8 @@
     "a11y": {
       "skipToContent": "Skip to main content",
       "mainNav": "Main navigation",
-      "footerNav": "Footer navigation"
+      "footerNav": "Footer navigation",
+      "legalNav": "Legal links"
     },
     "hero": {
       "title": "From the first message to money in your pocket, without leaving WhatsApp",

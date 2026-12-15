@@ -14,7 +14,8 @@
     "a11y": {
       "skipToContent": "Pular para o conteúdo principal",
       "mainNav": "Navegação principal",
-      "footerNav": "Navegação do rodapé"
+      "footerNav": "Navegação do rodapé",
+      "legalNav": "Links legais"
     },
     "hero": {
       "title": "Da primeira mensagem ao dinheiro no seu bolso, sem sair do WhatsApp",
