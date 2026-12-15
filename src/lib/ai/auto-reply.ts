@@ -13,6 +13,13 @@ import {
 import { updateConversationMemory } from './memory'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
+import {
+  claimAiReplyQuota,
+  isQuotaEnforcementEnabled,
+  isQuotaExhaustedReason,
+  notifyAiQuotaExhausted,
+  releaseAiReplyQuota,
+} from './quota'
 import { incrementUsage } from '@/lib/billing/usage'
 import { latestUserMessage, recentUserMessages } from './query'
 import {
@@ -136,6 +143,24 @@ export async function dispatchInboundToAiReply(
   // entrada al dispatch. Se le pasa a qualifyLead para que mida el
   // remanente antes de arrancar una 2da llamada de LLM.
   const dispatchStartedAt = args.startedAt ?? Date.now()
+  const quotaEnforced = isQuotaEnforcementEnabled()
+
+  // Reservation state for the atomic quota path. `quotaHeld` turns false
+  // ONLY after the outbound bot reply is sent successfully; every other
+  // exit (handoff, failure, newer inbound, send error) releases it.
+  let quotaHeld = false
+  let quotaConversationCounted = false
+  let quotaDb: ReturnType<typeof supabaseAdmin> | null = null
+  const releaseQuota = async () => {
+    if (!quotaHeld || !quotaDb) return
+    quotaHeld = false
+    await releaseAiReplyQuota(
+      quotaDb,
+      accountId,
+      conversationId,
+      quotaConversationCounted,
+    )
+  }
 
   try {
     const db = supabaseAdmin()
@@ -169,8 +194,15 @@ export async function dispatchInboundToAiReply(
     if (conv.assigned_agent_id) return // a human owns this thread
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
-    // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
+    // below (this read can race a concurrent inbound). With enforcement
+    // on, the plan's per-conversation limit is checked inside
+    // claim_ai_reply_quota instead.
+    if (
+      !quotaEnforced &&
+      conv.ai_reply_count >= config.autoReplyMaxPerConversation
+    ) {
+      return
+    }
 
     // For image inbounds the webhook already persisted the message row
     // (caption included) — exclude it here because the image leg below
@@ -212,6 +244,42 @@ export async function dispatchInboundToAiReply(
       return
     }
 
+    // Quota enforcement (S5): reserve the reply slot atomically BEFORE
+    // typing / STT / LLM. Fail-closed on RPC errors. Denied due to quota
+    // → disable the thread with reason 'quota' and alert admins (deduped
+    // per billing period); never generate or send.
+    if (quotaEnforced) {
+      const claim = await claimAiReplyQuota(db, accountId, conversationId)
+      if (!claim.allowed) {
+        if (isQuotaExhaustedReason(claim.reason)) {
+          await db
+            .from('conversations')
+            .update({
+              ai_autoreply_disabled: true,
+              ai_disable_reason: 'quota',
+            })
+            .eq('id', conversationId)
+            .eq('account_id', accountId)
+          await notifyAiQuotaExhausted(db, accountId, claim.period)
+          console.warn(
+            `[ai auto-reply] quota exhausted for account ${accountId} conversation ${conversationId} reason=${claim.reason}`,
+          )
+        } else if (claim.reason === 'error') {
+          console.error(
+            `[ai auto-reply] quota claim failed closed for account ${accountId} conversation ${conversationId}`,
+          )
+        } else {
+          console.info(
+            `[ai auto-reply] quota claim denied for account ${accountId} conversation ${conversationId} reason=${claim.reason}`,
+          )
+        }
+        return
+      }
+      quotaHeld = true
+      quotaConversationCounted = claim.conversation_counted
+      quotaDb = db
+    }
+
     // Every gate has passed — we're committed to attempting a reply, so
     // show the customer "typing…" (and mark their message read) while the
     // retrieval + LLM round trips run. Meta clears the indicator after
@@ -247,9 +315,11 @@ export async function dispatchInboundToAiReply(
             `Deployment issue — check STT_API_KEY / the STT provider key. ` +
             `Skipping silently: no customer message, no handoff, no slot consumed.`,
         )
+        await releaseQuota()
         return
       }
       if (outcome.status === 'message_failure') {
+        await releaseQuota()
         await degradeVoiceNoteFailure({
           db,
           config,
@@ -260,6 +330,7 @@ export async function dispatchInboundToAiReply(
           inboundMessageId,
           messages,
           replyCount: conv.ai_reply_count ?? 0,
+          enforceQuota: quotaEnforced,
         })
         return
       }
@@ -360,15 +431,20 @@ export async function dispatchInboundToAiReply(
       usage,
     })
 
-    // Metering Chatteo (061/062): la respuesta generada cuenta contra la
+    // Metering legacy (flag off): la respuesta generada cuenta contra la
     // cuota mensual `ai_messages` del plan. Mismo contrato que logAiUsage:
     // fire-and-forget, la RPC es un upsert atómico y `incrementUsage`
-    // jamás lanza — el conteo no puede costarle latencia ni fallos a la
-    // respuesta del cliente. Se cuenta aunque termine en handoff: la
-    // llamada al proveedor ya ocurrió.
-    void incrementUsage(db, accountId, 'ai_messages')
+    // jamás lanza. Con `AI_QUOTA_ENFORCEMENT` on el claim atómico ya
+    // reservó/contó el mensaje y solo se libera si no hay respuesta
+    // saliente exitosa; no se llama a `incrementUsage` para no duplicar.
+    if (!quotaEnforced) {
+      void incrementUsage(db, accountId, 'ai_messages')
+    }
 
     if (handoff || !text) {
+      // No outbound bot reply → release the reservation (handoff does not
+      // count as a message nor start a conversation-with-AI).
+      await releaseQuota()
       // The model can't (or shouldn't) answer — stop auto-replying on
       // this thread and hand it to a human. We (a) pause the bot here
       // (sticky until re-enabled), (b) route the conversation to the
@@ -382,7 +458,11 @@ export async function dispatchInboundToAiReply(
       })
       await db
         .from('conversations')
-        .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+        .update({
+          ai_autoreply_disabled: true,
+          ai_disable_reason: 'handoff',
+          ai_handoff_summary: summary,
+        })
         .eq('id', conversationId)
       // Only set the assignee when a target is configured AND the thread
       // isn't already owned — never stomp an existing human assignment.
@@ -400,30 +480,31 @@ export async function dispatchInboundToAiReply(
       inboundMessageId &&
       (await hasNewerInbound(db, conversationId, inboundMessageId))
     ) {
+      await releaseQuota()
       return
     }
 
-    // Atomically claim a reply slot: the cap check + increment happen in
-    // one UPDATE, so concurrent inbounds can never overshoot the cap. If
-    // another inbound just took the last slot, `claimed` is false and we
-    // skip the send. (We consume a slot slightly before the send lands —
-    // fail-safe: under-reply rather than over-reply.)
-    const { data: claimed, error: claimErr } = await db.rpc(
-      'claim_ai_reply_slot',
-      {
-        conversation_id: conversationId,
-        max_replies: config.autoReplyMaxPerConversation,
-      },
-    )
-    if (claimErr) {
-      // A real error here (vs. losing the cap race) is almost always a
-      // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by the
-      // service role, or the migration not applied. Log it loudly: a
-      // silent return makes "auto-reply never fires" undiagnosable.
-      console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
-      return
+    // Legacy slot claim (flag off). With enforcement on the atomic quota
+    // claim already checked the per-conversation cap and reserved the
+    // slot, so `claim_ai_reply_slot` stays unused.
+    if (!quotaEnforced) {
+      const { data: claimed, error: claimErr } = await db.rpc(
+        'claim_ai_reply_slot',
+        {
+          conversation_id: conversationId,
+          max_replies: config.autoReplyMaxPerConversation,
+        },
+      )
+      if (claimErr) {
+        // A real error here (vs. losing the cap race) is almost always a
+        // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by the
+        // service role, or the migration not applied. Log it loudly: a
+        // silent return makes "auto-reply never fires" undiagnosable.
+        console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
+        return
+      }
+      if (claimed !== true) return
     }
-    if (claimed !== true) return
 
     await engineSendText({
       accountId,
@@ -433,6 +514,10 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+
+    // Outbound bot reply sent successfully: the quota reservation is now
+    // committed (counted as 1 agent message / conversation with AI).
+    quotaHeld = false
 
     // Memoria del agente (S3): rolling summary + extracción de hechos de
     // contacto, SIEMPRE después de enviar la respuesta y best-effort.
@@ -475,6 +560,10 @@ export async function dispatchInboundToAiReply(
           text: recentUserMessages(messages),
           config,
           startedAt: dispatchStartedAt,
+          // Con enforcement on la unidad de cobro es 1 respuesta saliente
+          // del bot (ya contada por el claim); la calificación no suma otro
+          // ai_messages. Legacy mantiene su conteo histórico.
+          countAiMessages: !quotaEnforced,
         })
       }
     } catch (err) {
@@ -484,6 +573,7 @@ export async function dispatchInboundToAiReply(
       )
     }
   } catch (err) {
+    await releaseQuota()
     console.error('[ai auto-reply] dispatch failed:', err)
   }
 }
@@ -846,6 +936,7 @@ async function degradeVoiceNoteFailure(args: {
   inboundMessageId?: string
   messages: ChatMessage[]
   replyCount: number
+  enforceQuota: boolean
 }): Promise<void> {
   const {
     db,
@@ -857,6 +948,7 @@ async function degradeVoiceNoteFailure(args: {
     inboundMessageId,
     messages,
     replyCount,
+    enforceQuota,
   } = args
 
   if (
@@ -870,23 +962,29 @@ async function degradeVoiceNoteFailure(args: {
     return
   }
 
-  const { data: claimed, error: claimErr } = await db.rpc(
-    'claim_ai_reply_slot',
-    {
-      conversation_id: conversationId,
-      max_replies: config.autoReplyMaxPerConversation,
-    },
-  )
-  if (claimErr) {
-    console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
-    return
+  if (!enforceQuota) {
+    const { data: claimed, error: claimErr } = await db.rpc(
+      'claim_ai_reply_slot',
+      {
+        conversation_id: conversationId,
+        max_replies: config.autoReplyMaxPerConversation,
+      },
+    )
+    if (claimErr) {
+      console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
+      return
+    }
+    if (claimed !== true) return
   }
-  if (claimed !== true) return
 
   const summary = buildHandoffSummary({ messages, replyCount })
   await db
     .from('conversations')
-    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+    .update({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+      ai_handoff_summary: summary,
+    })
     .eq('id', conversationId)
   if (config.handoffAgentId) {
     await db

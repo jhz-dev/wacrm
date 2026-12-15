@@ -669,8 +669,11 @@ async function getCurrentTemperature(
  *
  * Si ni (2) ni (3) abren, se saltea el LLM Y el efecto CRM y devuelve el
  * fallback determinístico sin side-effects. Cuando el LLM sí corre, su
- * gasto pasa por `logAiUsage` + `incrementUsage(ai_messages)` igual que
- * el reply principal (FIX 1b), con el modelo que realmente atendió.
+ * gasto pasa por `logAiUsage` + `incrementUsage(ai_messages)` en el
+ * camino legacy (FIX 1b), con el modelo que realmente atendió. Con
+ * `AI_QUOTA_ENFORCEMENT` on el caller pasa `countAiMessages: false`:
+ * la unidad de cobro es la respuesta saliente del bot, ya contada por
+ * el claim atómico.
  */
 export async function qualifyLead(args: {
   db: SupabaseClient
@@ -687,6 +690,10 @@ export async function qualifyLead(args: {
   /** Turnos del cliente inyectables (tests). Omitido ⇒ se cuentan de la
    *  DB (FIX 1a). */
   customerTurnCount?: number
+  /** Legacy: suma 1 a `ai_messages` por la segunda llamada LLM. Con
+   *  enforcement on el caller pasa false porque la unidad de cobro es la
+   *  respuesta saliente del bot (ya contada por el claim atómico). */
+  countAiMessages?: boolean
 }): Promise<QualifyLeadResult> {
   const { db, accountId, conversationId, contactId, config } = args
   const text = (args.text ?? '').trim()
@@ -760,7 +767,9 @@ export async function qualifyLead(args: {
       model: gen.modelUsed ?? config.model,
       usage: gen.usage ?? null,
     })
-    void incrementUsage(db, accountId, 'ai_messages')
+    if (args.countAiMessages !== false) {
+      void incrementUsage(db, accountId, 'ai_messages')
+    }
 
     const parsed = parseQualificationJson(gen.text, fallback)
     if (parsed) {

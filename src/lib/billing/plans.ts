@@ -36,6 +36,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections"],
     maxAgents: 2,
     maxConversationsMo: 1_000,
+    aiConversationsMo: 5,
+    aiMessagesMo: 500,
+    aiMaxPerConversation: 100,
     trialDays: TRIAL_DAYS.starter,
   },
   {
@@ -46,6 +49,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections", "scheduling"],
     maxAgents: null,
     maxConversationsMo: null,
+    aiConversationsMo: 20,
+    aiMessagesMo: 2_500,
+    aiMaxPerConversation: 150,
     trialDays: TRIAL_DAYS.pro,
   },
   {
@@ -56,6 +62,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
     maxAgents: null,
     maxConversationsMo: null,
+    aiConversationsMo: null,
+    aiMessagesMo: 10_000,
+    aiMaxPerConversation: 200,
     trialDays: TRIAL_DAYS.business,
   },
 ];

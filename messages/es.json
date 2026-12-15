@@ -2581,7 +2581,9 @@
     "retry": "Reintentar",
     "emptyTitle": "Aún no hay notificaciones",
     "emptyDesc": "Verás una alerta aquí cuando alguien te asigne una conversación.",
-    "unread": "Sin leer"
+    "unread": "Sin leer",
+    "aiQuotaTitle": "Cupo de respuestas IA agotado",
+    "aiQuotaBody": "El agente de IA alcanzó el cupo de este mes y dejó de responder automáticamente. Revisá el uso en Agentes → Uso o mejorá tu plan."
   },
   "Agents": {
     "title": "Agentes de IA",
@@ -2618,7 +2620,19 @@
       "tokensPerDay": "Tokens por día",
       "byModel": "Por modelo",
       "modelCalls": "{tokens} tok · {count, plural, =1 {# llamada} other {# llamadas}}",
-      "partialWindow": "Se muestra una ventana parcial: el uso es tan alto que aquí solo se resumen los registros más recientes."
+      "partialWindow": "Se muestra una ventana parcial: el uso es tan alto que aquí solo se resumen los registros más recientes.",
+      "quotaTitle": "Uso del plan",
+      "quotaDescription": "Respuestas del bot y conversaciones con IA este mes.",
+      "botReplies": "Respuestas del bot",
+      "aiConversations": "Conversaciones con IA",
+      "perConversation": "Por conversación",
+      "perConversationLimit": "Hasta {limit} respuestas por conversación",
+      "unlimited": "Ilimitado",
+      "fairUse": "Ilimitado con uso razonable",
+      "fairUseNote": "El uso razonable mantiene al bot activo sin un tope duro visible.",
+      "usedOf": "{used} / {limit}",
+      "usedCount": "{used} usadas",
+      "exhausted": "Cupo agotado"
     }
   },
   "Interactive": {

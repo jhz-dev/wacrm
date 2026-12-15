@@ -123,6 +123,8 @@ vi.mock("@/lib/billing/gateway", () => ({
 }));
 
 import { GET as getPlans } from "@/app/api/billing/plans/route";
+import { GET as getAiUsage } from "@/app/api/ai/usage/route";
+import { claimAiReplyQuota } from "@/lib/ai/quota";
 import { GET as getSubscription } from "@/app/api/billing/subscription/route";
 import { GET as getUsage } from "@/app/api/billing/usage/route";
 import { GET as getInvoices } from "@/app/api/billing/invoices/route";
@@ -193,6 +195,7 @@ const SESSION_SCOPE: Record<
   conversations: { column: "account_id", by: "account" },
   subscriptions: { column: "account_id", by: "account" },
   usage_counters: { column: "account_id", by: "account" },
+  ai_conversation_usage: { column: "account_id", by: "account" },
   wompi_configs: { column: "account_id", by: "account" },
 };
 
@@ -235,7 +238,7 @@ function createRecordingDb(
           b[name](...args);
           return wrap;
         };
-      for (const m of ["select", "is", "filter", "order", "limit", "range"]) {
+      for (const m of ["select", "is", "filter", "order", "limit", "range", "gte"]) {
         wrap[m] = passthrough(m);
       }
       wrap.eq = (col: string, val: unknown) => {
@@ -324,6 +327,9 @@ function seed() {
         modules: ["crm_ai", "collections"],
         max_agents: 2,
         max_conversations_mo: 1000,
+        ai_conversations_mo: 5,
+        ai_messages_mo: 500,
+        ai_max_per_conversation: 100,
         is_active: true,
         sort_order: 1,
       },
@@ -335,6 +341,9 @@ function seed() {
         modules: ["crm_ai", "collections", "scheduling"],
         max_agents: null,
         max_conversations_mo: null,
+        ai_conversations_mo: 20,
+        ai_messages_mo: 2500,
+        ai_max_per_conversation: 150,
         is_active: true,
         sort_order: 2,
       },
@@ -344,6 +353,12 @@ function seed() {
       period,
       metric: "ai_messages",
       used: USAGE_USED[s],
+    })),
+    ai_conversation_usage: (["A", "B"] as const).map((s) => ({
+      account_id: `acc-${s}`,
+      conversation_id: `conv-${s}`,
+      period,
+      created_at: "2026-12-01T00:00:00Z",
     })),
     wompi_configs: (["A", "B"] as const).map((s) => ({
       account_id: `acc-${s}`,
@@ -572,6 +587,34 @@ describe.each(["A", "B"] as SessionKey[])(
       const invBody = invoices.body.invoices as Record<string, unknown>[];
       expect(invBody.map((i) => i.id)).toEqual([`inv-${s}`]);
       expectWireClean(JSON.stringify(invoices.body), other);
+
+      expectScopedQueries(s);
+      expect(rowsOf(other)).toEqual(otherBefore);
+    });
+
+    it("GET /api/ai/usage solo expone cupo y consumo propios", async () => {
+      h.session = s;
+      const otherBefore = rowsOf(other);
+
+      const res = (await getAiUsage(
+        new Request("http://t/api/ai/usage?days=1"),
+      )) as unknown as Res;
+      expect(res.status).toBe(200);
+      const quota = res.body.quota as {
+        plan_id: string | null;
+        limits: { ai_messages_mo: number | null };
+        usage: { ai_messages: number; ai_conversations: number };
+      };
+      expect(quota.plan_id).toBe(s === "A" ? "pro" : "starter");
+      expect(quota.limits.ai_messages_mo).toBe(s === "A" ? 2500 : 500);
+      expect(quota.usage.ai_messages).toBe(USAGE_USED[s]);
+      // Una sola fila de ai_conversation_usage por cuenta: si faltara el
+      // filtro account_id, ambas sesiones verían 2.
+      expect(quota.usage.ai_conversations).toBe(1);
+      const wire = JSON.stringify(res.body);
+      expect(wire).not.toContain(`acc-${other}`);
+      expect(wire).not.toContain(String(USAGE_USED[other]));
+      expectWireClean(wire, other);
 
       expectScopedQueries(s);
       expect(rowsOf(other)).toEqual(otherBefore);
@@ -1058,6 +1101,83 @@ describe.each(["A", "B"] as SessionKey[])(
       expectWireClean(JSON.stringify(res.body), other);
       expect(otherCheckoutRows(state, other)).toEqual(before);
       expectCheckoutTenancy(state, s);
+    });
+  },
+);
+
+
+// ------------------------------------------------------------
+// Cuota IA: claim de una conversación ajena se deniega y no muta
+// ninguna de las dos cuentas. La RPC real hace el filtro de tenencia
+// (c.id = p_conversation_id AND c.account_id = p_account_id); acá se
+// verifica que el cliente siempre viaja con la cuenta de la sesión y
+// que una respuesta denegada no se trata como permitida.
+// ------------------------------------------------------------
+
+describe.each(["A", "B"] as SessionKey[])(
+  "propiedad cross-tenant — cuota IA, sesión %s",
+  (s) => {
+    const other = OTHER[s];
+    const me = SESSIONS[s];
+
+    it("claim de conversación ajena se deniega y no muta la cuenta ajena", async () => {
+      seed();
+      const otherBefore = rowsOf(other);
+      const ownBefore = rowsOf(s);
+
+      const quotaDb = {
+        rpc: async (fn: string, params: Record<string, unknown>) => {
+          rpcCalls.push({ fn, params });
+          if (fn !== "claim_ai_reply_quota") {
+            return { data: null, error: null };
+          }
+          const accountId = String(params.p_account_id ?? "");
+          const conversationId = String(params.p_conversation_id ?? "");
+          const conv = [
+            ...(adminTables.conversations ?? []),
+            ...(ssrTables.conversations ?? []),
+          ].find((row) => row.id === conversationId);
+          if (!conv || conv.account_id !== accountId) {
+            return {
+              data: [
+                {
+                  allowed: false,
+                  reason: "conversation_not_found",
+                  period: currentPeriodKey(),
+                  messages_used: 0,
+                  messages_limit: null,
+                  conversations_used: 0,
+                  conversations_limit: null,
+                  conversation_replies: 0,
+                  conversation_limit: null,
+                  conversation_counted: false,
+                },
+              ],
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        },
+      };
+
+      const claim = await claimAiReplyQuota(
+        quotaDb as never,
+        me.accountId,
+        `conv-${other}`,
+      );
+      expect(claim.allowed).toBe(false);
+      expect(claim.reason).toBe("conversation_not_found");
+      expect(rpcCalls).toEqual([
+        {
+          fn: "claim_ai_reply_quota",
+          params: {
+            p_account_id: me.accountId,
+            p_conversation_id: `conv-${other}`,
+          },
+        },
+      ]);
+      expect(rowsOf(other)).toEqual(otherBefore);
+      expect(rowsOf(s)).toEqual(ownBefore);
     });
   },
 );

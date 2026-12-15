@@ -17,6 +17,10 @@ const seedSql = readFileSync(
   join(process.cwd(), "supabase", "migrations", "073_billing_saas.sql"),
   "utf8",
 );
+const aiSeedSql = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "089_ai_metering.sql"),
+  "utf8",
+);
 
 /** Filas del seed: ('id', 'Name', monthly, yearly, '{mods}', maxAgents, maxConv, sort) */
 function seedRows(): Record<string, string[]> {
@@ -25,6 +29,29 @@ function seedRows(): Record<string, string[]> {
     /\('(\w+)',\s*'([^']+)',\s*(\d+),\s*(\d+|NULL),\s*'\{([^}]*)\}',\s*(\d+|NULL),\s*(\d+|NULL),\s*(\d+)\)/gi;
   for (const m of seedSql.matchAll(re)) {
     out[m[1]] = m.slice(2);
+  }
+  return out;
+}
+
+/** UPDATE de límites IA de 089 por plan:
+ *  { starter: { conversations: '5', messages: '500', perConversation: '100' }, ... }
+ *  NULL se conserva como string 'NULL' para comparar contra el catálogo. */
+function aiSeedRows(): Record<
+  string,
+  { conversations: string; messages: string; perConversation: string }
+> {
+  const out: Record<
+    string,
+    { conversations: string; messages: string; perConversation: string }
+  > = {};
+  const re =
+    /UPDATE plans\s+SET\s+ai_conversations_mo\s*=\s*(\d+|NULL),\s*ai_messages_mo\s*=\s*(\d+|NULL),\s*ai_max_per_conversation\s*=\s*(\d+|NULL)\s+WHERE id = '(\w+)';/gi;
+  for (const m of aiSeedSql.matchAll(re)) {
+    out[m[4]] = {
+      conversations: m[1],
+      messages: m[2],
+      perConversation: m[3],
+    };
   }
   return out;
 }
@@ -57,6 +84,38 @@ describe("catálogo de planes (espejo del seed 061)", () => {
       );
     },
   );
+
+  it.each(PLANS.map((p) => [p.id, p] as const))(
+    "%s replica los límites de IA del seed de 089",
+    (id, plan) => {
+      const row = aiSeedRows()[id];
+      expect(row, `límites IA del plan ${id} ausentes en 089`).toBeDefined();
+      const parse = (v: string) => (v === "NULL" ? null : Number(v));
+      expect(plan.aiConversationsMo).toBe(parse(row.conversations));
+      expect(plan.aiMessagesMo).toBe(parse(row.messages));
+      expect(plan.aiMaxPerConversation).toBe(parse(row.perConversation));
+    },
+  );
+
+  it("límites de IA por tier: Starter 5/500/100, Pro 20/2500/150, Business NULL/10000/200", () => {
+    expect(getPlan("starter")).toMatchObject({
+      aiConversationsMo: 5,
+      aiMessagesMo: 500,
+      aiMaxPerConversation: 100,
+    });
+    expect(getPlan("pro")).toMatchObject({
+      aiConversationsMo: 20,
+      aiMessagesMo: 2500,
+      aiMaxPerConversation: 150,
+    });
+    // Business: conversaciones ilimitadas (NULL), 10000 fair-use interno
+    // de mensajes y 200 por conversación.
+    expect(getPlan("business")).toMatchObject({
+      aiConversationsMo: null,
+      aiMessagesMo: 10_000,
+      aiMaxPerConversation: 200,
+    });
+  });
 
   it("los días de trial por tier son 15 Starter / 20 Pro y Business (D3)", () => {
     expect(TRIAL_DAYS).toEqual({ starter: 15, pro: 20, business: 20 });

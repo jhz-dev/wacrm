@@ -2581,7 +2581,9 @@
     "retry": "다시 시도",
     "emptyTitle": "아직 알림이 없습니다",
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
-    "unread": "읽지 않음"
+    "unread": "읽지 않음",
+    "aiQuotaTitle": "AI 응답 할당량에 도달했습니다",
+    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요."
   },
   "Agents": {
     "title": "AI 에이전트",
@@ -2618,7 +2620,19 @@
       "tokensPerDay": "일별 토큰",
       "byModel": "모델별",
       "modelCalls": "{tokens} 토큰 · 호출 {count}회",
-      "partialWindow": "일부 기간만 표시 중 — 사용량이 많아 최근 기록만 요약되었습니다."
+      "partialWindow": "일부 기간만 표시 중 — 사용량이 많아 최근 기록만 요약되었습니다.",
+      "quotaTitle": "요금제 사용량",
+      "quotaDescription": "이번 달 봇 응답 및 AI 대화 수입니다.",
+      "botReplies": "봇 응답",
+      "aiConversations": "AI 대화",
+      "perConversation": "대화당",
+      "perConversationLimit": "대화당 최대 {limit}개 응답",
+      "unlimited": "무제한",
+      "fairUse": "공정 사용 무제한",
+      "fairUseNote": "공정 사용으로 눈에 보이는 하드 제한 없이 봇이 계속 작동합니다.",
+      "usedOf": "{used} / {limit}",
+      "usedCount": "{used}개 사용",
+      "exhausted": "할당량 도달"
     }
   },
   "Interactive": {

@@ -33,6 +33,15 @@ const h = vi.hoisted(() => ({
       filters: [string, unknown][]
     }[],
     messageUpdateError: null as { message: string } | null,
+    quotaResult: null as Record<string, unknown> | null,
+    quotaError: null as { message: string } | null,
+    quotaThrows: false,
+    releaseResult: true as boolean,
+    releaseError: null as { message: string } | null,
+    notificationRows: [] as Record<string, unknown>[],
+    notificationInserts: [] as Record<string, unknown>[],
+    admins: [] as { user_id: string }[],
+    ownerUserId: null as string | null,
   },
 }))
 
@@ -127,6 +136,67 @@ vi.mock('./admin-client', () => ({
         }
         return chain
       }
+      if (table === 'notifications') {
+        const filters: {
+          column: string
+          value: unknown
+          op: 'eq' | 'gte'
+        }[] = []
+        const chain = {
+          select: () => chain,
+          eq: (column: string, value: unknown) => {
+            filters.push({ column, value, op: 'eq' })
+            return chain
+          },
+          gte: (column: string, value: unknown) => {
+            filters.push({ column, value, op: 'gte' })
+            return chain
+          },
+          limit: async (n: number) => {
+            const matched = h.state.notificationRows.filter((row) =>
+              filters.every((f) => {
+                const val = row[f.column]
+                if (f.op === 'gte') return String(val ?? '') >= String(f.value)
+                return val === f.value
+              }),
+            )
+            return { data: matched.slice(0, n), error: null }
+          },
+          insert: (payload: Record<string, unknown>) => {
+            const stored = {
+              created_at: new Date().toISOString(),
+              ...payload,
+            }
+            h.state.notificationInserts.push(payload)
+            h.state.notificationRows.push(stored)
+            return Promise.resolve({ data: null, error: null })
+          },
+        }
+        return chain
+      }
+      if (table === 'profiles') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          in: () =>
+            Promise.resolve({ data: h.state.admins, error: null }),
+        }
+        return chain
+      }
+      if (table === 'accounts') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: () =>
+            Promise.resolve({
+              data: h.state.ownerUserId
+                ? { owner_user_id: h.state.ownerUserId }
+                : null,
+              error: null,
+            }),
+        }
+        return chain
+      }
       // conversations
       return {
         select: () => ({
@@ -140,18 +210,42 @@ vi.mock('./admin-client', () => ({
           const record = { payload, isNull: [] as string[] }
           h.state.updates.push(record)
           const result = Promise.resolve({ error: null })
-          const filter = Object.assign(result, {
-            is: (column: string) => {
-              record.isNull.push(column)
-              return result
-            },
-          })
-          return { eq: () => filter }
+          type UpdateChain = PromiseLike<{ error: null }> & {
+            eq: (column: string, value: unknown) => UpdateChain
+            is: (column: string) => UpdateChain
+          }
+          const make = (): UpdateChain =>
+            Object.assign(result, {
+              eq: () => make(),
+              is: (column: string) => {
+                record.isNull.push(column)
+                return make()
+              },
+            })
+          return make()
         },
       }
     },
     rpc: (name: string, args: unknown) => {
       h.state.rpcCalls.push({ name, args })
+      if (name === 'claim_ai_reply_quota') {
+        if (h.state.quotaThrows) {
+          return Promise.reject(new Error('quota rpc exploded'))
+        }
+        if (h.state.quotaError) {
+          return Promise.resolve({ data: null, error: h.state.quotaError })
+        }
+        return Promise.resolve({
+          data: h.state.quotaResult ? [h.state.quotaResult] : null,
+          error: null,
+        })
+      }
+      if (name === 'release_ai_reply_quota') {
+        return Promise.resolve({
+          data: h.state.releaseResult,
+          error: h.state.releaseError,
+        })
+      }
       return Promise.resolve({ data: h.state.claim, error: null })
     },
   }),
@@ -163,6 +257,7 @@ import { PAYMENT_LINK_TOOL } from './tools/payment-link'
 // The './transcribe' mock spreads the real module, so this is the real
 // class — `instanceof` in the dispatch's failure classifier sees it.
 import { TranscribeError } from './transcribe'
+import { currentPeriodKey } from '@/lib/billing/usage'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -212,6 +307,15 @@ beforeEach(() => {
   h.state.latestInbound = [{ message_id: 'wamid.inbound-1' }]
   h.state.messageUpdates = []
   h.state.messageUpdateError = null
+  h.state.quotaResult = null
+  h.state.quotaError = null
+  h.state.quotaThrows = false
+  h.state.releaseResult = true
+  h.state.releaseError = null
+  h.state.notificationRows = []
+  h.state.notificationInserts = []
+  h.state.admins = [{ user_id: 'admin-1' }]
+  h.state.ownerUserId = null
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.buildAgentContext.mockImplementation(
@@ -1079,5 +1183,234 @@ describe('dispatchInboundToAiReply — memoria del agente (S3)', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.updateConversationMemory).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)', () => {
+  function allowedClaim(overrides: Record<string, unknown> = {}) {
+    return {
+      allowed: true,
+      reason: 'allowed',
+      period: currentPeriodKey(),
+      messages_used: 1,
+      messages_limit: 500,
+      conversations_used: 1,
+      conversations_limit: 5,
+      conversation_replies: 1,
+      conversation_limit: 100,
+      conversation_counted: true,
+      ...overrides,
+    }
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.state.quotaResult = allowedClaim()
+  })
+
+  it('claims quota atomically BEFORE generating, sends, and counts without legacy increments', async () => {
+    h.generateReply.mockImplementationOnce(async () => {
+      expect(
+        h.state.rpcCalls.some((c) => c.name === 'claim_ai_reply_quota'),
+      ).toBe(true)
+      return { text: 'Hello!', handoff: false, usage: null, modelUsed: 'gpt-test' }
+    })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'claim_ai_reply_quota',
+        args: { p_account_id: 'acct-1', p_conversation_id: 'conv-1' },
+      },
+    ])
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
+    ).toBe(false)
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'claim_ai_reply_slot'),
+    ).toBe(false)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.state.notificationInserts).toEqual([])
+  })
+
+  it('quota denied: does not generate/send, disables with quota reason, and notifies admins once per period', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.state.quotaResult = allowedClaim({
+      allowed: false,
+      reason: 'messages_limit',
+      messages_used: 500,
+      messages_limit: 500,
+      conversation_counted: false,
+    })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.sendTypingIndicator).not.toHaveBeenCalled()
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+    expect(h.state.updates).toEqual([
+      expect.objectContaining({
+        payload: { ai_autoreply_disabled: true, ai_disable_reason: 'quota' },
+      }),
+    ])
+    expect(h.state.notificationInserts).toHaveLength(1)
+
+    // Second turn in the same period: still no send, notification deduped.
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.notificationInserts).toHaveLength(1)
+    expect(h.state.notificationInserts[0]).toMatchObject({
+      account_id: 'acct-1',
+      user_id: 'admin-1',
+      type: 'ai_quota_exhausted',
+    })
+    // Denied claim did not reserve → no release RPC for the denied turn.
+    expect(h.state.rpcCalls.map((c) => c.name)).not.toContain(
+      'release_ai_reply_quota',
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('quota exhausted for account acct-1'),
+    )
+    warn.mockRestore()
+  })
+
+  it('handoff releases the reservation (handoff does not count)', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'claim_ai_reply_quota',
+        args: { p_account_id: 'acct-1', p_conversation_id: 'conv-1' },
+      },
+      {
+        name: 'release_ai_reply_quota',
+        args: {
+          p_account_id: 'acct-1',
+          p_conversation_id: 'conv-1',
+          p_release_conversation: true,
+        },
+      },
+    ])
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
+    ).toBe(false)
+    expect(h.state.updates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            ai_autoreply_disabled: true,
+            ai_disable_reason: 'handoff',
+          }),
+        }),
+      ]),
+    )
+    expect(h.state.notificationInserts).toEqual([])
+  })
+
+  it('generation failure releases the claim fail-safe (no send, no legacy increment)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.generateReply.mockRejectedValue(new Error('provider down'))
+
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'claim_ai_reply_quota',
+        args: { p_account_id: 'acct-1', p_conversation_id: 'conv-1' },
+      },
+      {
+        name: 'release_ai_reply_quota',
+        args: {
+          p_account_id: 'acct-1',
+          p_conversation_id: 'conv-1',
+          p_release_conversation: true,
+        },
+      },
+    ])
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
+    ).toBe(false)
+    error.mockRestore()
+  })
+
+  it('outbound send failure releases the reservation and skips memory/qualification', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.state.quotaResult = allowedClaim({ conversation_counted: false })
+    h.engineSendText.mockRejectedValue(new Error('Meta 500'))
+
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'claim_ai_reply_quota',
+        args: { p_account_id: 'acct-1', p_conversation_id: 'conv-1' },
+      },
+      {
+        name: 'release_ai_reply_quota',
+        args: {
+          p_account_id: 'acct-1',
+          p_conversation_id: 'conv-1',
+          p_release_conversation: false,
+        },
+      },
+    ])
+    error.mockRestore()
+  })
+
+  it('newer inbound releases the claim and skips send', async () => {
+    h.state.latestInbound = [{ message_id: 'wamid.inbound-2' }]
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'claim_ai_reply_quota',
+      'release_ai_reply_quota',
+    ])
+  })
+
+  it('RPC error fails closed: no generation, no send, logged loudly', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.state.quotaError = { message: 'function does not exist' }
+
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updates).toHaveLength(0)
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'claim_ai_reply_quota',
+    ])
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('claim_ai_reply_quota failed for account acct-1'),
+      'function does not exist',
+    )
+    error.mockRestore()
+  })
+
+  it('qualification does not double-count ai_messages when enforcement is on', async () => {
+    h.hasModule.mockImplementation(
+      async (_acct: string, mod: string) => mod === 'crm_ai',
+    )
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.qualifyLead).toHaveBeenCalledWith(
+      expect.objectContaining({ countAiMessages: false }),
+    )
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
+    ).toBe(false)
+  })
+
+  it('flag off preserves the legacy claim_ai_reply_slot + increment_usage path', async () => {
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'increment_usage',
+      'claim_ai_reply_slot',
+    ])
   })
 })
