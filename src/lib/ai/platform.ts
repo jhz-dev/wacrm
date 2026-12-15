@@ -13,7 +13,7 @@
 
 import { AI_PROVIDER_DEFAULT_MODEL } from './defaults'
 import { PRESET_CHATTEO } from './presets'
-import { normalizeOpenAiCompatibleBaseUrl } from './providers/openai-compatible'
+import { normalizeOpenAiCompatibleBaseUrl } from './providers/base-url'
 import type { AiConfig, AiProvider } from './types'
 
 const DEFAULT_PLATFORM_PROVIDER: AiProvider = 'openai_compatible'
