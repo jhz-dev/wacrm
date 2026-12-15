@@ -2302,7 +2302,7 @@
     },
     "aiConfig": {
       "title": "Configuração do agente",
-      "description": "Use sua própria chave da OpenAI, Anthropic ou de uma API compatível com OpenAI. O Chatteo acessa o provedor diretamente com sua chave — sem cobrança de IA por usuário, e seus dados continuam sob seu controle. Essa configuração é usada nas respostas redigidas por IA na caixa de entrada, no bot de resposta automática e na Área de testes.",
+      "description": "Use a IA do Chatteo (incluída) ou, no modo avançado, sua própria chave da OpenAI, Anthropic ou de uma API compatível com OpenAI. Essa configuração é usada nas respostas redigidas por IA na caixa de entrada, no bot de resposta automática e na Área de testes.",
       "adminOnlyConfig": "Somente administradores e proprietários podem alterar a configuração de IA.",
       "loadFailed": "Falha ao carregar a configuração de IA",
       "providerAndKey": "Provedor e chave",
@@ -2342,7 +2342,12 @@
       "providerOpenAiCompatible": "API compatível com OpenAI",
       "baseUrl": "URL base",
       "baseUrlHint": "URL base da API compatível com OpenAI, por exemplo https://api.groq.com/openai/v1. O caminho /chat/completions é adicionado automaticamente, a menos que você informe esse caminho.",
-      "missingBaseUrl": "Informe a URL base da API compatível com OpenAI."
+      "missingBaseUrl": "Informe a URL base da API compatível com OpenAI.",
+      "platformMode": "Usar a IA do Chatteo (incluída)",
+      "platformModeDesc": "O Chatteo fornece o modelo de IA — você não gerencia chaves de API nem paga cobranças de IA por usuário. O uso segue o seu plano.",
+      "platformUnavailable": "A IA do Chatteo não está disponível neste servidor. Use sua própria chave de API.",
+      "advancedByok": "Avançado / Usar minha própria chave",
+      "byokModeDesc": "Conecte OpenAI, Anthropic ou uma API compatível com OpenAI com sua própria chave. As solicitações vão direto do Chatteo para o seu provedor."
     },
     "aiKnowledge": {
       "loadFailed": "Falha ao carregar a base de conhecimento",
@@ -3035,6 +3040,8 @@
       "updateConversationFailed": "Falha ao atualizar a conversa",
       "loadConfigFailed": "Falha ao carregar a configuração de IA",
       "providerInvalid": "O provedor deve ser \"openai\", \"anthropic\" ou \"openai_compatible\"",
+      "aiModeInvalid": "ai_mode deve ser \"platform\" ou \"byok\"",
+      "platformNotConfigured": "A IA de plataforma não está disponível neste servidor.",
       "baseUrlRequired": "base_url é obrigatório para openai_compatible",
       "baseUrlInvalid": "base_url deve ser uma URL http(s) válida",
       "modelRequired": "O modelo é obrigatório",

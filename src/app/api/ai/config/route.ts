@@ -8,7 +8,8 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { embedTexts } from '@/lib/ai/embeddings'
-import { AiError, type AiProvider } from '@/lib/ai/types'
+import { AiError, type AiMode, type AiProvider } from '@/lib/ai/types'
+import { loadPlatformAiConfig, platformConfigured } from '@/lib/ai/platform'
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible'
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key'
 import { getT } from '@/lib/i18n/translate'
@@ -23,19 +24,22 @@ function bad(message: string) {
  * GET /api/ai/config
  *
  * Any member may read the config so the inbox/settings can reflect
- * whether AI is set up. The encrypted key is NEVER returned — only a
- * `has_key` flag; the settings form shows a masked placeholder.
+ * whether AI is set up. Key material is NEVER returned — only presence
+ * flags (`has_key`, `has_embeddings_key`) and whether the platform
+ * provider is available on this deployment (`platform_available`, a
+ * boolean — no env values, base URLs or keys).
  */
 export async function GET() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
+    const platformAvailable = platformConfigured()
 
     const { data, error } = await supabase
       .from('ai_configs')
-      // `api_key` is selected only to derive `has_key` — it is stripped
-      // out below and never returned to the client.
+      // `api_key` / `embeddings_api_key` are selected only to derive the
+      // has_* flags — they are stripped below and never returned.
       .select(
-        'provider, model, base_url, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, api_key, embeddings_api_key',
+        'ai_mode, provider, model, base_url, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, api_key, embeddings_api_key',
       )
       .eq('account_id', accountId)
       .maybeSingle()
@@ -48,16 +52,43 @@ export async function GET() {
       )
     }
 
-    if (!data) return NextResponse.json({ configured: false })
-    // The keys are selected only to derive the has_* flags; neither is
-    // returned to the client.
+    if (!data) {
+      return NextResponse.json({
+        configured: false,
+        ai_mode: 'platform',
+        platform_available: platformAvailable,
+        has_key: false,
+        has_embeddings_key: false,
+      })
+    }
+
     const { api_key, embeddings_api_key, ...safe } = data
-    return NextResponse.json({
+    const aiMode: AiMode = safe.ai_mode === 'byok' ? 'byok' : 'platform'
+    const shared = {
       configured: true,
+      ai_mode: aiMode,
+      platform_available: platformAvailable,
       has_key: !!api_key,
       has_embeddings_key: !!embeddings_api_key,
-      ...safe,
-    })
+      system_prompt: safe.system_prompt,
+      is_active: safe.is_active,
+      auto_reply_enabled: safe.auto_reply_enabled,
+      auto_reply_max_per_conversation: safe.auto_reply_max_per_conversation,
+      handoff_agent_id: safe.handoff_agent_id,
+    }
+
+    // In platform mode the provider/model/base_url row columns mirror
+    // env-derived values; omit them so the client never receives any
+    // deployment config. BYOK keeps returning its own stored fields.
+    if (aiMode === 'byok') {
+      return NextResponse.json({
+        ...shared,
+        provider: safe.provider,
+        model: safe.model,
+        base_url: safe.base_url,
+      })
+    }
+    return NextResponse.json(shared)
   } catch (err) {
     return toErrorResponse(err)
   }
@@ -66,11 +97,12 @@ export async function GET() {
 /**
  * POST /api/ai/config  (admin+)
  *
- * Upsert the account's AI config. Validates the key with the provider
- * before persisting (mirrors the WhatsApp config verifying with Meta
- * first), then stores the key AES-256-GCM-encrypted. When `api_key` is
- * omitted the existing stored key is reused (the form sends it only
- * when the user re-enters it).
+ * Upsert the account's AI config. In `platform` mode no account key is
+ * required (the provider config comes from server-only env); in `byok`
+ * mode (also the default when `ai_mode` is omitted for old clients) the
+ * key is validated with the provider before persisting and stored
+ * AES-256-GCM-encrypted. When `api_key` is omitted the existing stored
+ * key is reused (the form sends it only when the user re-enters it).
  */
 export async function POST(request: Request) {
   try {
@@ -82,15 +114,18 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') return bad(t('common.invalidRequestBody'))
 
-    const provider = body.provider as AiProvider
-    if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible') {
-      return bad(t('ai.providerInvalid'))
+    // Missing `ai_mode` defaults to BYOK for backward compatibility with
+    // older clients; the current UI sends the selected mode explicitly.
+    const rawMode = body.ai_mode
+    if (
+      rawMode !== undefined &&
+      rawMode !== null &&
+      rawMode !== 'platform' &&
+      rawMode !== 'byok'
+    ) {
+      return bad(t('ai.aiModeInvalid'))
     }
-    const model = typeof body.model === 'string' ? body.model.trim() : ''
-    if (!model) return bad(t('ai.modelRequired'))
-
-    const baseUrlProvided = 'base_url' in body
-    const requestedBaseUrl = typeof body.base_url === 'string' ? body.base_url.trim() : ''
+    const aiMode: AiMode = rawMode === 'platform' ? 'platform' : 'byok'
 
     const systemPrompt =
       typeof body.system_prompt === 'string' && body.system_prompt.trim()
@@ -140,69 +175,106 @@ export async function POST(request: Request) {
       .eq('account_id', accountId)
       .maybeSingle()
 
-    let apiKeyPlain: string
+    let provider: AiProvider
+    let model: string
     let baseUrl: string | null = null
-    if (provider === 'openai_compatible') {
-      const candidate = baseUrlProvided
-        ? requestedBaseUrl
-        : existing?.provider === 'openai_compatible'
-          ? (existing.base_url ?? '').trim()
-          : ''
-      if (!candidate) return bad(t('ai.baseUrlRequired'))
-      try {
-        normalizeOpenAiCompatibleBaseUrl(candidate)
-      } catch (err) {
-        return bad(err instanceof AiError ? err.message : t('ai.baseUrlInvalid'))
-      }
-      baseUrl = candidate
-    }
-    if (rawKey) {
-      apiKeyPlain = rawKey
-    } else if (existing?.api_key && canReuseStoredAiKey(existing, provider, baseUrl)) {
-      try {
-        apiKeyPlain = decrypt(existing.api_key)
-      } catch {
-        return bad(t('ai.storedKeyReenter'))
-      }
+    let encryptedKey: string | null = null
+
+    if (aiMode === 'platform') {
+      // Platform mode needs no account key: the provider config comes
+      // from server-only env. Verify platform availability, never expose
+      // or validate the platform key against the client's input.
+      const platform = loadPlatformAiConfig()
+      if (!platform) return bad(t('ai.platformNotConfigured'))
+      provider = platform.provider
+      model = platform.model
+      baseUrl = platform.baseUrl
     } else {
-      return bad(t('ai.apiKeyRequired'))
-    }
+      const requestedProvider = body.provider as AiProvider
+      if (
+        requestedProvider !== 'openai' &&
+        requestedProvider !== 'anthropic' &&
+        requestedProvider !== 'openai_compatible'
+      ) {
+        return bad(t('ai.providerInvalid'))
+      }
+      provider = requestedProvider
+      model = typeof body.model === 'string' ? body.model.trim() : ''
+      if (!model) return bad(t('ai.modelRequired'))
 
-    // Only spend a provider round-trip when the credentials that affect
-    // reachability actually changed. A save that just flips a toggle or
-    // edits the system prompt on an existing, already-validated config
-    // skips the call — no wasted token/latency on the account's key.
-    const credentialsChanged =
-      !existing ||
-      rawKey !== '' ||
-      provider !== existing.provider ||
-      model !== existing.model ||
-      baseUrl !== (existing.base_url ?? null)
+      const baseUrlProvided = 'base_url' in body
+      const requestedBaseUrl =
+        typeof body.base_url === 'string' ? body.base_url.trim() : ''
 
-    if (credentialsChanged) {
-      try {
-        await validateAiCredentials({
-          provider,
-          model,
-          apiKey: apiKeyPlain,
-          baseUrl,
-          systemPrompt,
-          isActive,
-          autoReplyEnabled,
-          autoReplyMaxPerConversation: maxPer,
-          handoffAgentId: null,
-          embeddingsApiKey: null,
-        })
-      } catch (err) {
-        if (err instanceof AiError) {
-          return NextResponse.json(
-            { error: err.message, code: err.code },
-            { status: 400 },
+      let apiKeyPlain: string
+      if (provider === 'openai_compatible') {
+        const candidate = baseUrlProvided
+          ? requestedBaseUrl
+          : existing?.provider === 'openai_compatible'
+            ? (existing.base_url ?? '').trim()
+            : ''
+        if (!candidate) return bad(t('ai.baseUrlRequired'))
+        try {
+          normalizeOpenAiCompatibleBaseUrl(candidate)
+        } catch (err) {
+          return bad(
+            err instanceof AiError ? err.message : t('ai.baseUrlInvalid'),
           )
         }
-        console.error('[ai/config POST] validation error:', err)
-        return bad(t('ai.validateWithProviderFailed'))
+        baseUrl = candidate
       }
+      if (rawKey) {
+        apiKeyPlain = rawKey
+      } else if (
+        existing?.api_key &&
+        canReuseStoredAiKey(existing, provider, baseUrl)
+      ) {
+        try {
+          apiKeyPlain = decrypt(existing.api_key)
+        } catch {
+          return bad(t('ai.storedKeyReenter'))
+        }
+      } else {
+        return bad(t('ai.apiKeyRequired'))
+      }
+
+      // Only spend a provider round-trip when the credentials that affect
+      // reachability actually changed. A save that just flips a toggle or
+      // edits the system prompt on an existing, already-validated config
+      // skips the call — no wasted token/latency on the account's key.
+      const credentialsChanged =
+        !existing ||
+        rawKey !== '' ||
+        provider !== existing.provider ||
+        model !== existing.model ||
+        baseUrl !== (existing.base_url ?? null)
+
+      if (credentialsChanged) {
+        try {
+          await validateAiCredentials({
+            provider,
+            model,
+            apiKey: apiKeyPlain,
+            baseUrl,
+            systemPrompt,
+            isActive,
+            autoReplyEnabled,
+            autoReplyMaxPerConversation: maxPer,
+            handoffAgentId: null,
+            embeddingsApiKey: null,
+          })
+        } catch (err) {
+          if (err instanceof AiError) {
+            return NextResponse.json(
+              { error: err.message, code: err.code },
+              { status: 400 },
+            )
+          }
+          console.error('[ai/config POST] validation error:', err)
+          return bad(t('ai.validateWithProviderFailed'))
+        }
+      }
+      if (rawKey) encryptedKey = encrypt(rawKey)
     }
 
     // Validate a new embeddings key before storing (a cheap 1-input
@@ -222,8 +294,8 @@ export async function POST(request: Request) {
       }
     }
 
-    const encryptedKey = rawKey ? encrypt(rawKey) : null
     const shared: Record<string, unknown> = {
+      ai_mode: aiMode,
       provider,
       model,
       base_url: baseUrl,
@@ -242,9 +314,17 @@ export async function POST(request: Request) {
     }
 
     if (existing) {
+      // Platform mode clears any stored BYOK chat key: the account is no
+      // longer using it (switching back to BYOK asks for it again).
+      const patch =
+        aiMode === 'platform'
+          ? { ...shared, api_key: null }
+          : encryptedKey
+            ? { ...shared, api_key: encryptedKey }
+            : shared
       const { error: upErr } = await supabase
         .from('ai_configs')
-        .update(encryptedKey ? { ...shared, api_key: encryptedKey } : shared)
+        .update(patch)
         .eq('account_id', accountId)
       if (upErr) {
         console.error('[ai/config POST] update error:', upErr)
@@ -257,7 +337,8 @@ export async function POST(request: Request) {
       const { error: insErr } = await supabase.from('ai_configs').insert({
         account_id: accountId,
         created_by: userId,
-        api_key: encryptedKey, // guaranteed non-null: rawKey required when no existing row
+        // BYOK guarantees a key here; platform mode stores NULL.
+        api_key: aiMode === 'byok' ? encryptedKey : null,
         ...shared,
       })
       if (insErr) {
