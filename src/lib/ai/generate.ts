@@ -87,6 +87,18 @@ export interface GenerateArgs {
    * model (bounded retry), never into a crashed generation.
    */
   executeTool?: ExecuteToolFn
+  /**
+   * Output-token cap for this call. Optional — defaults to
+   * `MAX_OUTPUT_TOKENS` (1024) for customer replies; background jobs
+   * like the rolling summary pass a smaller cap (300).
+   */
+  maxOutputTokens?: number
+  /**
+   * Per-call timeout override in ms (still capped by
+   * `aiRequestTimeoutMs()`). Background memory jobs use it to stay
+   * inside the webhook after() budget.
+   */
+  timeoutMs?: number
 }
 
 /** Sum two usage reports; null only when both are null (the tool loop
@@ -157,7 +169,12 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     }
   }
 
-  const timeoutMs = aiRequestTimeoutMs()
+  const timeoutMs =
+    args.timeoutMs !== undefined &&
+    Number.isFinite(args.timeoutMs) &&
+    args.timeoutMs > 0
+      ? Math.min(args.timeoutMs, aiRequestTimeoutMs())
+      : aiRequestTimeoutMs()
   const toolsActive =
     Boolean(args.tools && args.tools.length > 0) &&
     typeof args.executeTool === 'function'
@@ -208,6 +225,9 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       baseUrl: cfg.baseUrl,
       messages: msgs,
       timeoutMs: timeoutForCall,
+      ...(args.maxOutputTokens !== undefined
+        ? { maxOutputTokens: args.maxOutputTokens }
+        : {}),
       ...(withTools && toolsActive ? { tools: args.tools } : {}),
     })
 

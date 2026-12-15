@@ -78,7 +78,7 @@ export async function generateOpenAiCompatible(
           { role: 'system', content: systemPrompt },
           ...toOpenAiWireMessages(mergeConsecutive(messages)),
         ],
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: args.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
         // Sin tools el payload NO lleva estas claves — idéntico al
         // formato histórico (cero regresión con gateways BYOK).
         // parallel_tool_calls:false — ver comentario en openai.ts (J2

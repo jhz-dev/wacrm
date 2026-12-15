@@ -27,6 +27,8 @@ export interface ProviderArgs {
   /** Tool definitions to offer the model this call (T4.4). Undefined /
     *  empty → payload byte-identical to the pre-tools wire format. */
   tools?: ToolDefinition[]
+  /** Optional output cap; adapters fall back to MAX_OUTPUT_TOKENS. */
+  maxOutputTokens?: number
 }
 
 /**

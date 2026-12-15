@@ -56,7 +56,7 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
           { role: 'system', content: systemPrompt },
           ...toOpenAiWireMessages(mergeConsecutive(messages)),
         ],
-        max_completion_tokens: MAX_OUTPUT_TOKENS,
+        max_completion_tokens: args.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
         // Sin tools el payload NO lleva estas claves — idéntico byte a
         // byte al formato histórico (cero regresión).
         // parallel_tool_calls:false — un tool_call por respuesta: acota

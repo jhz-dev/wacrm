@@ -17,6 +17,10 @@ const tablesWithoutDomainData = new Set([
   // 064: transient 3DS checkout state (expires in 1 hour) — not
   // commercial history like subscriptions/invoices.
   "checkout_sessions",
+  // 087: contact facts cascade from contacts(id), and redeem_invitation
+  // already refuses to delete an old account with any contact rows —
+  // memory cannot exist without a contact to guard.
+  "ai_contact_memory",
 ]);
 
 function accountScopedTables(): Set<string> {

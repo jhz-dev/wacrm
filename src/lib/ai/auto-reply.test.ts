@@ -4,7 +4,9 @@ import type { AiConfig } from './types'
 // Shared, hoisted mock state so the module mocks can close over it.
 const h = vi.hoisted(() => ({
   loadAiConfig: vi.fn(),
+  buildAgentContext: vi.fn(),
   buildConversationContext: vi.fn(),
+  updateConversationMemory: vi.fn(),
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
@@ -35,7 +37,13 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
-vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
+vi.mock('./context', () => ({
+  buildAgentContext: h.buildAgentContext,
+  buildConversationContext: h.buildConversationContext,
+}))
+vi.mock('./memory', () => ({
+  updateConversationMemory: h.updateConversationMemory,
+}))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/billing/subscription', () => ({ hasModule: h.hasModule }))
@@ -206,6 +214,28 @@ beforeEach(() => {
   h.state.messageUpdateError = null
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
+  h.buildAgentContext.mockImplementation(
+    async (
+      db: unknown,
+      _accountId: string,
+      conversationId: string,
+      _contactId: string,
+      opts?: unknown,
+    ) => ({
+      messages: await h.buildConversationContext(
+        db,
+        conversationId,
+        undefined,
+        opts,
+      ),
+      summary: null,
+      contactFacts: [],
+    }),
+  )
+  h.updateConversationMemory.mockResolvedValue({
+    summarized: false,
+    factsStored: 0,
+  })
   h.retrieveKnowledge.mockResolvedValue([])
   h.generateReply.mockResolvedValue({ text: 'Hello!', handoff: false })
   h.engineSendText.mockResolvedValue({ whatsapp_message_id: 'm1' })
@@ -982,5 +1012,72 @@ describe('dispatchInboundToAiReply — calificación de leads (T4.5)', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.qualifyLead).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchInboundToAiReply — memoria del agente (S3)', () => {
+  it('dispara updateConversationMemory DESPUÉS de enviar la respuesta', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.updateConversationMemory).toHaveBeenCalledTimes(1)
+    expect(h.updateConversationMemory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+      }),
+    )
+    const memArgs = h.updateConversationMemory.mock.calls[0][0] as {
+      startedAt?: number
+    }
+    expect(typeof memArgs.startedAt).toBe('number')
+    expect(h.engineSendText.mock.invocationCallOrder[0]).toBeLessThan(
+      h.updateConversationMemory.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('inyecta summary y contactFacts en el system prompt', async () => {
+    h.buildAgentContext.mockResolvedValueOnce({
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'hello' },
+      ],
+      summary: 'El cliente pidió precios el martes.',
+      contactFacts: ['Prefiere pagos por Nequi'],
+    })
+    await dispatchInboundToAiReply(ARGS)
+    const systemPrompt = h.generateReply.mock.calls[0][0].systemPrompt as string
+    expect(systemPrompt).toContain('El cliente pidió precios el martes.')
+    expect(systemPrompt).toContain('Prefiere pagos por Nequi')
+    // Facts before summary, and both framed as reference data.
+    expect(systemPrompt.indexOf('Prefiere pagos por Nequi')).toBeLessThan(
+      systemPrompt.indexOf('El cliente pidió precios el martes.'),
+    )
+  })
+
+  it('un fallo de memoria NO rompe el dispatch ni la respuesta ya enviada', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.updateConversationMemory.mockRejectedValue(new Error('memory exploded'))
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('memory update failed'),
+      'memory exploded',
+    )
+    warn.mockRestore()
+  })
+
+  it('en handoff (sin respuesta enviada) NO corre memoria', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+  })
+
+  it('en early-return por newer-inbound NO corre memoria', async () => {
+    h.state.latestInbound = [{ message_id: 'wamid.mas-nuevo' }]
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
   })
 })
