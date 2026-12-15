@@ -451,6 +451,54 @@ BEGIN
     RAISE EXCEPTION
       'notifications_type_check does not allow ai_quota_exhausted — migration 089 did not apply';
   END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_conversation_usage'
+      AND column_name = 'replies'
+      AND data_type = 'integer'
+      AND is_nullable = 'NO'
+      AND column_default = '0'
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage.replies is missing or not integer NOT NULL DEFAULT 0 — migration 091 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_conversation_usage_replies_check')
+     ) NOT LIKE '%replies >= 0%' THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage_replies_check is missing — migration 091 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'conversations'
+      AND column_name = 'ai_quota_paused_period'
+      AND data_type = 'date'
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'conversations.ai_quota_paused_period is missing — migration 091 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%ai_quota_paused_period%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%u.replies%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%ai_quota_paused_period = v_period%' THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota is missing monthly per-conversation replies or quota-pause period — migration 091 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%SET replies = GREATEST(replies - 1, 0)%'
+     OR pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%AND replies <= 0%' THEN
+    RAISE EXCEPTION
+      'release_ai_reply_quota is missing monthly replies compensation — migration 091 did not apply';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END
