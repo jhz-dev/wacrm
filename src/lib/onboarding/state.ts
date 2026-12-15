@@ -13,7 +13,9 @@
 //    desconecta después; la detección se autocorrige.
 //  - El paso vertical sí persiste (`vertical` + `completedAt`): la
 //    elección dispara seed de KB + clonado de plantilla y no debe
-//    repetirse.
+//    repetirse. El flujo nuevo agrega `businessPending: true` para
+//    retomar "Tu negocio" tras un reload; cuentas legacy (vertical +
+//    completedAt sin marker) conservan el cierre histórico.
 //  - El paso business (S4) persiste `businessDescription`,
 //    `businessProfile`, `websiteUrl`, `knowledgeDocIds` y
 //    `kbCapturedAt`; su `done` sale de `kbCapturedAt`. Las claves son
@@ -47,6 +49,11 @@ export interface OnboardingState {
   skipped?: boolean;
   /** ISO del cierre (vertical confirmada o skip). */
   completedAt?: string;
+  /** Vertical confirmada por el flujo nuevo con el paso business
+   *  todavía pendiente: distingue cuentas nuevas (que deben retomar en
+   *  "Tu negocio" tras un reload) de cuentas legacy (vertical +
+   *  completedAt sin marker, que siguen cerrando en pantalla final). */
+  businessPending?: boolean;
   /** Descripción libre del negocio capturada en el paso business. */
   businessDescription?: string;
   /** Respuestas del Q&A guiado del paso business. */
@@ -112,6 +119,7 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   if (obj.skipped === true) state.skipped = true;
   const completedAt = optionalString(obj.completedAt);
   if (completedAt !== undefined) state.completedAt = completedAt;
+  if (obj.businessPending === true) state.businessPending = true;
 
   const businessDescription = optionalString(obj.businessDescription);
   if (
@@ -166,12 +174,20 @@ export function withVerticalCompleted(
   nowIso: string,
 ): OnboardingState {
   const trimmed = businessName.trim();
-  return {
+  const next: OnboardingState = {
     ...state,
     vertical,
     ...(trimmed.length > 0 ? { businessName: trimmed } : {}),
     completedAt: nowIso,
   };
+  // Cuenta nueva: el paso business queda pendiente hasta capturarlo
+  // (o skipear). Si ya había captura previa, el marker no aplica.
+  if (next.kbCapturedAt === undefined) {
+    next.businessPending = true;
+  } else {
+    delete next.businessPending;
+  }
+  return next;
 }
 
 /** Transición pura: paso business capturado y documentos creados. */
@@ -192,7 +208,7 @@ export function withBusinessCaptured(
     ...(state.knowledgeDocIds ?? []),
     ...docIds,
   ]);
-  return {
+  const next: OnboardingState = {
     ...state,
     ...(description !== undefined &&
     description.length <= BUSINESS_DESCRIPTION_MAX
@@ -205,6 +221,8 @@ export function withBusinessCaptured(
     ...(mergedIds !== undefined ? { knowledgeDocIds: mergedIds } : {}),
     kbCapturedAt: nowIso,
   };
+  delete next.businessPending;
+  return next;
 }
 
 function sanitizeProfileForState(profile: BusinessProfile): BusinessProfile {
@@ -232,6 +250,18 @@ export function withSkipped(
   state: OnboardingState,
   nowIso: string,
 ): OnboardingState {
-  if (state.vertical !== undefined || state.skipped === true) return state;
-  return { ...state, skipped: true, completedAt: nowIso };
+  if (state.skipped === true) return state;
+  // El flujo nuevo con businessPending todavía NO cerró el wizard: el
+  // skip sí lo cierra y limpia el marker. Una vertical legacy (sin
+  // marker) mantiene el no-op histórico.
+  if (state.vertical !== undefined && state.businessPending !== true) {
+    return state;
+  }
+  const next: OnboardingState = {
+    ...state,
+    skipped: true,
+    completedAt: nowIso,
+  };
+  delete next.businessPending;
+  return next;
 }
