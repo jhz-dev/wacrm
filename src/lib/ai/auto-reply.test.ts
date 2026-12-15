@@ -42,6 +42,8 @@ const h = vi.hoisted(() => ({
     notificationInserts: [] as Record<string, unknown>[],
     admins: [] as { user_id: string }[],
     ownerUserId: null as string | null,
+    usageInserts: [] as Record<string, unknown>[],
+    usageInsertError: null as { message: string } | null,
   },
 }))
 
@@ -135,6 +137,14 @@ vi.mock('./admin-client', () => ({
           },
         }
         return chain
+      }
+      if (table === 'ai_usage_log') {
+        return {
+          insert: (row: Record<string, unknown>) => {
+            h.state.usageInserts.push(row)
+            return Promise.resolve({ error: h.state.usageInsertError })
+          },
+        }
       }
       if (table === 'notifications') {
         const filters: {
@@ -316,6 +326,8 @@ beforeEach(() => {
   h.state.notificationInserts = []
   h.state.admins = [{ user_id: 'admin-1' }]
   h.state.ownerUserId = null
+  h.state.usageInserts = []
+  h.state.usageInsertError = null
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.buildAgentContext.mockImplementation(
@@ -1412,5 +1424,217 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
       'increment_usage',
       'claim_ai_reply_slot',
     ])
+  })
+})
+
+describe('dispatchInboundToAiReply — pipeline + guardrail wiring (S6b)', () => {
+  const USAGE_1 = { promptTokens: 10, completionTokens: 5, totalTokens: 15 }
+  const USAGE_2 = { promptTokens: 20, completionTokens: 8, totalTokens: 28 }
+
+  it('runs the shared pipeline: guardrail retries once and sends the grounded reply', async () => {
+    h.retrieveKnowledge.mockResolvedValue(['Plan básico: $50.000 COP.'])
+    h.generateReply
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $150.000.',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'm1',
+      })
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $50.000.',
+        handoff: false,
+        usage: USAGE_2,
+        modelUsed: 'm2',
+      })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    const retryPrompt = h.generateReply.mock.calls[1][0].systemPrompt as string
+    expect(retryPrompt).toContain('PRICE GUARDRAIL')
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'El plan cuesta $50.000.' }),
+    )
+    expect(h.state.updates).toHaveLength(0)
+    // Usage log carries the final model attribution and the summed tokens
+    // of both provider calls (initial + strict retry).
+    expect(h.state.usageInserts).toHaveLength(1)
+    expect(h.state.usageInserts[0]).toMatchObject({
+      account_id: 'acct-1',
+      conversation_id: 'conv-1',
+      mode: 'auto_reply',
+      provider: 'openai',
+      model: 'm2',
+      prompt_tokens: USAGE_1.promptTokens + USAGE_2.promptTokens,
+      completion_tokens:
+        USAGE_1.completionTokens + USAGE_2.completionTokens,
+      total_tokens: USAGE_1.totalTokens + USAGE_2.totalTokens,
+    })
+    // Legacy metering still counts exactly once on the successful send.
+    expect(
+      h.state.rpcCalls.filter((c) => c.name === 'increment_usage'),
+    ).toHaveLength(1)
+  })
+
+  it('hands off (disable + summary + no send) when an unsupported price persists', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.retrieveKnowledge.mockResolvedValue(['Plan básico: $50.000 COP.'])
+    h.generateReply
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $150.000.',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'm1',
+      })
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $180.000.',
+        handoff: false,
+        usage: USAGE_2,
+        modelUsed: 'm2',
+      })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+    })
+    expect(h.state.updatePayload?.ai_handoff_summary).toContain(
+      'AI agent handed off',
+    )
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('hands off when the model quotes a memory amount not backed by active KB (contradiction)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.buildAgentContext.mockResolvedValueOnce({
+      messages: [{ role: 'user', content: '¿Cuánto cuesta?' }],
+      summary: null,
+      contactFacts: ['El cliente dice que el plan cuesta $80.000'],
+    })
+    h.retrieveKnowledge.mockResolvedValue(['Plan básico: $50.000 COP.'])
+    h.generateReply.mockResolvedValue({
+      text: 'El plan cuesta $80.000.',
+      handoff: false,
+      usage: USAGE_1,
+      modelUsed: 'm1',
+    })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    // Contact facts are data, never price authority: the guardrail flags
+    // $80.000 on the first reply and again after the strict retry.
+    expect(h.generateReply).toHaveBeenCalledTimes(2)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+    })
+    warn.mockRestore()
+  })
+
+  it('guardrail handoff releases the quota reservation when enforcement is on (no bot answer counted)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    h.state.quotaResult = {
+      allowed: true,
+      reason: 'allowed',
+      period: currentPeriodKey(),
+      messages_used: 1,
+      messages_limit: 500,
+      conversations_used: 1,
+      conversations_limit: 5,
+      conversation_replies: 1,
+      conversation_limit: 100,
+      conversation_counted: true,
+    }
+    h.retrieveKnowledge.mockResolvedValue(['Plan básico: $50.000 COP.'])
+    h.generateReply
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $150.000.',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'm1',
+      })
+      .mockResolvedValueOnce({
+        text: 'El plan cuesta $180.000.',
+        handoff: false,
+        usage: USAGE_2,
+        modelUsed: 'm2',
+      })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'claim_ai_reply_quota',
+        args: { p_account_id: 'acct-1', p_conversation_id: 'conv-1' },
+      },
+      {
+        name: 'release_ai_reply_quota',
+        args: {
+          p_account_id: 'acct-1',
+          p_conversation_id: 'conv-1',
+          p_release_conversation: true,
+        },
+      },
+    ])
+    expect(
+      h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
+    ).toBe(false)
+    expect(h.state.updatePayload).toMatchObject({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+    })
+    warn.mockRestore()
+  })
+
+  it('model-initiated handoff sentinel keeps working with disable reason handoff', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+    })
+  })
+})
+
+describe('dispatchInboundToAiReply — turn attribution logging (S6b)', () => {
+  it('logs providerUsed/sourceUsed/model from the pipeline turn (platform fallback)', async () => {
+    h.loadAiConfig.mockResolvedValue(
+      aiConfig({
+        provider: 'openai_compatible',
+        model: 'primary-model',
+        source: 'platform',
+      }),
+    )
+    h.generateReply.mockResolvedValue({
+      text: 'Hola',
+      handoff: false,
+      usage: { promptTokens: 11, completionTokens: 4, totalTokens: 15 },
+      modelUsed: 'fallback-model',
+      providerUsed: 'anthropic',
+      sourceUsed: 'platform',
+      fallbackUsed: true,
+    })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.state.usageInserts).toHaveLength(1)
+    expect(h.state.usageInserts[0]).toMatchObject({
+      account_id: 'acct-1',
+      conversation_id: 'conv-1',
+      mode: 'auto_reply',
+      provider: 'anthropic',
+      model: 'fallback-model',
+      prompt_tokens: 11,
+      completion_tokens: 4,
+      total_tokens: 15,
+    })
   })
 })

@@ -1,12 +1,8 @@
 import { supabaseAdmin } from './admin-client'
 import { loadAiConfig } from './config'
 import { buildAgentContext } from './context'
-import { retrieveKnowledge } from './knowledge'
-import { generateReply } from './generate'
 import {
   AUDIO_STT_FAILURE_REPLY,
-  buildSystemPrompt,
-  estimateMessagesTokens,
   formatImageTurn,
   formatVoiceTranscript,
 } from './defaults'
@@ -21,7 +17,8 @@ import {
   releaseAiReplyQuota,
 } from './quota'
 import { incrementUsage } from '@/lib/billing/usage'
-import { latestUserMessage, recentUserMessages } from './query'
+import { recentUserMessages } from './query'
+import { runAgentTurn } from './pipeline'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -46,16 +43,7 @@ import {
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { hasModule } from '@/lib/billing/subscription'
 import { qualifyLead } from './qualification'
-import {
-  PAYMENT_LINK_TOOL,
-  executeCreatePaymentLink,
-} from './tools/payment-link'
-import type {
-  AiConfig,
-  ChatMessage,
-  ExecuteToolFn,
-  ToolDefinition,
-} from './types'
+import type { AiConfig, ChatMessage } from './types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -352,82 +340,45 @@ export async function dispatchInboundToAiReply(
       messages.push(await buildImageTurn(db, accountId, inboundImage))
     }
 
-    // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
+    // Shared agent turn pipeline (S6): context+memory+KB retrieval,
+    // system prompt (~6k budget), auto_reply prompt, collections tool
+    // gating, generation (platform fallback included) and the price
+    // guardrail live in `runAgentTurn`. The caller keeps everything
+    // side-effectful: quota, typing/STT/vision, newer-inbound guard,
+    // send, memory update, qualification and usage logging.
+    const hasNewerInboundGuard = inboundMessageId
+      ? () => hasNewerInbound(db, conversationId, inboundMessageId)
+      : undefined
+    const turn = await runAgentTurn({
       db,
       accountId,
-      config,
-      latestUserMessage(messages),
-    )
-
-    const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
+      conversationId,
+      contactId,
       mode: 'auto_reply',
-      knowledge,
-      summary: conversationSummary,
-      contactFacts,
-      // Reserve the tail's share of the ~6k input budget before fitting
-      // the KB excerpts (facts/summary caps are applied first).
-      messageTokens: estimateMessagesTokens(messages),
-    })
-
-    // Collections tooling (T4.4): la tool create_payment_link solo se
-    // ofrece cuando la cuenta tiene el módulo 'collections' activo.
-    // Best-effort FAIL-CLOSED por doble vía: `hasModule` ya devuelve
-    // false ante cualquier error de DB, y el `.catch` cubre un reject
-    // imprevisto — sin certeza NO hay tool (el dispatch sigue idéntico
-    // al histórico). El gating de verdad se re-chequea server-side en
-    // cada ejecución dentro del executor (el modelo nunca lo ve).
-    let tools: ToolDefinition[] | undefined
-    let executeTool: ExecuteToolFn | undefined
-    const collectionsOn = await hasModule(accountId, 'collections').catch(
-      () => false,
-    )
-    if (collectionsOn) {
-      const toolDeps = {
-        db,
-        accountId,
-        conversationId,
-        contactId,
-        senderUserId: configOwnerUserId,
-        inboundMessageId: inboundMessageId ?? null,
-        // J2 FIX 5: el mismo guard del envío normal, inyectado para que
-        // la tool no cree un link (ni escriba al chat) cuando el cliente
-        // ya mandó otro mensaje y este turno quedó obsoleto. Sin wamid
-        // no hay contra qué comparar → se omite (comportamiento J1).
-        ...(inboundMessageId
-          ? {
-              hasNewerInbound: () =>
-                hasNewerInbound(db, conversationId, inboundMessageId),
-            }
-          : {}),
-      }
-      tools = [PAYMENT_LINK_TOOL]
-      executeTool = (name, args) =>
-        executeCreatePaymentLink(toolDeps, name, args)
-    }
-
-    const { text, handoff, usage, modelUsed } = await generateReply({
       config,
-      systemPrompt,
-      messages,
-      tools,
-      executeTool,
+      contextOverride: {
+        messages,
+        summary: conversationSummary,
+        contactFacts,
+      },
+      configOwnerUserId,
+      inboundMessageId: inboundMessageId ?? null,
+      ...(hasNewerInboundGuard ? { hasNewerInbound: hasNewerInboundGuard } : {}),
     })
+    const { text, handoff, usage } = turn
 
-    // Record token spend on the account's BYO key. Fire-and-forget so it
-    // never adds latency to the customer-facing send: `logAiUsage`
-    // swallows its own errors, so the floating promise can't reject.
-    // Logged regardless of handoff — the provider call happened either
-    // way. FIX 3: `modelUsed`, not `config.model` — an image turn may
-    // have been routed to the vision fallback, and the log must name the
-    // model that actually burned the tokens.
+    // Record token spend with the ACTUAL attribution of the turn
+    // (provider/model served, fallback aware; guardrail retries are
+    // summed by the pipeline). Fire-and-forget so it never adds latency
+    // to the customer-facing send: `logAiUsage` swallows its own
+    // errors, so the floating promise can't reject. Logged regardless
+    // of handoff — the provider call happened either way.
     void logAiUsage(db, {
       accountId,
       conversationId,
       mode: 'auto_reply',
-      provider: config.provider,
-      model: modelUsed,
+      provider: turn.provider,
+      model: turn.model,
       usage,
     })
 

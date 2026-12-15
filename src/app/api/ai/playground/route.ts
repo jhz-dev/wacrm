@@ -2,10 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
-import { retrieveKnowledge } from '@/lib/ai/knowledge'
-import { generateReply } from '@/lib/ai/generate'
-import { buildSystemPrompt } from '@/lib/ai/defaults'
-import { latestUserMessage } from '@/lib/ai/query'
+import { runAgentTurn } from '@/lib/ai/pipeline'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
 
@@ -77,20 +74,22 @@ export async function POST(request: Request) {
       )
     }
 
-    const knowledge = await retrieveKnowledge(
-      supabase,
+    // Shared agent turn pipeline (S6): stateless playground mode — the
+    // client transcript is the only conversation input (no DB memory or
+    // contact facts), KB retrieval still applies, and no tools, quota,
+    // usage counters or memory writes run.
+    const turn = await runAgentTurn({
+      db: supabase,
       accountId,
+      mode: 'playground',
       config,
-      latestUserMessage(messages),
-    )
-    const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
-      mode: 'auto_reply',
-      knowledge,
+      messagesOverride: messages,
     })
-
-    const { text, handoff } = await generateReply({ config, systemPrompt, messages })
-    return NextResponse.json({ reply: text, handoff })
+    return NextResponse.json({
+      reply: turn.text,
+      handoff: turn.handoff,
+      needsReview: turn.needsReview,
+    })
   } catch (err) {
     if (err instanceof AiError) {
       return NextResponse.json(
