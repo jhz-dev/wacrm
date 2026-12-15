@@ -2362,6 +2362,7 @@
       "reindexFailed": "재색인에 실패했습니다.",
       "reindexWithFailures": "문서 {total}개 중 {reindexed}개를 재색인했습니다. {failedCount}개 실패: {titles}. 재색인을 사용해 다시 시도하세요.",
       "reindexKeywordOnly": "문서 {count}개를 재색인했지만 {keywordOnlyCount}개는 키워드로만 검색할 수 있습니다(의미 기반 색인 실패). 재색인을 사용해 다시 시도하세요.",
+      "reindexNeeded": "문서 {count}개가 다른 임베딩 모델로 색인되었습니다. 재색인을 사용해 업데이트하세요.",
       "title": "지식베이스",
       "description": "FAQ, 정책, 제품 정보를 추가하세요. 어시스턴트가 초안 작성과 자동 응답 시 관련된 부분을 검색해 인계 대신 직접 답변할 수 있습니다.{searchType}",
       "semanticSearchOn": " 의미 기반 검색이 켜져 있습니다 (임베딩 키 설정됨).",
@@ -2763,7 +2764,8 @@
       "apiError": "{provider} API 오류 ({status})",
       "embeddingsMalformed": "임베딩 응답 형식이 올바르지 않습니다.",
       "embeddingsMissingIndices": "임베딩 응답에 결과 인덱스가 없습니다.",
-      "embeddingsMissingVector": "임베딩 응답에 벡터가 누락되었습니다."
+      "embeddingsMissingVector": "임베딩 응답에 벡터가 누락되었습니다.",
+      "embeddingsDimMismatch": "임베딩 제공자가 {actual}차원을 반환했습니다. 예상: {expected}차원."
     },
     "tags": {
       "verifyFailed": "연락처 태그 소유권을 확인할 수 없습니다",
@@ -3051,6 +3053,8 @@
       "validateWithProviderFailed": "제공자에서 API 키를 확인할 수 없습니다.",
       "embeddingsKeyError": "임베딩 키: {message}",
       "validateEmbeddingsFailed": "임베딩 키를 확인할 수 없습니다.",
+      "embeddingModelInvalid": "embedding_model은 비워 둘 수 없습니다",
+      "embeddingDimsInvalid": "embedding_dims는 1에서 16000 사이의 정수여야 합니다",
       "saveConfigFailed": "AI 설정을 저장하지 못했습니다",
       "deleteConfigFailed": "AI 설정을 삭제하지 못했습니다",
       "conversationIdRequired": "conversation_id는 필수입니다",

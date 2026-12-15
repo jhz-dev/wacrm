@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   isPlatformAiEnabled,
   loadPlatformAiConfig,
+  loadPlatformEmbeddingsConfig,
   loadPlatformFallbackConfig,
   platformConfigured,
 } from './platform'
@@ -17,6 +18,10 @@ const ENV_KEYS = [
   'AI_PLATFORM_FALLBACK_BASE_URL',
   'AI_PLATFORM_FALLBACK_MODEL',
   'AI_PLATFORM_FALLBACK_API_KEY',
+  'AI_EMBEDDINGS_API_KEY',
+  'AI_EMBEDDINGS_BASE_URL',
+  'AI_EMBEDDINGS_MODEL',
+  'AI_EMBEDDINGS_DIMS',
 ]
 
 beforeEach(() => {
@@ -138,5 +143,61 @@ describe('loadPlatformFallbackConfig', () => {
     const config = loadPlatformFallbackConfig()
     expect(config!.baseUrl).toBe('https://8.8.8.8/v1')
     expect(config!.model).toBe('fb-model')
+  })
+})
+
+describe('loadPlatformEmbeddingsConfig', () => {
+  it('returns null when the feature flag is off even with a key', () => {
+    process.env.NAN_API_KEY = 'nan-key'
+    expect(loadPlatformEmbeddingsConfig()).toBeNull()
+  })
+
+  it('returns defaults (NaN / qwen3-embedding / 4096) when enabled with a key', () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    expect(loadPlatformEmbeddingsConfig()).toEqual({
+      baseUrl: 'https://api.nan.builders/v1',
+      apiKey: 'nan-key',
+      model: 'qwen3-embedding',
+      dimensions: 4096,
+    })
+  })
+
+  it('resolves key priority AI_EMBEDDINGS_API_KEY → NAN_API_KEY → AI_PLATFORM_API_KEY', () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.AI_PLATFORM_API_KEY = 'platform-key'
+    expect(loadPlatformEmbeddingsConfig()!.apiKey).toBe('platform-key')
+    process.env.NAN_API_KEY = 'nan-key'
+    expect(loadPlatformEmbeddingsConfig()!.apiKey).toBe('nan-key')
+    process.env.AI_EMBEDDINGS_API_KEY = 'emb-key'
+    expect(loadPlatformEmbeddingsConfig()!.apiKey).toBe('emb-key')
+  })
+
+  it('honors AI_EMBEDDINGS_BASE_URL/MODEL/DIMS and base URL fallback', () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    process.env.AI_PLATFORM_BASE_URL = 'https://gateway.example/v1/'
+    expect(loadPlatformEmbeddingsConfig()!.baseUrl).toBe('https://gateway.example/v1')
+    process.env.AI_EMBEDDINGS_BASE_URL = 'https://emb.example/v1'
+    process.env.AI_EMBEDDINGS_MODEL = 'custom-embed'
+    process.env.AI_EMBEDDINGS_DIMS = '1024'
+    expect(loadPlatformEmbeddingsConfig()).toEqual({
+      baseUrl: 'https://emb.example/v1',
+      apiKey: 'nan-key',
+      model: 'custom-embed',
+      dimensions: 1024,
+    })
+  })
+
+  it('ignores invalid dims/base URL', () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    process.env.AI_EMBEDDINGS_DIMS = 'abc'
+    expect(loadPlatformEmbeddingsConfig()).toBeNull()
+    process.env.AI_EMBEDDINGS_DIMS = '1024'
+    process.env.AI_EMBEDDINGS_BASE_URL = 'not-a-url'
+    expect(loadPlatformEmbeddingsConfig()).toBeNull()
+    spy.mockRestore()
   })
 })

@@ -2362,6 +2362,7 @@
       "reindexFailed": "Falha ao reindexar.",
       "reindexWithFailures": "{reindexed} de {total} documento(s) reindexado(s). {failedCount} falharam: {titles}. Use Reindexar para tentar novamente.",
       "reindexKeywordOnly": "{count} documento(s) reindexado(s), mas {keywordOnlyCount} só podem ser encontrados por palavra-chave (a indexação semântica falhou). Use Reindexar para tentar novamente.",
+      "reindexNeeded": "{count} documento(s) foram indexados com outro modelo de embeddings. Use Reindexar para atualizá-los.",
       "title": "Base de conhecimento",
       "description": "Adicione FAQs, políticas ou detalhes de produtos. O assistente recupera os trechos relevantes ao redigir e responder automaticamente, para responder em vez de transferir.{searchType}",
       "semanticSearchOn": " A busca semântica está ativa (chave de embeddings definida).",
@@ -2763,7 +2764,8 @@
       "apiError": "Erro na API de {provider} ({status})",
       "embeddingsMalformed": "A resposta de embeddings veio malformada.",
       "embeddingsMissingIndices": "A resposta de embeddings não trouxe os índices dos resultados.",
-      "embeddingsMissingVector": "A resposta de embeddings está sem um vetor."
+      "embeddingsMissingVector": "A resposta de embeddings está sem um vetor.",
+      "embeddingsDimMismatch": "O provedor de embeddings retornou {actual} dimensões; esperado {expected}."
     },
     "tags": {
       "verifyFailed": "Não foi possível verificar a propriedade do contato e da tag",
@@ -3051,6 +3053,8 @@
       "validateWithProviderFailed": "Não foi possível validar a chave de API com o provedor.",
       "embeddingsKeyError": "Chave de embeddings: {message}",
       "validateEmbeddingsFailed": "Não foi possível validar a chave de embeddings.",
+      "embeddingModelInvalid": "embedding_model não pode ficar vazio",
+      "embeddingDimsInvalid": "embedding_dims deve ser um inteiro positivo até 16000",
       "saveConfigFailed": "Falha ao salvar a configuração de IA",
       "deleteConfigFailed": "Falha ao excluir a configuração de IA",
       "conversationIdRequired": "conversation_id é obrigatório",

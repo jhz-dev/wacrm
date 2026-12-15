@@ -2362,6 +2362,7 @@
       "reindexFailed": "Error al reindexar.",
       "reindexWithFailures": "Se reindexaron {reindexed} de {total} documento(s). {failedCount} fallaron: {titles}. Usa Reindexar para reintentar.",
       "reindexKeywordOnly": "Se reindexaron {count} documento(s), pero {keywordOnlyCount} solo se pueden encontrar por palabra clave (la indexación semántica falló). Usa Reindexar para reintentar.",
+      "reindexNeeded": "{count} documento(s) se indexaron con otro modelo de embeddings. Usa Reindexar para actualizarlos.",
       "title": "Base de conocimiento",
       "description": "Agrega preguntas frecuentes, políticas o detalles de productos. El asistente recupera los fragmentos relevantes al redactar y responder automáticamente, para poder responder en lugar de derivar.{searchType}",
       "semanticSearchOn": " La búsqueda semántica está activada (clave de embeddings configurada).",
@@ -2763,7 +2764,8 @@
       "apiError": "Error de la API de {provider} ({status})",
       "embeddingsMalformed": "La respuesta de embeddings tenía un formato incorrecto.",
       "embeddingsMissingIndices": "A la respuesta de embeddings le faltaban los índices de resultados.",
-      "embeddingsMissingVector": "A la respuesta de embeddings le falta un vector."
+      "embeddingsMissingVector": "A la respuesta de embeddings le falta un vector.",
+      "embeddingsDimMismatch": "El proveedor de embeddings devolvió {actual} dimensiones; se esperaban {expected}."
     },
     "tags": {
       "verifyFailed": "No se pudo verificar la propiedad del contacto y la etiqueta",
@@ -3051,6 +3053,8 @@
       "validateWithProviderFailed": "No se pudo validar la clave de API con el proveedor.",
       "embeddingsKeyError": "Clave de embeddings: {message}",
       "validateEmbeddingsFailed": "No se pudo validar la clave de embeddings.",
+      "embeddingModelInvalid": "embedding_model no puede estar vacío",
+      "embeddingDimsInvalid": "embedding_dims debe ser un entero positivo hasta 16000",
       "saveConfigFailed": "Error al guardar la configuración de IA",
       "deleteConfigFailed": "Error al eliminar la configuración de IA",
       "conversationIdRequired": "conversation_id es obligatorio",

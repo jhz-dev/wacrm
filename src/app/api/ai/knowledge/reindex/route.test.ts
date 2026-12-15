@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   docs: [] as { id: string; content: string }[],
   corrupt: false,
+  embeddings: null as Record<string, unknown> | null,
   ingest: vi.fn(),
 }))
 
@@ -35,7 +36,10 @@ vi.mock('@/lib/auth/account', () => ({
 }))
 
 vi.mock('@/lib/ai/config', () => ({
-  loadEmbeddingsKey: async () => ({ key: 'sk-embed', corrupt: h.corrupt }),
+  resolveEmbeddingsConfig: async () => ({
+    config: h.embeddings,
+    corrupt: h.corrupt,
+  }),
 }))
 
 vi.mock('@/lib/ai/knowledge', () => ({ ingestDocument: h.ingest }))
@@ -50,6 +54,12 @@ function reindex() {
 beforeEach(() => {
   __resetRateLimitForTests()
   h.corrupt = false
+  h.embeddings = {
+    baseUrl: 'https://api.nan.builders/v1',
+    apiKey: 'sk-embed',
+    model: 'qwen3-embedding',
+    dimensions: 4096,
+  }
   h.docs = [
     { id: 'doc-1', content: 'one' },
     { id: 'doc-2', content: 'two' },
@@ -107,5 +117,25 @@ describe('POST /api/ai/knowledge/reindex', () => {
     const res = await reindex()
     expect(h.ingest).not.toHaveBeenCalled()
     expect(res.body).toMatchObject({ success: false, reindexed: 0 })
+  })
+
+  it('passes the resolved embeddings config to every ingest', async () => {
+    await reindex()
+    expect(h.ingest).toHaveBeenCalledTimes(3)
+    for (const call of h.ingest.mock.calls) {
+      expect(call[2]).toEqual({ embeddings: h.embeddings })
+    }
+  })
+
+  it('still re-chunks lexically when no embeddings config is available', async () => {
+    h.embeddings = null
+    h.ingest.mockResolvedValue({ keywordOnly: true, embedError: null })
+    const res = await reindex()
+    expect(h.ingest).toHaveBeenCalledTimes(3)
+    expect(res.body).toMatchObject({
+      success: true,
+      reindexed: 3,
+      keyword_only: ['doc-1', 'doc-2', 'doc-3'],
+    })
   })
 })

@@ -3,6 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   stored: null as Record<string, unknown> | null,
   validateCalls: [] as { provider: string; apiKey: string; baseUrl: string | null }[],
+  embedCalls: [] as {
+    baseUrl: string
+    apiKey: string
+    model: string
+    dimensions: number
+  }[],
   updates: [] as Record<string, unknown>[],
   inserts: [] as Record<string, unknown>[],
 }))
@@ -66,7 +72,15 @@ vi.mock('@/lib/ai/validate', () => ({
 }))
 
 vi.mock('@/lib/ai/embeddings', () => ({
-  embedTexts: async () => [],
+  embedTexts: async (cfg: {
+    baseUrl: string
+    apiKey: string
+    model: string
+    dimensions: number
+  }) => {
+    h.embedCalls.push(cfg)
+    return []
+  },
 }))
 
 import { GET, POST } from './route'
@@ -91,6 +105,7 @@ function get() {
 beforeEach(() => {
   __resetRateLimitForTests()
   h.validateCalls = []
+  h.embedCalls = []
   h.updates = []
   h.inserts = []
   h.stored = {
@@ -160,6 +175,43 @@ describe('POST /api/ai/config stored key reuse', () => {
   it('rejects an invalid ai_mode', async () => {
     const res = await post({ ai_mode: 'magic', provider: 'openai', model: 'gpt' })
     expect(res.status).toBe(400)
+    expect(h.updates).toHaveLength(0)
+  })
+
+  it('validates a new embeddings key with the BYOK config and stores model/dims', async () => {
+    const res = await post({
+      provider: 'openai',
+      model: 'gpt',
+      api_key: 'new-key',
+      embeddings_api_key: 'sk-emb',
+      embedding_model: 'custom-embed',
+      embedding_dims: 768,
+    })
+    expect(res.status).toBe(200)
+    expect(h.embedCalls).toEqual([
+      {
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: 'sk-emb',
+        model: 'custom-embed',
+        dimensions: 768,
+      },
+    ])
+    expect(h.updates[0]).toMatchObject({
+      embeddings_api_key: 'enc:sk-emb',
+      embedding_model: 'custom-embed',
+      embedding_dims: 768,
+    })
+  })
+
+  it('rejects invalid embedding_dims before saving', async () => {
+    const res = await post({
+      provider: 'openai',
+      model: 'gpt',
+      api_key: 'new-key',
+      embedding_dims: 0,
+    })
+    expect(res.status).toBe(400)
+    expect(h.embedCalls).toHaveLength(0)
     expect(h.updates).toHaveLength(0)
   })
 })

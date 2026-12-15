@@ -236,6 +236,26 @@ BEGIN
   ) <> 4 THEN
     RAISE EXCEPTION 'normalize_storage_media_urls triggers are missing — migration 069 did not apply';
   END IF;
+  IF (
+    SELECT format_type(a.atttypid, a.atttypmod)
+    FROM pg_attribute a
+    WHERE a.attrelid = 'public.ai_knowledge_chunks'::regclass
+      AND a.attname = 'embedding'
+  ) IS DISTINCT FROM 'vector(4096)' THEN
+    RAISE EXCEPTION 'ai_knowledge_chunks.embedding is not vector(4096) — migration 086 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_knowledge_documents'
+      AND column_name IN ('embedding_model', 'embedding_dims')
+  ) <> 2 THEN
+    RAISE EXCEPTION 'ai_knowledge_documents embedding metadata columns are missing — migration 086 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.match_ai_knowledge_semantic(uuid,text,integer)'::regprocedure
+     ) NOT LIKE '%vector(4096)%' THEN
+    RAISE EXCEPTION 'match_ai_knowledge_semantic is not vector(4096) — migration 086 did not apply';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END
