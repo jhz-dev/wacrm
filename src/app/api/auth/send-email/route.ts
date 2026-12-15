@@ -16,7 +16,9 @@
 // nuevo (email_change, con token_hash_new). Con la opción OFF hay un
 // solo correo al nuevo con token_hash.
 //
-// Nunca se loguea el payload ni tokens: solo tipo de acción y ok/fail.
+// Nunca se loguea el payload ni tokens en producción: solo tipo de acción
+// y ok/fail. En desarrollo, EMAIL_DELIVERY=console imprime el link/código
+// en la consola del dev server (refused in production) y no llama a Resend.
 // ============================================================
 
 import { renderAuthEmail } from '@chatteo/emails';
@@ -37,6 +39,45 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const FROM = 'Chatteo <auth@chatteo.co>';
+
+type EmailDeliveryMode = 'resend' | 'console';
+
+function resolveDeliveryMode(): EmailDeliveryMode | null {
+  const configured = process.env.EMAIL_DELIVERY?.trim();
+  if (!configured) {
+    if (
+      process.env.NODE_ENV === 'development' &&
+      !process.env.RESEND_API_KEY?.trim()
+    ) {
+      return 'console';
+    }
+    return 'resend';
+  }
+  if (configured === 'resend' || configured === 'console') {
+    return configured;
+  }
+  return null;
+}
+
+function isChatteoHost(value: string): boolean {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === 'chatteo.co' || host.endsWith('.chatteo.co');
+  } catch {
+    return false;
+  }
+}
+
+function resolveEmailSiteUrl(request: Request): string | null {
+  const configured = resolveSiteUrl();
+  if (
+    process.env.NODE_ENV === 'development' &&
+    (!configured || isChatteoHost(configured))
+  ) {
+    return new URL(request.url).origin;
+  }
+  return configured;
+}
 
 function logResult(action: string, ok: boolean): void {
   const line = `[POST /api/auth/send-email] action=${action} ${ok ? 'ok' : 'fail'}`;
@@ -83,7 +124,27 @@ export async function POST(request: Request) {
     );
   }
 
-  const siteUrl = resolveSiteUrl();
+  const deliveryMode = resolveDeliveryMode();
+  if (!deliveryMode) {
+    logResult(actionType, false);
+    console.warn(
+      '[email] invalid EMAIL_DELIVERY value; expected "console" or "resend"'
+    );
+    return NextResponse.json(
+      { error: 'Invalid email delivery mode' },
+      { status: 500 }
+    );
+  }
+  if (deliveryMode === 'console' && process.env.NODE_ENV === 'production') {
+    logResult(actionType, false);
+    console.warn('[email:console] console delivery is disabled in production');
+    return NextResponse.json(
+      { error: 'Console email delivery is disabled in production' },
+      { status: 500 }
+    );
+  }
+
+  const siteUrl = resolveEmailSiteUrl(request);
   if (!siteUrl) {
     logResult(actionType, false);
     return NextResponse.json(
@@ -104,6 +165,15 @@ export async function POST(request: Request) {
       { error: 'Failed to build email' },
       { status: 500 }
     );
+  }
+
+  if (deliveryMode === 'console') {
+    for (const job of jobs) {
+      console.info(`[email:console] ${job.type} → ${job.to}`);
+      console.info(job.url ? `  ${job.url}` : `  code: ${job.code ?? ''}`);
+    }
+    logResult(actionType, true);
+    return NextResponse.json({}, { status: 200 });
   }
 
   try {
