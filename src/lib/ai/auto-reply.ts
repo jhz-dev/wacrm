@@ -16,7 +16,7 @@ import {
   notifyAiQuotaExhausted,
   releaseAiReplyQuota,
 } from './quota'
-import { incrementUsage } from '@/lib/billing/usage'
+import { currentPeriodKey, incrementUsage } from '@/lib/billing/usage'
 import { recentUserMessages } from './query'
 import { runAgentTurn } from './pipeline'
 import {
@@ -105,8 +105,11 @@ interface DispatchArgs {
  * Eligibility gates (any → silent no-op):
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
- *   - auto-reply was disabled for this conversation (prior handoff)
- *   - the per-conversation reply cap is reached
+ *   - auto-reply was disabled for this conversation (prior handoff/manual,
+ *     or a quota pause from the current period; previous-period quota
+ *     pauses flow through the claim so they auto-clear)
+ *   - the per-conversation reply cap is reached (monthly under
+ *     `AI_QUOTA_ENFORCEMENT`, legacy lifetime cap when off)
  *   - there's nothing to reply to
  *
  * The 24h WhatsApp session window is inherently open here — we're
@@ -175,12 +178,25 @@ export async function dispatchInboundToAiReply(
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+      .select(
+        'assigned_agent_id, ai_autoreply_disabled, ai_disable_reason, ai_quota_paused_period, ai_reply_count',
+      )
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr || !conv) return
     if (conv.assigned_agent_id) return // a human owns this thread
-    if (conv.ai_autoreply_disabled) return // handed off / turned off here
+    // Manual/handoff pauses are sticky, and a quota pause from the
+    // current period stays paused. A quota pause from a PREVIOUS period
+    // must flow through the atomic claim so it can auto-clear (the RPC
+    // resets it and re-checks this period's fresh counters).
+    if (conv.ai_autoreply_disabled) {
+      const quotaPausedPreviousPeriod =
+        quotaEnforced &&
+        conv.ai_disable_reason === 'quota' &&
+        (conv.ai_quota_paused_period == null ||
+          String(conv.ai_quota_paused_period) < currentPeriodKey())
+      if (!quotaPausedPreviousPeriod) return
+    }
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound). With enforcement
     // on, the plan's per-conversation limit is checked inside
@@ -245,6 +261,7 @@ export async function dispatchInboundToAiReply(
             .update({
               ai_autoreply_disabled: true,
               ai_disable_reason: 'quota',
+              ai_quota_paused_period: claim.period,
             })
             .eq('id', conversationId)
             .eq('account_id', accountId)
@@ -412,6 +429,7 @@ export async function dispatchInboundToAiReply(
         .update({
           ai_autoreply_disabled: true,
           ai_disable_reason: 'handoff',
+          ai_quota_paused_period: null,
           ai_handoff_summary: summary,
         })
         .eq('id', conversationId)
@@ -934,6 +952,7 @@ async function degradeVoiceNoteFailure(args: {
     .update({
       ai_autoreply_disabled: true,
       ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
       ai_handoff_summary: summary,
     })
     .eq('id', conversationId)

@@ -3141,6 +3141,7 @@
     "ai": {
       "pausedRequired": "paused(불리언)는 필수입니다",
       "updateConversationFailed": "대화를 업데이트하지 못했습니다",
+      "quotaResumeBlocked": "어시스턴트가 이번 달 응답 한도에 도달했습니다. 직접 답장하거나 다음 달까지 기다릴 수 있습니다.",
       "loadConfigFailed": "AI 설정을 불러오지 못했습니다",
       "providerInvalid": "제공자는 \"openai\", \"anthropic\" 또는 \"openai_compatible\"이어야 합니다",
       "aiModeInvalid": "ai_mode는 \"platform\" 또는 \"byok\"이어야 합니다",

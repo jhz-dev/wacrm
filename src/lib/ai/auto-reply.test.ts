@@ -309,6 +309,8 @@ beforeEach(() => {
   h.state.conv = {
     assigned_agent_id: null,
     ai_autoreply_disabled: false,
+    ai_disable_reason: null,
+    ai_quota_paused_period: null,
     ai_reply_count: 0,
   }
   h.state.autoResponders = []
@@ -1318,7 +1320,11 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
     expect(h.updateConversationMemory).not.toHaveBeenCalled()
     expect(h.state.updates).toEqual([
       expect.objectContaining({
-        payload: { ai_autoreply_disabled: true, ai_disable_reason: 'quota' },
+        payload: {
+          ai_autoreply_disabled: true,
+          ai_disable_reason: 'quota',
+          ai_quota_paused_period: currentPeriodKey(),
+        },
       }),
     ])
     expect(h.state.notificationInserts).toHaveLength(1)
@@ -1480,6 +1486,51 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
       'increment_usage',
       'claim_ai_reply_slot',
     ])
+  })
+
+  it('quota pause from a previous period flows through claim and recovers', async () => {
+    h.state.conv = {
+      assigned_agent_id: null,
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'quota',
+      ai_quota_paused_period: '2020-01-01',
+      ai_reply_count: 100,
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'claim_ai_reply_quota',
+    ])
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
+  it('quota pause from the current period stays paused without calling claim', async () => {
+    h.state.conv = {
+      assigned_agent_id: null,
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'quota',
+      ai_quota_paused_period: currentPeriodKey(),
+      ai_reply_count: 100,
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.rpcCalls).toEqual([])
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('manual and handoff pauses remain sticky even across periods', async () => {
+    for (const reason of ['manual', 'handoff'] as const) {
+      h.state.rpcCalls = []
+      h.state.conv = {
+        assigned_agent_id: null,
+        ai_autoreply_disabled: true,
+        ai_disable_reason: reason,
+        ai_quota_paused_period: '2020-01-01',
+        ai_reply_count: 10,
+      }
+      await dispatchInboundToAiReply(ARGS)
+      expect(h.state.rpcCalls).toEqual([])
+      expect(h.engineSendText).not.toHaveBeenCalled()
+    }
   })
 })
 
