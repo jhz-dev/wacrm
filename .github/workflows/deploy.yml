@@ -60,6 +60,12 @@ jobs:
             fi
           done
 
+      - name: Ephemeral send-email hook secret
+        # supabase/config.toml references env(SEND_EMAIL_HOOK_SECRET) for the
+        # local Send Email hook; the CLI validates the config during db push
+        # even though this job never sends email. Throwaway value per run.
+        run: echo "SEND_EMAIL_HOOK_SECRET=v1,whsec_$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
       - name: Link the project
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
 
