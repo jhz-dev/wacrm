@@ -63,7 +63,7 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
             </Link>
             <a
               href={appUrl('/login')}
-              className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:block"
+              className="rounded-md px-1.5 py-1.5 text-xs font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3 sm:text-sm"
             >
               {t('nav.login')}
             </a>
