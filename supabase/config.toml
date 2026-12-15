@@ -9,9 +9,22 @@
 # storage limits, SMTP, rate limits and the rest are configured in the
 # Supabase dashboard and are deliberately left out here rather than
 # duplicated into a second source of truth that would quietly drift.
+# The one exception is the local Send Email Hook below, which points the
+# local stack at the Next.js dev server's /api/auth/send-email route so
+# auth links show up in the `pnpm dev` console. See docs/local-development.md.
 # Run `supabase init` if you ever want the CLI's full annotated
 # reference version of this file.
 project_id = "wacrm"
+
+# Local dev only: route Supabase Auth emails to the Next.js dev server.
+# `host.docker.internal` is the only non-localhost host Supabase allows
+# for HTTP hooks (it resolves to the host machine from Docker Desktop).
+# The secret is a fixed, non-secret dev value that matches
+# SEND_EMAIL_HOOK_SECRET in .env.local / .env.example.
+[auth.hook.send_email]
+enabled = true
+uri = "http://host.docker.internal:3000/api/auth/send-email"
+secrets = "v1,whsec_d2Fjcm0tbG9jYWwtZGV2LW9ubHktaG9vay1zZWNyZXQ="
 
 [db]
 port = 54322

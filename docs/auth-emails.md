@@ -73,15 +73,18 @@ the symptom in [issue #595](https://github.com/ArnasDon/wacrm/issues/595).
 
 ### Local Supabase CLI (`supabase start`)
 
-`supabase/config.toml` in this repo exists only for the migration CI
-job and deliberately carries no `[auth]` section. If you run the local
-stack, add:
+`supabase/config.toml` in this repo carries the local Send Email Hook
+(`[auth.hook.send_email]`). If you run the local stack and need the
+site URL / redirect allow-list too, add:
 
 ```toml
 [auth]
 site_url = "http://localhost:3000"
 additional_redirect_urls = ["http://localhost:3000/**"]
 ```
+
+The local hook and console delivery are documented in
+`docs/local-development.md` → "Emails in local".
 
 ## Opening the link on another device
 
@@ -136,7 +139,7 @@ Supabase Auth ──POST (signed)──▶ /api/auth/send-email ──▶ @chatt
 - **Locale and name** come from `user_metadata.locale` and `user_metadata.full_name`: the signup sends `locale` (and `full_name`), and the profile form syncs `full_name` on save.
 - **Supabase**: Authentication → Hooks → Send Email → HTTPS URL `https://app.chatteo.co/api/auth/send-email` + generated secret.
 - **Render env**: `RESEND_API_KEY`, `SEND_EMAIL_HOOK_SECRET`.
-- **Local dev**: the local Supabase stack keeps using inbucket (a hook cannot reach localhost); the hook is exercised in staging/production.
+- **Local dev**: `supabase/config.toml` enables the Send Email Hook against `http://host.docker.internal:3000/api/auth/send-email`, and `EMAIL_DELIVERY=console` prints the links in the `pnpm dev` console without calling Resend. Disable the hook to fall back to inbucket. See `docs/local-development.md` → "Emails in local".
 - **Rollback**: disable the hook in Supabase → the integrated SMTP (still configured under Emails → SMTP Settings) takes over again.
 
 ## Related
