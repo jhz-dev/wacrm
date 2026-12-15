@@ -5,6 +5,7 @@ import type { AgentContext } from './context'
 import {
   AGENT_CONTEXT_TOKEN_BUDGET,
   HANDOFF_SENTINEL,
+  PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION,
   estimateMessagesTokens,
   estimateTokens,
 } from './defaults'
@@ -64,6 +65,12 @@ function makeDeps(overrides: Partial<AgentPipelineDeps> = {}) {
       }),
     ),
     hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => false),
+    getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(async () => ({
+      status: 'disconnected',
+      publicKeyMasked: '',
+      hasPrivateKey: false,
+      hasWebhookSecret: false,
+    })),
     executeCreatePaymentLink: vi.fn<
       AgentPipelineDeps['executeCreatePaymentLink']
     >(async () => ({
@@ -136,6 +143,7 @@ describe('runAgentTurn — auto_reply mode', () => {
     expect(genArgs.executeTool).toBeUndefined()
     expect(genArgs.systemPrompt).toContain('Somos Tienda X.')
     expect(genArgs.systemPrompt).toContain(HANDOFF_SENTINEL)
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
     expect(genArgs.systemPrompt).toContain('Cliente frecuente')
     expect(genArgs.systemPrompt).toContain('El cliente preguntó antes por el envío.')
     expect(genArgs.systemPrompt).toContain('Plan básico cuesta')
@@ -188,6 +196,7 @@ describe('runAgentTurn — draft mode', () => {
     const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
     expect(genArgs.systemPrompt).not.toContain(HANDOFF_SENTINEL)
     expect(genArgs.systemPrompt).toContain("say you'll check and follow up")
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
     expect(genArgs.systemPrompt).toContain('Cliente frecuente')
     expect(genArgs.systemPrompt).toContain('El cliente preguntó antes por el envío.')
     expect(genArgs.tools).toBeUndefined()
@@ -316,6 +325,7 @@ describe('runAgentTurn — playground mode', () => {
     // Playground mirrors the auto_reply prompt (handoff sentinel) but
     // never injects persisted summary/contact facts.
     expect(genArgs.systemPrompt).toContain(HANDOFF_SENTINEL)
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
     expect(genArgs.systemPrompt).not.toContain('Cliente frecuente')
     expect(genArgs.systemPrompt).not.toContain('El cliente preguntó antes')
     expect(result).toMatchObject({
@@ -533,9 +543,25 @@ describe('runAgentTurn — provider attribution', () => {
 })
 
 describe('runAgentTurn — collections tool gating', () => {
-  it('auto_reply with collections module offers create_payment_link and wires the executor deps', async () => {
+  const WOMPI_CONNECTED: Awaited<ReturnType<AgentPipelineDeps['getWompiConfig']>> = {
+    status: 'connected',
+    publicKeyMasked: 'pub_test_••••••••1234',
+    hasPrivateKey: true,
+    hasWebhookSecret: false,
+  }
+  const WOMPI_DISCONNECTED: Awaited<ReturnType<AgentPipelineDeps['getWompiConfig']>> = {
+    status: 'disconnected',
+    publicKeyMasked: '',
+    hasPrivateKey: false,
+    hasWebhookSecret: false,
+  }
+
+  it('auto_reply with collections module + Wompi connected offers create_payment_link and wires the executor deps', async () => {
     const deps = makeDeps({
       hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(
+        async () => WOMPI_CONNECTED,
+      ),
       generateReply: vi.fn<AgentPipelineDeps['generateReply']>(async () => ({
         text: 'Listo',
         handoff: false,
@@ -559,8 +585,12 @@ describe('runAgentTurn — collections tool gating', () => {
     })
 
     const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.getWompiConfig).toHaveBeenCalledWith('acct-1')
     expect(genArgs.tools).toEqual([PAYMENT_LINK_TOOL])
     expect(typeof genArgs.executeTool).toBe('function')
+    expect(genArgs.systemPrompt).not.toContain(
+      PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION,
+    )
     expect(result.toolsEnabled).toBe(true)
 
     const toolResult = await genArgs.executeTool!('create_payment_link', {
@@ -587,6 +617,113 @@ describe('runAgentTurn — collections tool gating', () => {
     })
   })
 
+  it('auto_reply with collections ON but Wompi NOT configured generates with no tools + unavailable prompt', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(
+        async () => WOMPI_DISCONNECTED,
+      ),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.getWompiConfig).toHaveBeenCalledWith('acct-1')
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
+    expect(result.toolsEnabled).toBe(false)
+    expect(vi.mocked(deps.generateReply)).toHaveBeenCalledTimes(1)
+  })
+
+  it('auto_reply with collections OFF + Wompi connected generates with no tools (module fail-closed)', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => false),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(
+        async () => WOMPI_CONNECTED,
+      ),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.getWompiConfig).not.toHaveBeenCalled()
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
+    expect(result.toolsEnabled).toBe(false)
+  })
+
+  it('auto_reply with Wompi config helper failure generates with no tools (fail-closed)', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(async () => {
+        throw new Error('wompi config db down')
+      }),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
+    expect(result.toolsEnabled).toBe(false)
+  })
+
+  it('auto_reply with Wompi status connected but no private key generates with no tools', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(async () => ({
+        ...WOMPI_CONNECTED,
+        hasPrivateKey: false,
+      })),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(result.toolsEnabled).toBe(false)
+  })
+
   it('auto_reply without collections module (or module check error) generates with no tools', async () => {
     const deps = makeDeps({
       hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => {
@@ -608,6 +745,7 @@ describe('runAgentTurn — collections tool gating', () => {
     const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
     expect(genArgs.tools).toBeUndefined()
     expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
     expect(result.toolsEnabled).toBe(false)
     expect(vi.mocked(deps.generateReply)).toHaveBeenCalledTimes(1)
   })

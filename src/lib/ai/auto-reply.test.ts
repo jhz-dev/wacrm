@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   transcribeAudio: vi.fn(),
   // Collections tooling (T4.4): gating por módulo + executor de la tool.
   hasModule: vi.fn(),
+  getWompiConfig: vi.fn(),
   executeCreatePaymentLink: vi.fn(),
   // Calificación de leads (T4.5): best-effort tras responder.
   qualifyLead: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('./memory', () => ({
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/billing/subscription', () => ({ hasModule: h.hasModule }))
+vi.mock('@/lib/wompi/byoa-config', () => ({ getWompiConfig: h.getWompiConfig }))
 vi.mock('./qualification', () => ({ qualifyLead: h.qualifyLead }))
 vi.mock('./tools/payment-link', async (importOriginal) => {
   // La definición REAL de la tool viaja al assert (name/parameters);
@@ -370,8 +372,14 @@ beforeEach(() => {
     contentType: 'audio/ogg',
   })
   h.transcribeAudio.mockResolvedValue({ text: 'hola, quiero precios' })
-  // Sin módulo por defecto: el dispatch histórico no ofrece tools.
+  // Sin módulo ni Wompi por defecto: el dispatch histórico no ofrece tools.
   h.hasModule.mockResolvedValue(false)
+  h.getWompiConfig.mockResolvedValue({
+    status: 'disconnected',
+    publicKeyMasked: '',
+    hasPrivateKey: false,
+    hasWebhookSecret: false,
+  })
   h.executeCreatePaymentLink.mockResolvedValue({ ok: true, url: 'https://x' })
   h.qualifyLead.mockReset()
   h.qualifyLead.mockResolvedValue({
@@ -929,17 +937,53 @@ describe('dispatchInboundToAiReply — collections tooling (T4.4)', () => {
     expect(genArgs.executeTool).toBeUndefined()
   })
 
-  it('con módulo → tools [create_payment_link] + executeTool cableado', async () => {
+  const WOMPI_CONNECTED = {
+    status: 'connected',
+    publicKeyMasked: 'pub_test_••••••••1234',
+    hasPrivateKey: true,
+    hasWebhookSecret: false,
+  }
+
+  it('con módulo + Wompi conectado → tools [create_payment_link] + executeTool cableado', async () => {
     h.hasModule.mockResolvedValue(true)
+    h.getWompiConfig.mockResolvedValue(WOMPI_CONNECTED)
     await dispatchInboundToAiReply(ARGS)
+    expect(h.getWompiConfig).toHaveBeenCalledWith('acct-1')
     const genArgs = h.generateReply.mock.calls[0][0]
     expect(genArgs.tools).toEqual([PAYMENT_LINK_TOOL])
     expect(genArgs.tools[0].name).toBe('create_payment_link')
     expect(typeof genArgs.executeTool).toBe('function')
   })
 
+  it('con módulo pero SIN Wompi conectado → sin tools y la respuesta igual sale', async () => {
+    h.hasModule.mockResolvedValue(true)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(
+      'Payment links are not available for this account.',
+    )
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
+  it('fail-closed: getWompiConfig que rechaza → sin tools y la respuesta igual sale', async () => {
+    h.hasModule.mockResolvedValue(true)
+    h.getWompiConfig.mockRejectedValue(new Error('wompi db down'))
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hello!' }),
+    )
+  })
+
   it('executeTool delega en el executor con las deps del turno', async () => {
     h.hasModule.mockResolvedValue(true)
+    h.getWompiConfig.mockResolvedValue(WOMPI_CONNECTED)
     await dispatchInboundToAiReply(ARGS)
     const genArgs = h.generateReply.mock.calls[0][0]
     const toolResult = await genArgs.executeTool('create_payment_link', {
@@ -982,6 +1026,7 @@ describe('dispatchInboundToAiReply — collections tooling (T4.4)', () => {
 
   it('el resto del dispatch queda intacto con tools activos (send + metering)', async () => {
     h.hasModule.mockResolvedValue(true)
+    h.getWompiConfig.mockResolvedValue(WOMPI_CONNECTED)
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
@@ -994,6 +1039,17 @@ describe('dispatchInboundToAiReply — collections tooling (T4.4)', () => {
 })
 
 describe('dispatchInboundToAiReply — toolDeps con guard de turno obsoleto (J2 FIX 5)', () => {
+  // Mismo shape que getWompiConfig; Wompi conectado es requisito del tool.
+  // (Se setea acá porque el beforeEach deja Wompi desconectado.)
+  beforeEach(() => {
+    h.getWompiConfig.mockResolvedValue({
+      status: 'connected',
+      publicKeyMasked: 'pub_test_••••••••1234',
+      hasPrivateKey: true,
+      hasWebhookSecret: false,
+    })
+  })
+
   it('toolDeps lleva hasNewerInbound cableado al guard del dispatch', async () => {
     h.hasModule.mockResolvedValue(true)
     await dispatchInboundToAiReply(ARGS)

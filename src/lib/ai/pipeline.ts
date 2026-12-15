@@ -38,6 +38,7 @@ import {
 } from './guardrails'
 import { hasModule } from '@/lib/billing/subscription'
 import type { ModuleId } from '@/lib/billing/types'
+import { getWompiConfig } from '@/lib/wompi/byoa-config'
 import {
   PAYMENT_LINK_TOOL,
   executeCreatePaymentLink,
@@ -78,6 +79,7 @@ export interface AgentPipelineDeps {
   retrieveKnowledge: typeof retrieveKnowledge
   generateReply: typeof generateReply
   hasModule: (accountId: string, module: ModuleId) => Promise<boolean>
+  getWompiConfig: typeof getWompiConfig
   executeCreatePaymentLink: typeof executeCreatePaymentLink
 }
 
@@ -147,6 +149,7 @@ const DEFAULT_DEPS: AgentPipelineDeps = {
   retrieveKnowledge,
   generateReply,
   hasModule,
+  getWompiConfig,
   executeCreatePaymentLink,
 }
 
@@ -269,23 +272,10 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
     latestUserMessage(messages),
   )
 
-  // Rebuild the prompt (with the same ~6k input budget) so the strict
-  // price-guardrail retry gets only the extra instruction appended.
-  const buildPrompt = (extraInstruction?: string): string => {
-    const prompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
-      mode: promptMode,
-      knowledge,
-      summary: mode === 'playground' ? null : summary,
-      contactFacts: mode === 'playground' ? [] : contactFacts,
-      messageTokens: estimateMessagesTokens(messages),
-    })
-    return extraInstruction ? `${prompt}\n\n${extraInstruction}` : prompt
-  }
-
   // Collections tooling: offered ONLY in auto_reply mode and only when
-  // the account has the 'collections' module (fail-closed). Draft and
-  // playground never execute side-effectful tools.
+  // the account has the 'collections' module AND Wompi BYOA credentials
+  // connected (both fail-closed). Draft and playground never execute
+  // side-effectful tools.
   let tools: ToolDefinition[] | undefined
   let executeTool: ExecuteToolFn | undefined
   let toolsEnabled = false
@@ -299,22 +289,43 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
       .hasModule(accountId, 'collections')
       .catch(() => false)
     if (collectionsOn) {
-      const toolDeps: PaymentLinkToolDeps = {
-        db,
-        accountId,
-        conversationId,
-        contactId: args.contactId,
-        senderUserId: args.configOwnerUserId,
-        inboundMessageId: args.inboundMessageId ?? null,
-        ...(args.inboundMessageId && args.hasNewerInbound
-          ? { hasNewerInbound: args.hasNewerInbound }
-          : {}),
+      const wompiConnected = await deps
+        .getWompiConfig(accountId)
+        .then((view) => view.status === 'connected' && view.hasPrivateKey)
+        .catch(() => false)
+      if (wompiConnected) {
+        const toolDeps: PaymentLinkToolDeps = {
+          db,
+          accountId,
+          conversationId,
+          contactId: args.contactId,
+          senderUserId: args.configOwnerUserId,
+          inboundMessageId: args.inboundMessageId ?? null,
+          ...(args.inboundMessageId && args.hasNewerInbound
+            ? { hasNewerInbound: args.hasNewerInbound }
+            : {}),
+        }
+        tools = [PAYMENT_LINK_TOOL]
+        executeTool = (name, toolArgs) =>
+          deps.executeCreatePaymentLink(toolDeps, name, toolArgs)
+        toolsEnabled = true
       }
-      tools = [PAYMENT_LINK_TOOL]
-      executeTool = (name, toolArgs) =>
-        deps.executeCreatePaymentLink(toolDeps, name, toolArgs)
-      toolsEnabled = true
     }
+  }
+
+  // Rebuild the prompt (with the same ~6k input budget) so the strict
+  // price-guardrail retry gets only the extra instruction appended.
+  const buildPrompt = (extraInstruction?: string): string => {
+    const prompt = buildSystemPrompt({
+      userPrompt: config.systemPrompt,
+      mode: promptMode,
+      knowledge,
+      summary: mode === 'playground' ? null : summary,
+      contactFacts: mode === 'playground' ? [] : contactFacts,
+      messageTokens: estimateMessagesTokens(messages),
+      paymentLinksAvailable: toolsEnabled,
+    })
+    return extraInstruction ? `${prompt}\n\n${extraInstruction}` : prompt
   }
 
   const generateArgs: GenerateArgs = {

@@ -24,6 +24,14 @@ export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
 export const HANDOFF_SENTINEL = '[[HANDOFF]]'
 
 /**
+ * Instruction injected when the account cannot create payment links
+ * (no collections module, Wompi not connected, or a mode without tools).
+ * Keeps the model from promising an "enlace de pago" it cannot deliver.
+ */
+export const PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION =
+  'Payment links are not available for this account. Never offer, promise, or mention sending a payment link, online payment, or "enlace de pago", and never invent a payment URL. If the customer wants to pay, coordinate payment manually with the team instead of offering a link.'
+
+/**
  * Marker prepended to a transcribed WhatsApp voice note when it enters
  * the model's conversation context, so the model reads the turn as an
  * (imperfect) audio transcription of the customer's words rather than
@@ -249,6 +257,9 @@ export function buildSystemPrompt(args: {
   contactFacts?: string[]
   /** Estimated tokens of the conversation messages sent alongside. */
   messageTokens?: number
+  /** True only when payment-link tooling is actually offered this turn.
+   *  Omitted/false fails closed with a no-payment-link instruction. */
+  paymentLinksAvailable?: boolean
 }): string {
   const { userPrompt, mode, knowledge, summary, contactFacts } = args
   const parts: string[] = [
@@ -265,6 +276,10 @@ export function buildSystemPrompt(args: {
     parts.push(
       `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing.`,
     )
+  }
+
+  if (args.paymentLinksAvailable !== true) {
+    parts.push(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
   }
 
   if (userPrompt && userPrompt.trim()) {
