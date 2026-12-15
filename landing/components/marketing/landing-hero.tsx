@@ -40,7 +40,7 @@ export async function LandingHero() {
             </a>
             <Link
               href="/pricing"
-              className="rounded-lg border-2 border-[#D97706] px-6 py-3 text-center text-base font-semibold text-[#92400E] transition-colors hover:bg-[#D97706]/10"
+              className="rounded-lg px-3 py-3 text-center text-base font-medium text-[#92400E] underline-offset-4 transition-colors hover:text-[#065F46] hover:underline"
             >
               {t('hero.ctaSecondary')}
             </Link>
