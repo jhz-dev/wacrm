@@ -17,10 +17,16 @@ import { appUrl } from '@/lib/app-url';
 // Links cruzados al app (login/signup) salen ABSOLUTOS vía
 // appUrl() — el landing y el app viven en dominios distintos;
 // las rutas internas (/, /pricing) siguen siendo <Link> relativos.
+//
+// El footer expone los tres documentos legales (/privacidad,
+// /terminos, /eliminacion-datos) con las etiquetas de
+// Legal.common — las mismas que enlazan entre sí las páginas
+// legales. Rutas relativas: viven en este mismo sitio.
 // ============================================================
 
 export async function MarketingShell({ children }: { children: ReactNode }) {
   const t = await getTranslations('Marketing');
+  const legal = await getTranslations('Legal');
   const year = new Date().getFullYear();
 
   return (
@@ -114,9 +120,34 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
         <div className="border-t border-[#FFFBEB]/15">
-          <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-[#FFFBEB]/80 sm:px-6">
-            {t('footer.rights', { year })}
-          </p>
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+            <p className="text-xs text-[#FFFBEB]/80">
+              {t('footer.rights', { year })}
+            </p>
+            <nav
+              aria-label={t('a11y.legalNav')}
+              className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs"
+            >
+              <Link
+                href="/privacidad"
+                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              >
+                {legal('common.privacy')}
+              </Link>
+              <Link
+                href="/terminos"
+                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              >
+                {legal('common.terms')}
+              </Link>
+              <Link
+                href="/eliminacion-datos"
+                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              >
+                {legal('common.deletion')}
+              </Link>
+            </nav>
+          </div>
         </div>
       </footer>
     </div>
