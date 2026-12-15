@@ -48,7 +48,8 @@ import { Label } from "@/components/ui/label";
 import type { Vertical } from "@/lib/ai/verticals";
 import { VERTICALS } from "@/lib/ai/verticals";
 import { confirmVertical } from "@/lib/onboarding/confirm-vertical";
-import { stepStatus } from "@/lib/onboarding/state";
+import { stepStatus, type OnboardingState } from "@/lib/onboarding/state";
+import { BusinessStep } from "./business-step";
 import {
   fetchOnboarding,
   makeVerticalConfirmActions,
@@ -85,8 +86,13 @@ export interface WizardBodyProps {
   error: string | null;
   /** El confirm absorbió fallos best-effort (seed o clone). */
   partial: boolean;
+  /** La vertical se acaba de confirmar en esta sesión: habilita el
+   *  paso "Tu negocio" aunque haya vertical sin kbCapturedAt. */
+  businessUnlocked?: boolean;
   onConfirm: (vertical: Vertical, businessName: string) => void;
   onSkip: () => void;
+  /** El paso business guardó: actualiza snapshot y refresca. */
+  onBusinessCompleted?: (state: OnboardingState | undefined) => void;
 }
 
 export function WizardBody({
@@ -95,24 +101,39 @@ export function WizardBody({
   skipping,
   error,
   partial,
+  businessUnlocked = false,
   onConfirm,
   onSkip,
+  onBusinessCompleted,
 }: WizardBodyProps) {
   const t = useTranslations("Onboarding");
   const steps = stepStatus(snapshot.state, snapshot.detected);
+  const { state } = snapshot;
+  const hasBusinessCapture = state.kbCapturedAt !== undefined;
+  // Cuentas viejas con vertical confirmada pero sin captura de negocio
+  // NO se fuerzan de vuelta al wizard; sólo un confirm en esta sesión
+  // desbloquea el paso 4.
+  const legacyCompleted =
+    state.vertical !== undefined && !hasBusinessCapture && !businessUnlocked;
   const closed =
     snapshot.finished ||
-    snapshot.state.vertical !== undefined ||
-    snapshot.state.skipped === true;
+    state.skipped === true ||
+    hasBusinessCapture ||
+    legacyCompleted;
 
   // Índice visible: el primer paso pendiente, pero el usuario puede
   // avanzar con "Continuar" sin conectar (pasos recomendados, no
-  // bloqueantes). `advanced` nunca retrocede la vista.
+  // bloqueantes). `advanced` nunca retrocede la vista. Recién
+  // confirmada la vertical, el siguiente paso es "Tu negocio".
   const [advanced, setAdvanced] = useState(0);
   const pendingIndex = steps.findIndex((s) => !s.done);
+  const forceBusiness =
+    businessUnlocked && state.vertical !== undefined && !hasBusinessCapture;
   const visibleIndex = closed
     ? steps.length - 1
-    : Math.min(Math.max(pendingIndex < 0 ? 0 : pendingIndex, advanced), steps.length - 1);
+    : forceBusiness
+      ? steps.length - 1
+      : Math.min(Math.max(pendingIndex < 0 ? 0 : pendingIndex, advanced), steps.length - 1);
   const current = steps[visibleIndex];
 
   // Draft del paso 3.
@@ -206,7 +227,13 @@ export function WizardBody({
           <CardDescription>{t(`steps.${current.id}.description`)}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {current.id === "vertical" ? (
+          {current.id === "business" ? (
+            <BusinessStep
+              initialDescription={snapshot.state.businessDescription}
+              initialProfile={snapshot.state.businessProfile}
+              onCompleted={onBusinessCompleted}
+            />
+          ) : current.id === "vertical" ? (
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {VERTICALS.map((v) => {
@@ -337,6 +364,7 @@ export function OnboardingWizard() {
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [partial, setPartial] = useState(false);
+  const [businessUnlocked, setBusinessUnlocked] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -381,6 +409,8 @@ export function OnboardingWizard() {
         ...makeVerticalConfirmActions(),
       });
       setPartial(result.errors.length > 0);
+      // Recién confirmada la vertical: ofrecer "Tu negocio" (opcional).
+      if (result.completed) setBusinessUnlocked(true);
       await refresh();
       setConfirming(false);
     },
@@ -392,6 +422,7 @@ export function OnboardingWizard() {
     setError(null);
     try {
       await skipOnboarding();
+      setBusinessUnlocked(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("skipFailed"));
@@ -399,6 +430,19 @@ export function OnboardingWizard() {
       setSkipping(false);
     }
   }, [refresh, t]);
+
+  const handleBusinessCompleted = useCallback(
+    async (nextState: OnboardingState | undefined) => {
+      if (nextState) {
+        setSnapshot((prev) =>
+          prev ? { ...prev, state: nextState } : prev,
+        );
+      }
+      setBusinessUnlocked(false);
+      await refresh();
+    },
+    [refresh],
+  );
 
   if (!snapshot) {
     if (error) {
@@ -420,10 +464,12 @@ export function OnboardingWizard() {
       skipping={skipping}
       error={error}
       partial={partial}
+      businessUnlocked={businessUnlocked}
       onConfirm={(vertical, businessName) =>
         void handleConfirm(vertical, businessName)
       }
       onSkip={() => void handleSkip()}
+      onBusinessCompleted={(state) => void handleBusinessCompleted(state)}
     />
   );
 }

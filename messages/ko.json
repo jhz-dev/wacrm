@@ -48,7 +48,54 @@
         "description": "AI에 사업 정보를 알려주세요: 판매 품목, 가격, 영업시간, 배송, 정책, 자주 묻는 질문.",
         "action": "사업 설정하기",
         "done": "사업 설정 완료",
-        "pending": "아직 설정되지 않음"
+        "pending": "아직 설정되지 않음",
+        "descriptionLabel": "사업 설명",
+        "descriptionPlaceholder": "AI에게 사업이 무엇을 하는지, 무엇을 판매하는지, 누구를 응대하는지 알려주세요…",
+        "descriptionCounter": "{count}/{max}자",
+        "qaTitle": "안내 질문",
+        "qaHint": "해당하는 항목만 답해 주세요. 비워 둘 수 있습니다.",
+        "fields": {
+          "whatYouSell": {
+            "label": "무엇을 판매하나요?",
+            "placeholder": "예: 월간 헬스장 회원권 및 그룹 수업"
+          },
+          "prices": {
+            "label": "가격은 어떻게 되나요?",
+            "placeholder": "예: 월 회원권 120,000원; 1회 등록비 50,000원"
+          },
+          "hours": {
+            "label": "영업시간은 어떻게 되나요?",
+            "placeholder": "예: 월~금 오전 6시~오후 9시, 토요일 오전 8시~오후 2시"
+          },
+          "shipping": {
+            "label": "상품은 어떻게 배송하나요?",
+            "placeholder": "예: 24~48시간 내 지역 배송 8,000원; 100,000원 이상 무료"
+          },
+          "policies": {
+            "label": "적용되는 정책은 무엇인가요?",
+            "placeholder": "예: 24시간 전 취소 가능; 현금 환불 불가"
+          }
+        },
+        "answerCounter": "{count}/{max}자",
+        "faqTitle": "자주 묻는 질문",
+        "faqEmpty": "아직 추가된 자주 묻는 질문이 없습니다.",
+        "faqLabel": "자주 묻는 질문 {index}",
+        "faqPlaceholder": "예: 공휴일에도 영업하나요?",
+        "addFaq": "자주 묻는 질문 추가",
+        "removeFaq": "질문 {index} 삭제",
+        "uploadTitle": "사업 문서",
+        "needsReviewNotice": "가격과 업로드한 파일은 \"검토 필요\" 상태로 남으며, 설정 → 지식베이스에서 활성화할 때까지 AI가 사용하지 않습니다.",
+        "submit": "저장하고 완료",
+        "submitting": "저장 중…",
+        "saveFailed": "사업 정보를 저장하지 못했습니다. 다시 시도해 주세요.",
+        "keywordOnlyWarning": "정보를 저장했지만 의미 기반 검색을 사용할 수 없어 키워드로 검색됩니다.",
+        "partialErrors": "정보를 저장했지만 {count}개 문서의 색인이 실패했습니다. 설정 → 지식베이스에서 다시 시도할 수 있습니다.",
+        "formErrors": {
+          "empty": "설명을 입력하거나 최소 한 개의 질문에 답해 주세요.",
+          "descriptionTooLong": "설명은 {max}자를 초과할 수 없습니다.",
+          "answerTooLong": "각 답변은 {max}자를 초과할 수 없습니다.",
+          "faqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다."
+        }
       }
     },
     "verticals": {
@@ -2386,7 +2433,28 @@
       "reindexTooltip": "모든 문서를 다시 임베딩합니다 (예: 임베딩 키 추가 후)",
       "editDoc": "수정",
       "deleteDoc": "삭제",
-      "loading": "불러오는 중…"
+      "loading": "불러오는 중…",
+      "statusActive": "활성",
+      "statusNeedsReview": "검토 필요",
+      "statusArchived": "보관됨",
+      "sources": {
+        "manual": "수동",
+        "onboarding_description": "사업 설명",
+        "onboarding_qa": "안내 질문",
+        "upload": "업로드된 파일",
+        "vertical_seed": "업종 템플릿"
+      },
+      "reviewedAt": "{date} 검토됨",
+      "needsReviewNotice": "\"검토 필요\" 문서(가격 및 업로드 파일)는 활성화할 때까지 AI가 사용하지 않습니다.",
+      "reviewAndActivate": "검토 및 활성화",
+      "reactivate": "다시 활성화",
+      "activateDoc": "문서 활성화",
+      "approveSuccess": "문서가 활성화되었습니다. 이제 AI가 사용할 수 있습니다.",
+      "approveFailed": "문서를 활성화하지 못했습니다.",
+      "archive": "보관",
+      "archiveSuccess": "문서가 보관되었습니다.",
+      "archiveFailed": "문서를 보관하지 못했습니다.",
+      "uploadTitle": "문서 업로드"
     },
     "quickReplies": {
       "nameRequired": "빠른 답장의 이름을 입력하세요.",
@@ -3469,6 +3537,25 @@
           "noLink": "안녕하세요 👋 \"{title}\" 만료일이 며칠 지났어요. 부담 없이 해결하실 수 있도록 돕고 싶어요: 이 메시지에 답장 주시면 함께 가장 좋은 방법을 찾아볼게요."
         }
       }
+    }
+  },
+  "KnowledgeUpload": {
+    "inputLabel": "지식베이스에 파일 업로드",
+    "hint": "PDF, TXT 또는 MD — 파일당 최대 2 MB, 최대 {max}개.",
+    "uploading": "업로드 중…",
+    "uploaded": "업로드됨",
+    "needsReview": "업로드됨 · 검토 필요",
+    "keywordOnly": "저장했지만 의미 기반 검색이 실패해 키워드로 검색됩니다.",
+    "remove": "삭제",
+    "limitReached": "최대 {max}개 파일에 도달했습니다.",
+    "errors": {
+      "unsupportedType": "PDF, TXT, MD 파일만 지원됩니다.",
+      "tooLarge": "파일이 최대 {maxMb} MB를 초과합니다.",
+      "emptyFile": "파일이 비어 있습니다.",
+      "limitReached": "더 이상 파일을 업로드할 수 없습니다 (최대 {max}개).",
+      "unreadable": "파일을 읽지 못했습니다. 유효한 PDF 또는 텍스트 파일인지 확인하세요.",
+      "invalidFile": "파일이 유효하지 않거나 처리하지 못했습니다.",
+      "failed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요."
     }
   }
 }
