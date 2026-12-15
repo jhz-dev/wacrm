@@ -2587,7 +2587,7 @@
   },
   "Agents": {
     "title": "AI Agents",
-    "description": "Your bring-your-own-key AI agent — set it up, then test it in the playground before it replies to customers in the inbox.",
+    "description": "Your AI agent powered by Chatteo's included AI (or your own key in advanced mode). Set it up, then test it in the playground before it replies to customers in the inbox.",
     "tabPlayground": "Playground",
     "tabSetup": "Setup",
     "tabUsage": "Usage",
@@ -2607,7 +2607,7 @@
     },
     "usage": {
       "title": "Token usage",
-      "description": "Tokens spent on your provider key by drafts and the auto-reply bot. Counts only — no message content is stored here.",
+      "description": "Tokens used by drafts and the auto-reply bot. Counts only — no message content is stored here.",
       "window": "Last {days} days",
       "loadFailed": "Failed to load usage",
       "empty": "No AI usage in the last {days} days yet.",
@@ -3158,7 +3158,7 @@
       "noMessages": "No messages to draft from yet.",
       "messagesRequired": "messages is required",
       "sendMessageToTest": "Send a message to test the agent.",
-      "noAgentConfigured": "No agent configured yet. Add your provider key in Setup.",
+      "noAgentConfigured": "No agent configured yet. Finish setup in Settings.",
       "enterApiKey": "Enter an API key to test.",
       "validateFailed": "Could not validate the API key.",
       "loadUsageFailed": "Failed to load usage",
