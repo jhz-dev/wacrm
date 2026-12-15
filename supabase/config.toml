@@ -19,12 +19,15 @@ project_id = "wacrm"
 # Local dev only: route Supabase Auth emails to the Next.js dev server.
 # `host.docker.internal` is the only non-localhost host Supabase allows
 # for HTTP hooks (it resolves to the host machine from Docker Desktop).
-# The secret is a fixed, non-secret dev value that matches
-# SEND_EMAIL_HOOK_SECRET in .env.local / .env.example.
+#
+# The secret is NOT committed. `env()` reads it from the `.env` file at
+# the repo root (gitignored), and the app reads the same variable from
+# there. Generate your own:
+#   node -e "console.log('v1,whsec_' + require('crypto').randomBytes(32).toString('base64'))"
 [auth.hook.send_email]
 enabled = true
 uri = "http://host.docker.internal:3000/api/auth/send-email"
-secrets = "v1,whsec_d2Fjcm0tbG9jYWwtZGV2LW9ubHktaG9vay1zZWNyZXQ="
+secrets = "env(SEND_EMAIL_HOOK_SECRET)"
 
 [db]
 port = 54322

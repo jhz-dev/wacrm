@@ -23,3 +23,14 @@ Límites, para que no se contradigan:
 No recorras el vault entero en cada tarea — tiene notas de estrategia y competencia que no aplican al código. Abrí `Projects/wacrm/` y elegí la nota por tema.
 <!-- END:project-context -->
 
+<!-- BEGIN:secrets-policy -->
+# Secretos
+
+Ningún secret, key o token se commitea — **ni de desarrollo, ni "local", ni de ejemplo con valor real**. GitHub secret scanning lo marca en repos públicos y un valor commiteado se considera comprometido aunque fuera solo de dev.
+
+- En archivos versionados (`supabase/config.toml`, `.env.example`, docs) solo van referencias por entorno (`env(NOMBRE)`) o placeholders **vacíos**.
+- Los valores reales de desarrollo viven en `.env` / `.env.local` (gitignored) y los genera cada dev, no el repo.
+- Si un secret se filtra: rotarlo (generar uno nuevo), sacarlo del repo y cerrar el alerta de secret scanning. El valor viejo ya no se usa aunque estuviera "solo para dev".
+<!-- END:secrets-policy -->
+
+

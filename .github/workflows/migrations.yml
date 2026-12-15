@@ -50,6 +50,13 @@ jobs:
           # bump in a PR, not a Tuesday where main goes red.
           version: 2.113.0
 
+      - name: Ephemeral send-email hook secret
+        # supabase/config.toml references env(SEND_EMAIL_HOOK_SECRET) for the
+        # local Send Email hook. The CLI validates the hook when booting the
+        # stack, but this job never sends email, so a throwaway value is
+        # enough. Generated per run — never committed.
+        run: echo "SEND_EMAIL_HOOK_SECRET=v1,whsec_$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
       - name: Start Postgres
         run: supabase db start
 
