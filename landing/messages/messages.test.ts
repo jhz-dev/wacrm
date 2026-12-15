@@ -13,7 +13,7 @@
 //      rich-text tags, así que basta comparar el conjunto de
 //      argumentos de cada string.
 //   3. El subconjunto no crece de más: solo Marketing +
-//      Collections.thanks (nada de namespaces del dashboard).
+//      Collections.thanks + Legal (nada de namespaces del dashboard).
 //   4. Las claves dinámicas que los componentes expanden
 //      (`modules.${mod}`, `valueProps.${key}.*`,
 //      `howItWorks.stepN*`, `cta.assurance*`) existen en el
@@ -59,11 +59,11 @@ function icuArgs(message: string): string[] {
 }
 
 describe('subconjunto de mensajes del landing', () => {
-  it('contiene exactamente los namespaces Marketing y Collections.thanks', () => {
+  it('contiene exactamente los namespaces Marketing, Legal y Collections.thanks', () => {
     for (const locale of LOCALES) {
       const catalogue = loadCatalogue(locale);
       expect(Object.keys(catalogue).sort(), `${locale}.json namespaces`).toEqual(
-        ['Collections', 'Marketing'],
+        ['Collections', 'Legal', 'Marketing'],
       );
       expect(Object.keys(catalogue.Collections as Catalogue), `${locale}.json Collections`).toEqual([
         'thanks',

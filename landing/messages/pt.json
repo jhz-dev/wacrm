@@ -101,6 +101,176 @@
       "app": "Ir para o app"
     }
   },
+  "Legal": {
+    "common": {
+      "updated": "Última atualização: dezembro de 2026",
+      "related": "Documentos legais",
+      "privacy": "Política de Privacidade",
+      "terms": "Termos de Serviço",
+      "deletion": "Exclusão de dados"
+    },
+    "privacy": {
+      "meta": {
+        "title": "Política de Privacidade — Chatteo",
+        "description": "Como o Chatteo coleta, usa, protege e permite gerenciar os dados pessoais de seus usuários e dos clientes de seus negócios na Colômbia."
+      },
+      "title": "Política de Privacidade",
+      "intro": "Esta política explica quais dados pessoais o Chatteo trata, para que os usa, com quem os compartilha e como você pode exercer seus direitos. Aplica-se ao site chatteo.co e ao aplicativo web do Chatteo.",
+      "sections": {
+        "responsible": {
+          "title": "Responsável pelo tratamento",
+          "body": "O Chatteo é o responsável pelo tratamento dos dados pessoais descritos nesta política. Operamos da Colômbia e cumprimos a Ley 1581 de 2012 e as normas colombianas de proteção de dados pessoais (Habeas Data). Para qualquer dúvida sobre privacidade, escreva para jonathan.udem@gmail.com."
+        },
+        "data": {
+          "title": "Dados que coletamos",
+          "items": {
+            "account": "Dados da conta: nome, e-mail e informações de login das pessoas que usam o Chatteo.",
+            "business": "Dados do negócio: nome, configuração, planos, contatos, pipeline e conteúdos que o negócio cria ou envia na plataforma.",
+            "whatsapp": "Mensagens e mídias do WhatsApp: as mensagens, arquivos e metadados que os clientes do negócio enviam ou recebem pelo número conectado, tratados para operar a caixa de entrada, as automações e as respostas com IA.",
+            "payments": "Dados de pagamento: as informações necessárias para gerenciar assinaturas e cobranças são processadas pelo Wompi. O Chatteo não armazena os dados completos do seu cartão.",
+            "logs": "Registros de uso e segurança: dados técnicos como endereço IP, tipo de dispositivo, eventos do aplicativo e registros de erros, usados para operar e proteger o serviço."
+          }
+        },
+        "purposes": {
+          "title": "Finalidades do tratamento",
+          "items": {
+            "service": "Prestar o serviço de CRM e automação pelo WhatsApp, incluindo caixa de entrada compartilhada, contatos, pipeline e respostas com IA.",
+            "payments": "Gerenciar assinaturas, cobranças em pesos colombianos e a conciliação de pagamentos do negócio.",
+            "support": "Atender solicitações de suporte, resolver problemas e enviar comunicações relacionadas à conta.",
+            "security": "Prevenir fraude, abuso e acessos não autorizados, e cumprir obrigações legais."
+          }
+        },
+        "processors": {
+          "title": "Fornecedores e terceiros",
+          "intro": "Usamos fornecedores que processam dados em nosso nome para operar o Chatteo:",
+          "items": {
+            "supabase": "Supabase: banco de dados, autenticação e armazenamento de arquivos.",
+            "render": "Render: hospedagem e infraestrutura da landing page e do aplicativo.",
+            "resend": "Resend: envio de e-mails transacionais.",
+            "wompi": "Wompi: processamento de pagamentos em pesos colombianos. O negócio também pode conectar sua própria conta Wompi.",
+            "meta": "Meta / WhatsApp: canal de mensagens pela WhatsApp Cloud API. O negócio conecta sua própria conta do WhatsApp Business (WABA) e número.",
+            "ai": "Provedor de IA configurado pelo titular da conta (por exemplo, a chave própria de um provedor compatível com OpenAI ou OpenRouter): recebe o conteúdo necessário para gerar respostas automáticas."
+          }
+        },
+        "retention": {
+          "title": "Retenção",
+          "body": "Mantemos os dados enquanto a conta estiver ativa ou for necessário para prestar o serviço. Se você solicitar a exclusão da conta, apagamos ou anonimizamos os dados pessoais, exceto registros que devamos manter por obrigações legais, contábeis ou para resolver disputas."
+        },
+        "security": {
+          "title": "Segurança",
+          "body": "Aplicamos medidas técnicas e organizacionais para proteger as informações, como criptografia de tokens e credenciais sensíveis, isolamento por conta via Row Level Security (RLS) no banco de dados, conexões HTTPS e acesso restrito aos ambientes de produção. Nenhum sistema é 100% infalível, mas trabalhamos para proteger seus dados."
+        },
+        "rights": {
+          "title": "Seus direitos",
+          "body": "Como titular dos dados, você pode acessar, corrigir, atualizar, solicitar prova, opor-se ao tratamento e pedir a exclusão dos seus dados pessoais, conforme a Ley 1581 de 2012. Para exercê-los, escreva para jonathan.udem@gmail.com a partir do e-mail da sua conta indicando sua solicitação. Você também pode consultar as instruções para excluir dados.",
+          "deletionLink": "Ver instruções de exclusão de dados"
+        },
+        "cookies": {
+          "title": "Cookies",
+          "body": "O site de marketing não usa cookies de publicidade nem de rastreamento entre sites. O aplicativo usa cookies ou armazenamento local estritamente necessários para manter a sessão iniciada e lembrar preferências básicas."
+        },
+        "contact": {
+          "title": "Contato",
+          "body": "Se tiver dúvidas sobre esta política ou quiser exercer seus direitos, escreva para jonathan.udem@gmail.com."
+        }
+      }
+    },
+    "terms": {
+      "meta": {
+        "title": "Termos de Serviço — Chatteo",
+        "description": "Condições de uso do Chatteo, o CRM e a plataforma de cobrança pelo WhatsApp para negócios na Colômbia."
+      },
+      "title": "Termos de Serviço",
+      "intro": "Estes termos regulam o uso do Chatteo, um CRM para WhatsApp que inclui caixa de entrada compartilhada, contatos, pipeline, respostas com IA e cobranças com Wompi. Ao criar uma conta ou usar o serviço você aceita estas condições.",
+      "sections": {
+        "service": {
+          "title": "O serviço",
+          "body": "O Chatteo é um aplicativo web para gerenciar conversas de WhatsApp, contatos, oportunidades de venda, automações e cobranças. O serviço é oferecido como está e pode evoluir com novas funções ou mudanças nas existentes."
+        },
+        "accounts": {
+          "title": "Contas",
+          "body": "Para usar o Chatteo você deve criar uma conta com informações verdadeiras e manter suas credenciais seguras. Você é responsável pela atividade que ocorra na sua conta e nas contas dos membros que convidar. Cada número de WhatsApp pertence a uma única conta."
+        },
+        "acceptableUse": {
+          "title": "Uso aceitável",
+          "intro": "Ao usar o Chatteo você se compromete a cumprir as políticas do WhatsApp e da Meta, incluindo a política de mensagens e as regras de opt-in, e a não:",
+          "items": {
+            "spam": "Enviar mensagens não solicitadas, conteúdo enganoso ou material ilegal.",
+            "abuse": "Usar o serviço para assediar, discriminar, violar direitos de terceiros ou comprometer a segurança da plataforma.",
+            "automation": "Contornar limites técnicos ou tentar acessar dados de outras contas.",
+            "policies": "Conectar números ou contas de WhatsApp que não pertençam a você ou cujo uso não esteja autorizado."
+          }
+        },
+        "payments": {
+          "title": "Pagamentos, assinaturas e teste",
+          "body": "Os planos e preços são publicados em /pricing e cobrados em pesos colombianos (COP) através do Wompi. O cadastro inclui um período de teste gratuito de 15 dias, salvo indicação diferente na página de preços. A assinatura é renovada conforme o plano escolhido até que você a cancele. As cobranças que o negócio faz aos próprios clientes usam a conta Wompi que o negócio conectar e são responsabilidade do negócio."
+        },
+        "cancellation": {
+          "title": "Cancelamento",
+          "body": "Você pode cancelar sua assinatura quando quiser. O cancelamento evita as próximas renovações; o acesso ao plano permanece até o final do período já pago. Para solicitar o cancelamento ou a exclusão da conta, escreva para jonathan.udem@gmail.com."
+        },
+        "availability": {
+          "title": "Disponibilidade",
+          "body": "Trabalhamos para manter o serviço disponível, mas não garantimos que esteja livre de interrupções, erros ou manutenções. O serviço depende de terceiros como Meta, Wompi, Supabase, Render e o provedor de IA que você configurar, cujas falhas ou mudanças podem afetar seu funcionamento."
+        },
+        "liability": {
+          "title": "Responsabilidade",
+          "body": "Na medida permitida por lei, o Chatteo não responde por danos indiretos, lucros cessantes ou perda de dados decorrentes do uso do serviço ou de falhas de terceiros. O negócio é responsável pelo conteúdo de suas mensagens, pelo cumprimento das regras do WhatsApp e pela proteção dos dados de seus próprios clientes."
+        },
+        "ip": {
+          "title": "Propriedade intelectual",
+          "body": "O Chatteo e sua marca, software, design e conteúdo são propriedade de seus titulares. O uso do serviço não lhe concede direitos sobre eles. Os dados e conteúdos que o negócio envia à plataforma continuam sendo do negócio."
+        },
+        "law": {
+          "title": "Lei aplicável",
+          "body": "Estes termos são regidos pelas leis da Colômbia. Qualquer controvérsia será submetida aos juízes competentes da Colômbia, sem prejuízo das normas obrigatórias de proteção ao consumidor."
+        },
+        "changes": {
+          "title": "Mudanças nos termos",
+          "body": "Podemos atualizar estes termos quando o serviço mudar ou por razões legais. Publicaremos a versão vigente nesta página com sua data de atualização e, se a mudança for relevante, a comunicaremos pelos canais da conta."
+        },
+        "contact": {
+          "title": "Contato",
+          "body": "Se tiver dúvidas sobre estes termos, escreva para jonathan.udem@gmail.com."
+        }
+      }
+    },
+    "deletion": {
+      "meta": {
+        "title": "Exclusão de dados — Chatteo",
+        "description": "Como solicitar a exclusão da sua conta Chatteo e dos dados associados, e o que acontece com os dados conectados do WhatsApp."
+      },
+      "title": "Exclusão de dados",
+      "intro": "Se você quiser excluir sua conta do Chatteo e os dados pessoais associados, siga estes passos.",
+      "sections": {
+        "how": {
+          "title": "Como solicitar",
+          "body": "Envie um e-mail para jonathan.udem@gmail.com a partir do e-mail com o qual criou sua conta, com o assunto «Exclusão de dados», informando o e-mail da conta e o negócio que deseja excluir. Podemos solicitar verificação para confirmar que você é o titular."
+        },
+        "what": {
+          "title": "O que é excluído",
+          "items": {
+            "account": "Os dados da sua conta e dos membros que você criou.",
+            "business": "Os dados do negócio: contatos, caixa de entrada, conversas, pipeline, automações e arquivos associados.",
+            "integrations": "As credenciais e configurações conectadas, como o número de WhatsApp, a conta Wompi e a configuração de IA.",
+            "exceptions": "Podemos manter por um tempo os registros exigidos por lei (por exemplo, faturamento) ou necessários para resolver disputas ou prevenir fraude."
+          }
+        },
+        "time": {
+          "title": "Tempo estimado",
+          "body": "Confirmaremos a solicitação e concluiremos a exclusão em um prazo razoável, normalmente não superior a 30 dias corridos. Avisaremos por e-mail quando terminar."
+        },
+        "meta": {
+          "title": "Dados do WhatsApp e Meta",
+          "body": "A conexão com o WhatsApp usa sua própria conta do WhatsApp Business (WABA) na Meta. Além de solicitar a exclusão no Chatteo, você pode desconectar o número nas configurações e pedir à Meta a exclusão dos dados associados à sua conta do WhatsApp Business nas configurações da sua conta Meta."
+        },
+        "contact": {
+          "title": "Contato",
+          "body": "Para qualquer dúvida sobre este processo, escreva para jonathan.udem@gmail.com."
+        }
+      }
+    }
+  },
   "Collections": {
     "thanks": {
       "title": "Pagamento registrado!",

@@ -101,6 +101,176 @@
       "app": "Go to the app"
     }
   },
+  "Legal": {
+    "common": {
+      "updated": "Last updated: December 2026",
+      "related": "Legal documents",
+      "privacy": "Privacy Policy",
+      "terms": "Terms of Service",
+      "deletion": "Data deletion"
+    },
+    "privacy": {
+      "meta": {
+        "title": "Privacy Policy — Chatteo",
+        "description": "How Chatteo collects, uses, protects and lets you manage the personal data of its users and their business customers in Colombia."
+      },
+      "title": "Privacy Policy",
+      "intro": "This policy explains what personal data Chatteo processes, why it uses it, who it shares it with and how you can exercise your rights. It applies to the chatteo.co website and the Chatteo web app.",
+      "sections": {
+        "responsible": {
+          "title": "Data controller",
+          "body": "Chatteo is the controller of the personal data described in this policy. We operate from Colombia and comply with Ley 1581 de 2012 and Colombian personal data protection rules (Habeas Data). For any privacy question you can write to jonathan.udem@gmail.com."
+        },
+        "data": {
+          "title": "Data we collect",
+          "items": {
+            "account": "Account data: name, email address and login information of the people who use Chatteo.",
+            "business": "Business data: name, settings, plans, contacts, pipeline and content that the business creates or uploads to the platform.",
+            "whatsapp": "WhatsApp messages and media: the messages, files and metadata that the business's customers send or receive through the connected number, processed to operate the inbox, automations and AI replies.",
+            "payments": "Payment data: the information needed to manage subscriptions and charges is processed through Wompi. Chatteo does not store your full card data.",
+            "logs": "Usage and security logs: technical data such as IP address, device type, application events and error logs, used to operate and protect the service."
+          }
+        },
+        "purposes": {
+          "title": "Purposes of processing",
+          "items": {
+            "service": "Provide the CRM and WhatsApp automation service, including shared inbox, contacts, pipeline and AI replies.",
+            "payments": "Manage subscriptions, charges in Colombian pesos and reconciliation of the business's payments.",
+            "support": "Handle support requests, troubleshoot issues and send account-related communications.",
+            "security": "Prevent fraud, abuse and unauthorized access, and comply with legal obligations."
+          }
+        },
+        "processors": {
+          "title": "Processors and third parties",
+          "intro": "We use providers that process data on our behalf to operate Chatteo:",
+          "items": {
+            "supabase": "Supabase: database, authentication and file storage.",
+            "render": "Render: hosting and infrastructure for the landing page and the application.",
+            "resend": "Resend: transactional email delivery.",
+            "wompi": "Wompi: payment processing in Colombian pesos. The business may also connect its own Wompi account.",
+            "meta": "Meta / WhatsApp: messaging channel through the WhatsApp Cloud API. The business connects its own WhatsApp Business account (WABA) and number.",
+            "ai": "AI provider configured by the account owner (for example, the owner's own key for an OpenAI-compatible provider or OpenRouter): receives the content needed to generate automatic replies."
+          }
+        },
+        "retention": {
+          "title": "Retention",
+          "body": "We keep data while the account is active or as needed to provide the service. If you request account deletion, we delete or anonymize personal data, except for records we must keep for legal or accounting obligations or to resolve disputes."
+        },
+        "security": {
+          "title": "Security",
+          "body": "We apply technical and organizational measures to protect information, such as encryption of tokens and sensitive credentials, per-account isolation through Row Level Security (RLS) in the database, HTTPS connections and restricted access to production environments. No system is 100% infallible, but we work to protect your data."
+        },
+        "rights": {
+          "title": "Your rights",
+          "body": "As a data subject you can access, correct, update, request proof of, object to the processing of and request deletion of your personal data, under Ley 1581 de 2012. To exercise them, write to jonathan.udem@gmail.com from your account email stating your request. You can also review the data deletion instructions.",
+          "deletionLink": "See data deletion instructions"
+        },
+        "cookies": {
+          "title": "Cookies",
+          "body": "The marketing site does not use advertising or cross-site tracking cookies. The application uses cookies or local storage strictly necessary to keep you signed in and remember basic preferences."
+        },
+        "contact": {
+          "title": "Contact",
+          "body": "If you have questions about this policy or want to exercise your rights, write to jonathan.udem@gmail.com."
+        }
+      }
+    },
+    "terms": {
+      "meta": {
+        "title": "Terms of Service — Chatteo",
+        "description": "Terms of use for Chatteo, the WhatsApp CRM and collections platform for businesses in Colombia."
+      },
+      "title": "Terms of Service",
+      "intro": "These terms govern the use of Chatteo, a WhatsApp CRM that includes a shared inbox, contacts, pipeline, AI replies and Wompi payments. By creating an account or using the service you accept these terms.",
+      "sections": {
+        "service": {
+          "title": "The service",
+          "body": "Chatteo is a web application to manage WhatsApp conversations, contacts, sales opportunities, automations and payments. The service is provided as is and may evolve with new features or changes to existing ones."
+        },
+        "accounts": {
+          "title": "Accounts",
+          "body": "To use Chatteo you must create an account with accurate information and keep your credentials secure. You are responsible for activity that occurs in your account and in the accounts of members you invite. Each WhatsApp number belongs to a single account."
+        },
+        "acceptableUse": {
+          "title": "Acceptable use",
+          "intro": "When using Chatteo you agree to comply with WhatsApp and Meta policies, including the messaging policy and opt-in rules, and not to:",
+          "items": {
+            "spam": "Send unsolicited messages, misleading content or illegal material.",
+            "abuse": "Use the service to harass, discriminate, infringe third-party rights or compromise the security of the platform.",
+            "automation": "Circumvent technical limits or attempt to access data from other accounts.",
+            "policies": "Connect WhatsApp numbers or accounts that do not belong to you or that you are not authorized to use."
+          }
+        },
+        "payments": {
+          "title": "Payments, subscriptions and trial",
+          "body": "Plans and prices are published on /pricing and charged in Colombian pesos (COP) through Wompi. Signing up includes a 15-day free trial unless the pricing page states otherwise. The subscription renews according to the chosen plan until you cancel it. Charges the business makes to its own customers use the Wompi account the business connects and are the business's responsibility."
+        },
+        "cancellation": {
+          "title": "Cancellation",
+          "body": "You can cancel your subscription at any time. Cancellation prevents future renewals; access to the plan remains until the end of the period already paid. To request cancellation or account deletion, write to jonathan.udem@gmail.com."
+        },
+        "availability": {
+          "title": "Availability",
+          "body": "We work to keep the service available, but we do not guarantee it will be free of interruptions, errors or maintenance. The service depends on third parties such as Meta, Wompi, Supabase, Render and the AI provider you configure, whose failures or changes may affect its operation."
+        },
+        "liability": {
+          "title": "Liability",
+          "body": "To the extent permitted by law, Chatteo is not liable for indirect damages, lost profits or data loss arising from use of the service or from third-party failures. The business is responsible for the content of its messages, compliance with WhatsApp rules and protection of its own customers' data."
+        },
+        "ip": {
+          "title": "Intellectual property",
+          "body": "Chatteo and its brand, software, design and content are the property of their owners. Using the service does not grant you rights over them. Data and content the business uploads to the platform remain the business's property."
+        },
+        "law": {
+          "title": "Governing law",
+          "body": "These terms are governed by the laws of Colombia. Any dispute will be submitted to the competent courts of Colombia, without prejudice to mandatory consumer protection rules."
+        },
+        "changes": {
+          "title": "Changes to the terms",
+          "body": "We may update these terms when the service changes or for legal reasons. We will publish the current version on this page with its update date and, if the change is significant, we will communicate it through the account channels."
+        },
+        "contact": {
+          "title": "Contact",
+          "body": "If you have questions about these terms, write to jonathan.udem@gmail.com."
+        }
+      }
+    },
+    "deletion": {
+      "meta": {
+        "title": "Data deletion — Chatteo",
+        "description": "How to request deletion of your Chatteo account and associated data, and what happens to connected WhatsApp data."
+      },
+      "title": "Data deletion",
+      "intro": "If you want to delete your Chatteo account and the associated personal data, follow these steps.",
+      "sections": {
+        "how": {
+          "title": "How to request it",
+          "body": "Send an email to jonathan.udem@gmail.com from the email you used to create your account, with the subject \"Data deletion\", and include the account email and the business you want deleted. We may ask you for verification to confirm you are the account holder."
+        },
+        "what": {
+          "title": "What is deleted",
+          "items": {
+            "account": "Your account data and the data of members you created.",
+            "business": "Business data: contacts, inbox, conversations, pipeline, automations and associated files.",
+            "integrations": "Connected credentials and settings, such as the WhatsApp number, Wompi account and AI configuration.",
+            "exceptions": "We may keep records required by law (for example, billing) or needed to resolve disputes or prevent fraud for a period of time."
+          }
+        },
+        "time": {
+          "title": "Expected time",
+          "body": "We will confirm the request and complete deletion within a reasonable period, usually no more than 30 calendar days. We will notify you by email when it is done."
+        },
+        "meta": {
+          "title": "WhatsApp and Meta data",
+          "body": "The WhatsApp connection uses your own WhatsApp Business account (WABA) on Meta. In addition to requesting deletion in Chatteo, you can disconnect the number from the settings and ask Meta to delete the data associated with your WhatsApp Business account from your Meta account settings."
+        },
+        "contact": {
+          "title": "Contact",
+          "body": "For any questions about this process, write to jonathan.udem@gmail.com."
+        }
+      }
+    }
+  },
   "Collections": {
     "thanks": {
       "title": "Payment recorded!",
