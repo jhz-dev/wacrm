@@ -2362,6 +2362,7 @@
       "reindexFailed": "Reindex failed.",
       "reindexWithFailures": "Reindexed {reindexed} of {total} document(s). {failedCount} failed: {titles}. Use Reindex to retry.",
       "reindexKeywordOnly": "Reindexed {count} document(s), but {keywordOnlyCount} are searchable by keyword only (semantic indexing failed). Use Reindex to retry.",
+      "reindexNeeded": "{count} document(s) were indexed with a different embeddings model. Reindex to update them.",
       "title": "Knowledge base",
       "description": "Add FAQs, policies, or product details. The assistant retrieves the relevant pieces when drafting and auto-replying, so it can answer instead of handing off.{searchType}",
       "semanticSearchOn": " Semantic search is on (embeddings key set).",
@@ -2763,7 +2764,8 @@
       "apiError": "{provider} API error ({status})",
       "embeddingsMalformed": "Embeddings response was malformed.",
       "embeddingsMissingIndices": "Embeddings response was missing result indices.",
-      "embeddingsMissingVector": "Embeddings response missing a vector."
+      "embeddingsMissingVector": "Embeddings response missing a vector.",
+      "embeddingsDimMismatch": "Embeddings provider returned {actual} dimensions; expected {expected}."
     },
     "tags": {
       "verifyFailed": "Could not verify contact tag ownership",
@@ -3051,6 +3053,8 @@
       "validateWithProviderFailed": "Could not validate the API key with the provider.",
       "embeddingsKeyError": "Embeddings key: {message}",
       "validateEmbeddingsFailed": "Could not validate the embeddings key.",
+      "embeddingModelInvalid": "embedding_model cannot be empty",
+      "embeddingDimsInvalid": "embedding_dims must be a positive integer up to 16000",
       "saveConfigFailed": "Failed to save AI configuration",
       "deleteConfigFailed": "Failed to delete AI configuration",
       "conversationIdRequired": "conversation_id is required",

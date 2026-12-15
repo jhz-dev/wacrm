@@ -41,6 +41,8 @@ export function AiKnowledgeCard({
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [reindexing, setReindexing] = useState(false);
+  const [embeddingsConfigured, setEmbeddingsConfigured] = useState(false);
+  const [staleCount, setStaleCount] = useState(0);
   const loadedAccountIdRef = useRef<string | null>(null);
   const t = useTranslations('Settings.aiKnowledge');
 
@@ -49,8 +51,15 @@ export function AiKnowledgeCard({
     try {
       const res = await fetch('/api/ai/knowledge');
       const data = await res.json();
-      if (res.ok) setDocs(data.documents ?? []);
-      else toast.error(data.error ?? t('loadFailed'));
+      if (res.ok) {
+        setDocs(data.documents ?? []);
+        setEmbeddingsConfigured(Boolean(data.embeddings_configured));
+        setStaleCount(
+          Array.isArray(data.stale_document_ids)
+            ? data.stale_document_ids.length
+            : 0,
+        );
+      } else toast.error(data.error ?? t('loadFailed'));
     } catch {
       toast.error(t('loadFailed'));
     } finally {
@@ -184,7 +193,10 @@ export function AiKnowledgeCard({
         </CardTitle>
         <CardDescription>
           {t('description', {
-            searchType: hasEmbeddingsKey ? t('semanticSearchOn') : t('keywordSearchOn')
+            searchType:
+              hasEmbeddingsKey || embeddingsConfigured
+                ? t('semanticSearchOn')
+                : t('keywordSearchOn')
           })}
         </CardDescription>
       </CardHeader>
@@ -198,6 +210,12 @@ export function AiKnowledgeCard({
             {docs.length === 0 && editing === null && (
               <p className="text-sm text-muted-foreground">
                 {t('noDocs')}
+              </p>
+            )}
+
+            {staleCount > 0 && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+                {t('reindexNeeded', { count: staleCount })}
               </p>
             )}
 
@@ -277,7 +295,7 @@ export function AiKnowledgeCard({
                   <Button variant="outline" size="sm" onClick={openNew}>
                     <Plus className="mr-2 h-4 w-4" /> {t('addDoc')}
                   </Button>
-                  {hasEmbeddingsKey && docs.length > 0 && (
+                  {(hasEmbeddingsKey || embeddingsConfigured) && docs.length > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"

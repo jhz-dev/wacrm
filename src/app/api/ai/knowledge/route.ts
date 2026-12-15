@@ -5,24 +5,39 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { loadEmbeddingsKey } from '@/lib/ai/config'
-import { ingestDocument, type IngestResult } from '@/lib/ai/knowledge'
+import { resolveEmbeddingsConfig } from '@/lib/ai/config'
+import {
+  ingestDocument,
+  isDocumentStale,
+  type IngestResult,
+} from '@/lib/ai/knowledge'
 import { AiError } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
 
+interface KnowledgeDocRow {
+  id: string
+  title: string
+  updated_at: string
+  embedding_model: string | null
+  embedding_dims: number | null
+}
+
 /**
  * GET /api/ai/knowledge
  *
- * List the account's knowledge-base documents (any member).
+ * List the account's knowledge-base documents (any member), flagging
+ * documents embedded with a different model/dimensions than the current
+ * embeddings config (`stale_document_ids`) so the UI can prompt a
+ * reindex.
  */
 export async function GET() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const { data, error } = await supabase
       .from('ai_knowledge_documents')
-      .select('id, title, updated_at')
+      .select('id, title, updated_at, embedding_model, embedding_dims')
       .eq('account_id', accountId)
       .order('updated_at', { ascending: false })
     if (error) {
@@ -32,7 +47,21 @@ export async function GET() {
         { status: 500 },
       )
     }
-    return NextResponse.json({ documents: data ?? [] })
+    const { config: embeddings } = await resolveEmbeddingsConfig(
+      supabase,
+      accountId,
+    )
+    const documents = (data ?? []) as KnowledgeDocRow[]
+    const staleDocumentIds = embeddings
+      ? documents
+          .filter((doc) => isDocumentStale(doc, embeddings))
+          .map((doc) => doc.id)
+      : []
+    return NextResponse.json({
+      documents,
+      embeddings_configured: Boolean(embeddings),
+      stale_document_ids: staleDocumentIds,
+    })
   } catch (err) {
     return toErrorResponse(err)
   }
@@ -73,7 +102,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
+    const { config: embeddings, corrupt } = await resolveEmbeddingsConfig(
       supabase,
       accountId,
     )
@@ -82,7 +111,7 @@ export async function POST(request: Request) {
       ingest = await ingestDocument(
         supabase,
         accountId,
-        { embeddingsApiKey },
+        { embeddings },
         doc.id,
         content,
       )

@@ -1,7 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import type { AiConfig, AiMode } from './types'
-import { isPlatformAiEnabled, loadPlatformAiConfig } from './platform'
+import type { AiConfig, AiMode, EmbeddingsConfig } from './types'
+import {
+  isPlatformAiEnabled,
+  loadPlatformAiConfig,
+  loadPlatformEmbeddingsConfig,
+} from './platform'
 
 interface AiConfigRow {
   ai_mode: AiMode | null
@@ -15,29 +19,77 @@ interface AiConfigRow {
   auto_reply_max_per_conversation: number
   handoff_agent_id: string | null
   embeddings_api_key: string | null
+  embedding_model: string | null
+  embedding_dims: number | null
 }
 
+type EmbeddingsRow = Pick<
+  AiConfigRow,
+  'embeddings_api_key' | 'embedding_model' | 'embedding_dims'
+>
+
 const CONFIG_COLUMNS =
-  'ai_mode, provider, model, base_url, api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, embeddings_api_key'
+  'ai_mode, provider, model, base_url, api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, embeddings_api_key, embedding_model, embedding_dims'
+
+const DEFAULT_BYOK_EMBEDDINGS_BASE_URL = 'https://api.openai.com/v1'
+export const DEFAULT_BYOK_EMBEDDINGS_MODEL = 'text-embedding-3-small'
+export const DEFAULT_BYOK_EMBEDDINGS_DIMS = 1536
+
+export interface EmbeddingsResolution {
+  config: EmbeddingsConfig | null
+  /** True when a stored BYOK embeddings key exists but can't be decrypted. */
+  corrupt: boolean
+}
+
+function validDims(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return null
+  if (value <= 0 || value > 16000) return null
+  return value
+}
+
+/** Build an OpenAI-compatible BYOK embeddings config with safe defaults. */
+export function buildByokEmbeddingsConfig(
+  apiKey: string,
+  opts: { model?: string | null; dimensions?: number | null } = {},
+): EmbeddingsConfig {
+  return {
+    baseUrl: DEFAULT_BYOK_EMBEDDINGS_BASE_URL,
+    apiKey,
+    model: opts.model?.trim() || DEFAULT_BYOK_EMBEDDINGS_MODEL,
+    dimensions: validDims(opts.dimensions) ?? DEFAULT_BYOK_EMBEDDINGS_DIMS,
+  }
+}
 
 /**
- * Decrypt the optional per-account embeddings key. A corrupt one must
- * downgrade to lexical KB search rather than take down draft/reply, so
- * failures are swallowed with a breadcrumb (never the ciphertext).
+ * Resolve embeddings from a config row: a stored per-account key wins
+ * (BYOK, OpenAI-compatible defaults 1536 unless the per-account
+ * embedding_model/embedding_dims columns override them); otherwise the
+ * deployment's platform embeddings env (when AI_PLATFORM_ENABLED is on).
+ * A corrupt stored key downgrades to lexical KB search with `corrupt:
+ * true` rather than taking down draft/reply.
  */
-function decryptEmbeddingsKey(
-  row: Pick<AiConfigRow, 'embeddings_api_key'> | null,
+function resolveEmbeddingsFromRow(
+  row: EmbeddingsRow | null,
   accountId: string,
-): string | null {
-  if (!row?.embeddings_api_key) return null
-  try {
-    return decrypt(row.embeddings_api_key)
-  } catch {
-    console.error(
-      `[ai config] embeddings key for account ${accountId} could not be decrypted — check ENCRYPTION_KEY; semantic search is disabled until it is re-entered.`,
-    )
-    return null
+): EmbeddingsResolution {
+  if (row?.embeddings_api_key) {
+    try {
+      const apiKey = decrypt(row.embeddings_api_key)
+      return {
+        config: buildByokEmbeddingsConfig(apiKey, {
+          model: row.embedding_model,
+          dimensions: row.embedding_dims,
+        }),
+        corrupt: false,
+      }
+    } catch {
+      console.error(
+        `[ai config] embeddings key for account ${accountId} could not be decrypted — check ENCRYPTION_KEY; semantic search is disabled until it is re-entered.`,
+      )
+      return { config: null, corrupt: true }
+    }
   }
+  return { config: loadPlatformEmbeddingsConfig(), corrupt: false }
 }
 
 /**
@@ -86,6 +138,7 @@ export async function loadAiConfig(
     if (!row) return null
     if (requireActive && !row.is_active) return null
     if (!row.api_key) return null
+    const embeddings = resolveEmbeddingsFromRow(row, accountId)
     return {
       provider: row.provider,
       model: row.model,
@@ -96,15 +149,16 @@ export async function loadAiConfig(
       autoReplyEnabled: row.auto_reply_enabled,
       autoReplyMaxPerConversation: row.auto_reply_max_per_conversation,
       handoffAgentId: row.handoff_agent_id,
-      embeddingsApiKey: decryptEmbeddingsKey(row, accountId),
+      embeddingsApiKey: embeddings.config?.apiKey ?? null,
       source: 'byok',
-      embeddings: null,
+      embeddings: embeddings.config,
     }
   }
 
   const useByok = row?.ai_mode === 'byok' && Boolean(row.api_key)
   if (useByok && row) {
     if (requireActive && !row.is_active) return null
+    const embeddings = resolveEmbeddingsFromRow(row, accountId)
     return {
       provider: row.provider,
       model: row.model,
@@ -115,9 +169,9 @@ export async function loadAiConfig(
       autoReplyEnabled: row.auto_reply_enabled,
       autoReplyMaxPerConversation: row.auto_reply_max_per_conversation,
       handoffAgentId: row.handoff_agent_id,
-      embeddingsApiKey: decryptEmbeddingsKey(row, accountId),
+      embeddingsApiKey: embeddings.config?.apiKey ?? null,
       source: 'byok',
-      embeddings: null,
+      embeddings: embeddings.config,
     }
   }
 
@@ -129,6 +183,7 @@ export async function loadAiConfig(
   // the Playground still works via requireActive:false.
   if (requireActive && !isActive) return null
 
+  const embeddings = resolveEmbeddingsFromRow(row, accountId)
   return {
     ...platform,
     // Per-account overlay: behaviour settings live in the row, while
@@ -138,39 +193,45 @@ export async function loadAiConfig(
     autoReplyEnabled: row?.auto_reply_enabled ?? false,
     autoReplyMaxPerConversation: row?.auto_reply_max_per_conversation ?? 3,
     handoffAgentId: row?.handoff_agent_id ?? null,
-    embeddingsApiKey: decryptEmbeddingsKey(row, accountId),
+    embeddingsApiKey: embeddings.config?.apiKey ?? null,
     source: 'platform',
-    embeddings: null,
+    embeddings: embeddings.config,
   }
 }
 
 /**
- * Load + decrypt just the embeddings key, independent of `is_active`.
- * Used by the knowledge-base ingest routes so the KB gets embedded (and
- * semantic search works) whenever an embeddings key is present, even if
- * the assistant's master switch is currently off.
+ * Resolve the embeddings provider for an account, independent of
+ * `is_active`. Used by the knowledge-base ingest routes and reindex so
+ * the KB gets embedded (and semantic search works) whenever embeddings
+ * are configured, even if the assistant's master switch is off.
  *
- * Returns `{ key, corrupt }`: `key` is null when there's no key OR it
- * can't be decrypted; `corrupt` distinguishes those cases so callers can
- * warn ("a key is set but unusable") rather than silently indexing
- * lexical-only and reporting success.
+ * Returns `{ config, corrupt }`: `config` is null when there is no
+ * embeddings config OR a stored key can't be decrypted; `corrupt`
+ * distinguishes those cases so callers can warn ("a key is set but
+ * unusable") rather than silently indexing lexical-only and reporting
+ * success.
+ */
+export async function resolveEmbeddingsConfig(
+  db: SupabaseClient,
+  accountId: string,
+): Promise<EmbeddingsResolution> {
+  const { data, error } = await db
+    .from('ai_configs')
+    .select('embeddings_api_key, embedding_model, embedding_dims')
+    .eq('account_id', accountId)
+    .maybeSingle()
+  if (error) return { config: null, corrupt: false }
+  return resolveEmbeddingsFromRow(data as EmbeddingsRow | null, accountId)
+}
+
+/**
+ * @deprecated Use `resolveEmbeddingsConfig`; kept as a thin wrapper for
+ * older callers/tests that only need the key presence.
  */
 export async function loadEmbeddingsKey(
   db: SupabaseClient,
   accountId: string,
 ): Promise<{ key: string | null; corrupt: boolean }> {
-  const { data, error } = await db
-    .from('ai_configs')
-    .select('embeddings_api_key')
-    .eq('account_id', accountId)
-    .maybeSingle()
-  if (error || !data?.embeddings_api_key) return { key: null, corrupt: false }
-  try {
-    return { key: decrypt(data.embeddings_api_key), corrupt: false }
-  } catch {
-    console.error(
-      `[ai config] embeddings key for account ${accountId} could not be decrypted — check ENCRYPTION_KEY.`,
-    )
-    return { key: null, corrupt: true }
-  }
+  const { config, corrupt } = await resolveEmbeddingsConfig(db, accountId)
+  return { key: config?.apiKey ?? null, corrupt }
 }

@@ -22,21 +22,30 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 const h = vi.hoisted(() => ({
   embedTexts: vi.fn(),
-  loadEmbeddingsKey: vi.fn(),
+  resolveEmbeddingsConfig: vi.fn(),
 }))
 vi.mock('./embeddings', () => ({
   embedTexts: h.embedTexts,
   toVectorLiteral: (v: number[]) => `[${v.join(',')}]`,
 }))
-vi.mock('./config', () => ({ loadEmbeddingsKey: h.loadEmbeddingsKey }))
+vi.mock('./config', () => ({ resolveEmbeddingsConfig: h.resolveEmbeddingsConfig }))
 
 import { seedVerticalKnowledge, VERTICALS } from './vertical-knowledge'
+
+const EMBEDDINGS_CONFIG = {
+  baseUrl: 'https://embeddings.example/v1',
+  apiKey: 'sk-emb',
+  model: 'qwen3-embedding',
+  dimensions: 2,
+}
 
 interface DocRow {
   id: string
   account_id: string
   title: string
   content: string
+  embedding_model?: string | null
+  embedding_dims?: number | null
 }
 interface ChunkRow {
   id: string
@@ -96,6 +105,22 @@ function makeDb() {
                 },
               }
             },
+          }),
+          // .update(patch).eq('id', id).eq('account_id', acct)
+          update: (patch: Record<string, unknown>) => ({
+            eq: (col: string, val: unknown) => ({
+              eq: (col2: string, val2: unknown) => {
+                for (const d of state.docs) {
+                  if (
+                    (col !== 'id' || d.id === val) &&
+                    (col2 !== 'account_id' || d.account_id === val2)
+                  ) {
+                    Object.assign(d, patch)
+                  }
+                }
+                return Promise.resolve({ error: null })
+              },
+            }),
           }),
           // .insert(row).select('id').single()
           insert: (row: Record<string, unknown>) => {
@@ -177,11 +202,14 @@ function seedHalfDoc(state: FakeState, accountId: string, title: string, id: str
 
 beforeEach(() => {
   h.embedTexts.mockReset()
-  h.embedTexts.mockImplementation(async (_key: string, inputs: string[]) =>
+  h.embedTexts.mockImplementation(async (_cfg: unknown, inputs: string[]) =>
     inputs.map((_, i) => [i, i]),
   )
-  h.loadEmbeddingsKey.mockReset()
-  h.loadEmbeddingsKey.mockResolvedValue({ key: 'sk-emb', corrupt: false })
+  h.resolveEmbeddingsConfig.mockReset()
+  h.resolveEmbeddingsConfig.mockResolvedValue({
+    config: EMBEDDINGS_CONFIG,
+    corrupt: false,
+  })
 })
 
 describe('seedVerticalKnowledge', () => {
@@ -314,7 +342,7 @@ describe('seedVerticalKnowledge', () => {
 
   it('sin key de embeddings inserta chunks pending (embedding null), keyword-only', async () => {
     const { db, state } = makeDb()
-    h.loadEmbeddingsKey.mockResolvedValue({ key: null, corrupt: false })
+    h.resolveEmbeddingsConfig.mockResolvedValue({ config: null, corrupt: false })
     const result = await seedVerticalKnowledge({
       db,
       accountId: 'acct-1',

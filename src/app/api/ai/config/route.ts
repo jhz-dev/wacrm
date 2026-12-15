@@ -7,6 +7,7 @@ import {
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { validateAiCredentials } from '@/lib/ai/validate'
+import { buildByokEmbeddingsConfig } from '@/lib/ai/config'
 import { embedTexts } from '@/lib/ai/embeddings'
 import { AiError, type AiMode, type AiProvider } from '@/lib/ai/types'
 import { loadPlatformAiConfig, platformConfigured } from '@/lib/ai/platform'
@@ -168,10 +169,41 @@ export async function POST(request: Request) {
         : ''
     const clearEmbeddingsKey = body.embeddings_api_key === null
 
+    // Optional per-account embeddings model/dimensions (BYOK embeddings).
+    // Absent → leave unchanged (or use defaults when validating a new key).
+    const embeddingModelProvided = 'embedding_model' in body
+    const rawEmbeddingModel =
+      typeof body.embedding_model === 'string'
+        ? body.embedding_model.trim()
+        : ''
+    if (
+      embeddingModelProvided &&
+      body.embedding_model !== null &&
+      !rawEmbeddingModel
+    ) {
+      return bad(t('ai.embeddingModelInvalid'))
+    }
+    const embeddingDimsProvided = 'embedding_dims' in body
+    const parsedEmbeddingDims =
+      body.embedding_dims === null || body.embedding_dims === undefined
+        ? null
+        : Number(body.embedding_dims)
+    if (
+      embeddingDimsProvided &&
+      body.embedding_dims !== null &&
+      (!Number.isInteger(parsedEmbeddingDims) ||
+        (parsedEmbeddingDims as number) <= 0 ||
+        (parsedEmbeddingDims as number) > 16000)
+    ) {
+      return bad(t('ai.embeddingDimsInvalid'))
+    }
+
     // Reuse the stored key when the form didn't send a fresh one.
     const { data: existing } = await supabase
       .from('ai_configs')
-      .select('id, provider, model, base_url, api_key')
+      .select(
+        'id, provider, model, base_url, api_key, embedding_model, embedding_dims',
+      )
       .eq('account_id', accountId)
       .maybeSingle()
 
@@ -280,8 +312,20 @@ export async function POST(request: Request) {
     // Validate a new embeddings key before storing (a cheap 1-input
     // embed), same "verify before save" discipline as the chat key.
     if (rawEmbeddingsKey) {
+      const embeddingsConfig = buildByokEmbeddingsConfig(rawEmbeddingsKey, {
+        model:
+          rawEmbeddingModel ||
+          (existing as { embedding_model?: string | null } | null)
+            ?.embedding_model,
+        dimensions:
+          embeddingDimsProvided && body.embedding_dims === null
+            ? undefined
+            : (parsedEmbeddingDims ??
+              (existing as { embedding_dims?: number | null } | null)
+                ?.embedding_dims),
+      })
       try {
-        await embedTexts(rawEmbeddingsKey, ['ping'])
+        await embedTexts(embeddingsConfig, ['ping'])
       } catch (err) {
         if (err instanceof AiError) {
           return NextResponse.json(
@@ -307,6 +351,12 @@ export async function POST(request: Request) {
     // Only touch the handoff target when the form actually sent the field,
     // so a partial save (e.g. flipping a toggle) doesn't wipe it.
     if (handoffProvided) shared.handoff_agent_id = handoffAgentId
+    if (embeddingModelProvided) {
+      shared.embedding_model = body.embedding_model === null ? null : rawEmbeddingModel
+    }
+    if (embeddingDimsProvided) {
+      shared.embedding_dims = parsedEmbeddingDims
+    }
     if (rawEmbeddingsKey) {
       shared.embeddings_api_key = encrypt(rawEmbeddingsKey)
     } else if (clearEmbeddingsKey) {

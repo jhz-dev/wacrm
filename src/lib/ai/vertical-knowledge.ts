@@ -1,6 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { loadEmbeddingsKey } from './config'
+import type { EmbeddingsConfig } from './types'
+import { resolveEmbeddingsConfig } from './config'
 import { ingestDocument } from './knowledge'
+import { isVertical, VERTICALS, type Vertical } from './verticals'
+
+export { VERTICALS, isVertical }
+export type { Vertical }
 
 // ============================================================
 // Knowledge base inicial por vertical (T4.5).
@@ -23,14 +28,15 @@ import { ingestDocument } from './knowledge'
 //    `ai_knowledge_documents` no tiene columna de vertical ni de origen
 //    (migración fuera del alcance), y el título es la única columna
 //    indexable por cuenta que viaja al listado de la KB.
-//  - EMBEDDINGS PENDING: la key de embeddings es opcional y por
-//    cuenta (`loadEmbeddingsKey`). Sin key — o si el provider falla —
-//    `ingestDocument` igual inserta los chunks con `embedding NULL` y
-//    la búsqueda léxica (FTS 'simple') funciona desde ya. No existe
-//    columna de estado en `ai_knowledge_chunks`: embedding NULL ES el
-//    estado "pending" de índice semántico, y la ruta
-//    /api/ai/knowledge/reindex lo completa cuando la cuenta agrega la
-//    key. Resultado se reporta como `keywordOnly: true`.
+//  - EMBEDDINGS PENDING: la config de embeddings es opcional y se
+//    resuelve por cuenta + env (`resolveEmbeddingsConfig`). Sin config
+//    — o si el provider falla — `ingestDocument` igual inserta los
+//    chunks con `embedding NULL` y la búsqueda léxica (FTS 'simple')
+//    funciona desde ya. No existe columna de estado en
+//    `ai_knowledge_chunks`: embedding NULL ES el estado "pending" de
+//    índice semántico, y la ruta /api/ai/knowledge/reindex lo completa
+//    cuando la cuenta agrega la key. Resultado se reporta como
+//    `keywordOnly: true`.
 //  - BEST-EFFORT: jamás lanza. Un fallo por documento se registra en
 //    `errors` y la siembra continúa con el siguiente; el onboarding no
 //    puede romperse por la KB inicial.
@@ -41,13 +47,6 @@ import { ingestDocument } from './knowledge'
 //    AUDIO_STT_FAILURE_REPLY (defaults.ts): el destinatario final es
 //    siempre ES, independiente del locale del dashboard.
 // ============================================================
-
-export const VERTICALS = ['gym', 'classes', 'clinic', 'shop'] as const
-export type Vertical = (typeof VERTICALS)[number]
-
-export function isVertical(value: unknown): value is Vertical {
-  return typeof value === 'string' && (VERTICALS as readonly string[]).includes(value)
-}
 
 export interface SeedVerticalKnowledgeResult {
   /** true cuando se hizo algún trabajo (insert o re-ingesta). false si
@@ -270,14 +269,14 @@ export async function seedVerticalKnowledge(args: {
     // Probe POR DOCUMENTO: title → id de los ya sembrados de esta vertical.
     const existing = await loadExistingVerticalDocs(db, accountId, marker)
 
-    // Key de embeddings (opcional): carga diferida, solo si habrá ingesta.
+    // Config de embeddings (opcional): carga diferida, solo si habrá ingesta.
     let keyLoaded = false
-    let embeddingsApiKey: string | null = null
+    let embeddings: EmbeddingsConfig | null = null
     const ensureKey = async (): Promise<void> => {
       if (keyLoaded) return
       keyLoaded = true
       try {
-        embeddingsApiKey = (await loadEmbeddingsKey(db, accountId)).key
+        embeddings = (await resolveEmbeddingsConfig(db, accountId)).config
       } catch (err) {
         errors.push(
           `embeddings key: ${err instanceof Error ? err.message : String(err)}`,
@@ -301,7 +300,7 @@ export async function seedVerticalKnowledge(args: {
           const ingest = await ingestDocument(
             db,
             accountId,
-            { embeddingsApiKey },
+            { embeddings },
             existingId,
             content,
           )
@@ -331,7 +330,7 @@ export async function seedVerticalKnowledge(args: {
         const ingest = await ingestDocument(
           db,
           accountId,
-          { embeddingsApiKey },
+          { embeddings },
           doc.id,
           content,
         )
@@ -346,9 +345,9 @@ export async function seedVerticalKnowledge(args: {
       }
     }
 
-    // Sin key de embeddings los chunks nacen pending (embedding NULL):
+    // Sin config de embeddings los chunks nacen pending (embedding NULL):
     // keyword-only aunque ningún embed haya fallado.
-    if (!embeddingsApiKey && (documents > 0 || reingested > 0)) keywordOnly = true
+    if (!embeddings && (documents > 0 || reingested > 0)) keywordOnly = true
 
     return {
       seeded: documents > 0 || reingested > 0,

@@ -14,11 +14,15 @@
 import { AI_PROVIDER_DEFAULT_MODEL } from './defaults'
 import { PRESET_CHATTEO } from './presets'
 import { normalizeOpenAiCompatibleBaseUrl } from './providers/base-url'
-import type { AiConfig, AiProvider } from './types'
+import type { AiConfig, AiProvider, EmbeddingsConfig } from './types'
 
 const DEFAULT_PLATFORM_PROVIDER: AiProvider = 'openai_compatible'
 const DEFAULT_PLATFORM_BASE_URL = 'https://api.nan.builders/v1'
 const DEFAULT_PLATFORM_MODEL = 'deepseek-v4-flash'
+
+const DEFAULT_EMBEDDINGS_BASE_URL = 'https://api.nan.builders/v1'
+const DEFAULT_EMBEDDINGS_MODEL = 'qwen3-embedding'
+const DEFAULT_EMBEDDINGS_DIMS = 4096
 
 const DEFAULT_FALLBACK_PROVIDER: AiProvider = 'openai_compatible'
 const DEFAULT_FALLBACK_BASE_URL = PRESET_CHATTEO.baseUrl
@@ -56,11 +60,21 @@ function normalizeCompatBaseUrl(raw: string, envName: string): string | null {
       ? endpoint.slice(0, -'/chat/completions'.length)
       : endpoint
   } catch {
+    console.error(`[ai platform] invalid ${envName} — config ignored.`)
+    return null
+  }
+}
+
+function parseEmbeddingsDims(raw: string | null): number | null {
+  if (!raw) return DEFAULT_EMBEDDINGS_DIMS
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value <= 0 || value > 16000) {
     console.error(
-      `[ai platform] invalid ${envName} — platform provider config ignored.`,
+      '[ai platform] invalid AI_EMBEDDINGS_DIMS — platform embeddings ignored.',
     )
     return null
   }
+  return value
 }
 
 /** `AI_PLATFORM_ENABLED` is false unless explicitly `true` or `1`. */
@@ -116,7 +130,49 @@ export function loadPlatformAiConfig(): AiConfig | null {
     handoffAgentId: null,
     embeddingsApiKey: null,
     source: 'platform',
-    embeddings: null,
+    embeddings: loadPlatformEmbeddingsConfig(),
+  }
+}
+
+/**
+ * Resolve the deployment's platform embeddings config, or null when the
+ * feature flag is off, no platform key is available, or the configured
+ * values are invalid.
+ *
+ * Defaults: NaN (`https://api.nan.builders/v1`) + `qwen3-embedding` at
+ * 4096 dimensions. Env:
+ *  - base URL: `AI_EMBEDDINGS_BASE_URL` → `AI_PLATFORM_BASE_URL`
+ *  - key: `AI_EMBEDDINGS_API_KEY` → `NAN_API_KEY` → `AI_PLATFORM_API_KEY`
+ *  - model/dims: `AI_EMBEDDINGS_MODEL` / `AI_EMBEDDINGS_DIMS`
+ *
+ * Server-only values; never return this object to the client.
+ */
+export function loadPlatformEmbeddingsConfig(): EmbeddingsConfig | null {
+  if (!isPlatformAiEnabled()) return null
+
+  const apiKey =
+    envValue('AI_EMBEDDINGS_API_KEY') ??
+    envValue('NAN_API_KEY') ??
+    envValue('AI_PLATFORM_API_KEY')
+  if (!apiKey) return null
+
+  const explicitBaseUrl = envValue('AI_EMBEDDINGS_BASE_URL')
+  const rawBaseUrl =
+    explicitBaseUrl ?? envValue('AI_PLATFORM_BASE_URL') ?? DEFAULT_EMBEDDINGS_BASE_URL
+  const baseUrl = normalizeCompatBaseUrl(
+    rawBaseUrl,
+    explicitBaseUrl ? 'AI_EMBEDDINGS_BASE_URL' : 'AI_PLATFORM_BASE_URL',
+  )
+  if (!baseUrl) return null
+
+  const dimensions = parseEmbeddingsDims(envValue('AI_EMBEDDINGS_DIMS'))
+  if (dimensions === null) return null
+
+  return {
+    baseUrl,
+    apiKey,
+    model: envValue('AI_EMBEDDINGS_MODEL') ?? DEFAULT_EMBEDDINGS_MODEL,
+    dimensions,
   }
 }
 

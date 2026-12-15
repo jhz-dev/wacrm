@@ -44,8 +44,8 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Vertical } from "@/lib/ai/vertical-knowledge";
-import { VERTICALS } from "@/lib/ai/vertical-knowledge";
+import type { Vertical } from "@/lib/ai/verticals";
+import { VERTICALS } from "@/lib/ai/verticals";
 import { confirmVertical } from "@/lib/onboarding/confirm-vertical";
 import { stepStatus } from "@/lib/onboarding/state";
 import {

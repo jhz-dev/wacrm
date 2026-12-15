@@ -1,18 +1,51 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EmbeddingsConfig } from './types'
+
+const h = vi.hoisted(() => ({
+  deliverable: true,
+  pinnedFetch: vi.fn(),
+  blockedError: false,
+}))
+
+vi.mock('@/lib/webhooks/ssrf', () => ({
+  isDeliverableUrl: vi.fn(async () => h.deliverable),
+}))
+vi.mock('@/lib/webhooks/pinned-fetch', () => ({
+  pinnedFetch: h.pinnedFetch,
+  isBlockedDestinationError: () => h.blockedError,
+}))
+
 import { embedTexts, toVectorLiteral } from './embeddings'
 import { AiError } from './types'
 
-function okEmbeddings(count: number, shuffle = false): Response {
+const CFG: EmbeddingsConfig = {
+  baseUrl: 'https://embeddings.example/v1',
+  apiKey: 'sk-x',
+  model: 'qwen3-embedding',
+  dimensions: 2,
+}
+
+function okEmbeddings(count: number, shuffle = false, dims = 2): Response {
   const rows = Array.from({ length: count }, (_, i) => ({
-    embedding: [i, i + 0.5],
+    embedding: Array.from({ length: dims }, (_, d) => i + d),
     index: i,
   }))
   if (shuffle) rows.reverse()
-  return { ok: true, status: 200, json: async () => ({ data: rows }) } as unknown as Response
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ data: rows }),
+  } as unknown as Response
 }
 
-beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => {
+  h.deliverable = true
+  h.blockedError = false
+  h.pinnedFetch.mockReset()
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('toVectorLiteral', () => {
   it('formats a pgvector literal', () => {
@@ -22,90 +55,122 @@ describe('toVectorLiteral', () => {
 
 describe('embedTexts', () => {
   it('returns [] and makes no request for empty input', async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    expect(await embedTexts('sk-x', [])).toEqual([])
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await embedTexts(CFG, [])).toEqual([])
+    expect(h.pinnedFetch).not.toHaveBeenCalled()
   })
 
-  it('embeds a single batch and sends the key', async () => {
-    const fetchMock = vi.fn(async (_url: string, opts: { body: string }) => {
+  it('posts to the configured base URL/model and sends the key', async () => {
+    h.pinnedFetch.mockImplementation(async (_url: string, opts: { body: string }) => {
       const n = JSON.parse(opts.body).input.length
       return okEmbeddings(n)
     })
-    vi.stubGlobal('fetch', fetchMock)
 
-    const out = await embedTexts('sk-x', ['a', 'b', 'c'])
+    const out = await embedTexts(CFG, ['a', 'b', 'c'])
     expect(out).toHaveLength(3)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, opts] = fetchMock.mock.calls[0]
-    expect(url).toContain('api.openai.com')
-    expect(
-      (opts as unknown as { headers: Record<string, string> }).headers.Authorization,
-    ).toBe('Bearer sk-x')
+    expect(h.pinnedFetch).toHaveBeenCalledTimes(1)
+    const [url, opts] = h.pinnedFetch.mock.calls[0]
+    expect(url).toBe('https://embeddings.example/v1/embeddings')
+    const init = opts as unknown as {
+      headers: Record<string, string>
+      body: string
+      redirect: string
+    }
+    expect(init.headers.Authorization).toBe('Bearer sk-x')
+    expect(init.redirect).toBe('manual')
+    const body = JSON.parse(init.body) as Record<string, unknown>
+    expect(body.model).toBe('qwen3-embedding')
+    expect(body.input).toEqual(['a', 'b', 'c'])
+    // `dimensions` is validated client-side, not forced onto gateways.
+    expect(body).not.toHaveProperty('dimensions')
   })
 
   it('splits large inputs into multiple batches', async () => {
-    const fetchMock = vi.fn(async (_url: string, opts: { body: string }) => {
+    h.pinnedFetch.mockImplementation(async (_url: string, opts: { body: string }) => {
       const n = JSON.parse(opts.body).input.length
       return okEmbeddings(n)
     })
-    vi.stubGlobal('fetch', fetchMock)
 
     const inputs = Array.from({ length: 100 }, (_, i) => `t${i}`)
-    const out = await embedTexts('sk-x', inputs)
+    const out = await embedTexts(CFG, inputs)
     expect(out).toHaveLength(100)
-    expect(fetchMock).toHaveBeenCalledTimes(2) // 96 + 4
+    expect(h.pinnedFetch).toHaveBeenCalledTimes(2) // 96 + 4
   })
 
   it('reorders by index when the provider returns them shuffled', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, opts: { body: string }) => {
-        const n = JSON.parse(opts.body).input.length
-        return okEmbeddings(n, true)
-      }),
-    )
-    const out = await embedTexts('sk-x', ['a', 'b', 'c'])
-    expect(out[0]).toEqual([0, 0.5]) // index 0 first despite shuffle
-    expect(out[2]).toEqual([2, 2.5])
+    h.pinnedFetch.mockImplementation(async (_url: string, opts: { body: string }) => {
+      const n = JSON.parse(opts.body).input.length
+      return okEmbeddings(n, true)
+    })
+    const out = await embedTexts(CFG, ['a', 'b', 'c'])
+    expect(out[0]).toEqual([0, 1]) // index 0 first despite shuffle
+    expect(out[2]).toEqual([2, 3])
   })
 
   it('maps a 401 to an invalid_key AiError', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({ error: { message: 'bad key' } }),
-      } as unknown as Response),
-    )
-    await expect(embedTexts('sk-x', ['a'])).rejects.toMatchObject({
+    h.pinnedFetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { message: 'bad key' } }),
+    } as unknown as Response)
+    await expect(embedTexts(CFG, ['a'])).rejects.toMatchObject({
       code: 'invalid_key',
     })
   })
 
+  it('throws embeddings_dim_mismatch when the provider returns wrong dimensions', async () => {
+    h.pinnedFetch.mockResolvedValue(okEmbeddings(1, false, 3))
+    await expect(embedTexts(CFG, ['a'])).rejects.toMatchObject({
+      code: 'embeddings_dim_mismatch',
+      status: 502,
+    })
+  })
+
   it('throws when the provider omits result indices', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ data: [{ embedding: [0.1] }, { embedding: [0.2] }] }),
-      } as unknown as Response),
-    )
-    await expect(embedTexts('sk-x', ['a', 'b'])).rejects.toBeInstanceOf(AiError)
+    h.pinnedFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ embedding: [0.1] }, { embedding: [0.2] }] }),
+    } as unknown as Response)
+    await expect(embedTexts(CFG, ['a', 'b'])).rejects.toBeInstanceOf(AiError)
   })
 
   it('throws on a malformed response (count mismatch)', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ data: [] }),
-      } as unknown as Response),
-    )
-    await expect(embedTexts('sk-x', ['a', 'b'])).rejects.toBeInstanceOf(AiError)
+    h.pinnedFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [] }),
+    } as unknown as Response)
+    await expect(embedTexts(CFG, ['a', 'b'])).rejects.toBeInstanceOf(AiError)
+  })
+
+  it('blocks non-public destinations via the SSRF guard', async () => {
+    h.deliverable = false
+    await expect(embedTexts(CFG, ['a'])).rejects.toMatchObject({
+      code: 'blocked_url',
+      status: 400,
+    })
+    expect(h.pinnedFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects an invalid base URL', async () => {
+    await expect(
+      embedTexts({ ...CFG, baseUrl: 'not a url' }, ['a']),
+    ).rejects.toMatchObject({ code: 'invalid_base_url' })
+    expect(h.pinnedFetch).not.toHaveBeenCalled()
+  })
+
+  it('maps pinned fetch blocked destinations to blocked_url', async () => {
+    h.pinnedFetch.mockRejectedValue(new Error('blocked'))
+    h.blockedError = true
+    await expect(embedTexts(CFG, ['a'])).rejects.toMatchObject({
+      code: 'blocked_url',
+    })
+  })
+
+  it('maps network failures to a typed AiError', async () => {
+    h.pinnedFetch.mockRejectedValue(new Error('socket hang up'))
+    await expect(embedTexts(CFG, ['a'])).rejects.toMatchObject({
+      code: 'network_error',
+    })
   })
 })

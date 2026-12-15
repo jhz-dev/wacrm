@@ -21,7 +21,7 @@
 //    descartan, jamás lanza.
 // ============================================================
 
-import { isVertical, type Vertical } from "@/lib/ai/vertical-knowledge";
+import { isVertical, type Vertical } from "@/lib/ai/verticals";
 
 /** Estado persistido en `accounts.onboarding_state`. */
 export interface OnboardingState {

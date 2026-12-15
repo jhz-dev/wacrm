@@ -6,7 +6,7 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: (v: string) => `plain:${v}`,
 }))
 
-import { loadAiConfig } from './config'
+import { loadAiConfig, resolveEmbeddingsConfig } from './config'
 
 function dbReturning(row: Record<string, unknown> | null): SupabaseClient {
   const chain = {
@@ -38,6 +38,10 @@ const PLATFORM_ENV_KEYS = [
   'AI_PLATFORM_MODEL',
   'NAN_API_KEY',
   'AI_PLATFORM_API_KEY',
+  'AI_EMBEDDINGS_API_KEY',
+  'AI_EMBEDDINGS_BASE_URL',
+  'AI_EMBEDDINGS_MODEL',
+  'AI_EMBEDDINGS_DIMS',
 ]
 
 beforeEach(() => {
@@ -236,5 +240,161 @@ describe('loadAiConfig platform routing (AI_PLATFORM_ENABLED)', () => {
       requireActive: false,
     })
     expect(config?.apiKey).toBe('alt-key')
+  })
+
+  it('resolves platform embeddings when enabled and exposes them on AiConfig', async () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const config = await loadAiConfig(dbReturning(null), 'acct', {
+      requireActive: false,
+    })
+    expect(config!.embeddings).toEqual({
+      baseUrl: 'https://api.nan.builders/v1',
+      apiKey: 'nan-key',
+      model: 'qwen3-embedding',
+      dimensions: 4096,
+    })
+    expect(config!.embeddingsApiKey).toBe('nan-key')
+  })
+
+  it('keeps platform embeddings off when AI_PLATFORM_ENABLED is off', async () => {
+    process.env.NAN_API_KEY = 'nan-key'
+    const config = await loadAiConfig(
+      dbReturning({
+        ...ROW,
+        ai_mode: 'byok',
+        api_key: null,
+        is_active: true,
+      }),
+      'acct',
+    )
+    // Legacy path requires a BYOK chat key, so no config at all here.
+    expect(config).toBeNull()
+  })
+})
+
+describe('resolveEmbeddingsConfig', () => {
+  it('uses stored BYOK embeddings key with OpenAI defaults 1536', async () => {
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'enc-emb',
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res).toEqual({
+      corrupt: false,
+      config: {
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: 'plain:enc-emb',
+        model: 'text-embedding-3-small',
+        dimensions: 1536,
+      },
+    })
+  })
+
+  it('honors per-account embedding_model/embedding_dims overrides', async () => {
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'enc-emb',
+        embedding_model: 'custom-embed',
+        embedding_dims: 768,
+      }),
+      'acct',
+    )
+    expect(res.config).toMatchObject({
+      model: 'custom-embed',
+      dimensions: 768,
+      apiKey: 'plain:enc-emb',
+    })
+  })
+
+  it('BYOK test key wins over platform embeddings env', async () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'enc-emb',
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res.config!.apiKey).toBe('plain:enc-emb')
+    expect(res.config!.model).toBe('text-embedding-3-small')
+  })
+
+  it('falls back to platform embeddings env when no BYOK key exists', async () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: null,
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res).toEqual({
+      corrupt: false,
+      config: {
+        baseUrl: 'https://api.nan.builders/v1',
+        apiKey: 'nan-key',
+        model: 'qwen3-embedding',
+        dimensions: 4096,
+      },
+    })
+  })
+
+  it('returns null config when platform flag is off and there is no BYOK key', async () => {
+    process.env.NAN_API_KEY = 'nan-key'
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({ embeddings_api_key: null, embedding_model: null, embedding_dims: null }),
+      'acct',
+    )
+    expect(res).toEqual({ corrupt: false, config: null })
+  })
+
+  it('honors AI_EMBEDDINGS_* env overrides and key priority', async () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.AI_EMBEDDINGS_API_KEY = 'dedicated-key'
+    process.env.NAN_API_KEY = 'nan-key'
+    process.env.AI_EMBEDDINGS_BASE_URL = 'https://emb.example/v1/'
+    process.env.AI_EMBEDDINGS_MODEL = 'custom-model'
+    process.env.AI_EMBEDDINGS_DIMS = '1024'
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({ embeddings_api_key: null, embedding_model: null, embedding_dims: null }),
+      'acct',
+    )
+    expect(res.config).toEqual({
+      baseUrl: 'https://emb.example/v1',
+      apiKey: 'dedicated-key',
+      model: 'custom-model',
+      dimensions: 1024,
+    })
+  })
+
+  it('marks a corrupt BYOK embeddings key as corrupt and returns no config', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/whatsapp/encryption', () => ({
+      decrypt: () => {
+        throw new Error('bad ciphertext')
+      },
+    }))
+    const fresh = await import('./config')
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await fresh.resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'broken',
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res).toEqual({ corrupt: true, config: null })
+    spy.mockRestore()
+    vi.doUnmock('@/lib/whatsapp/encryption')
+    vi.resetModules()
   })
 })
