@@ -51,4 +51,20 @@ describe('serializeMessage', () => {
     const agent = { ...inbound, sender_type: 'agent' } as unknown as Message;
     expect(serializeMessage(agent).direction).toBe('outbound');
   });
+
+  it('exposes ai_generated, defaulting legacy rows to false', () => {
+    const legacy = {
+      id: 'm1',
+      conversation_id: 'conv1',
+      sender_type: 'bot',
+      content_type: 'text',
+      content_text: 'hi',
+      status: 'sent',
+      created_at: '2026-01-01T00:00:00Z',
+    } as unknown as Message;
+    expect(serializeMessage(legacy).ai_generated).toBe(false);
+
+    const ai = { ...legacy, ai_generated: true } as unknown as Message;
+    expect(serializeMessage(ai).ai_generated).toBe(true);
+  });
 });

@@ -429,18 +429,25 @@ export function MessageBubble({
           )}
         >
           {/* AI badge — only on replies the auto-reply bot generated
-              (always outbound, so it sits on the primary fill). Lets
-              agents tell an AI reply from their own / a Flow's at a
+              (always outbound, so it sits on the primary fill). Solid
+              inverted pill stays legible in both modes and every accent;
+              lets agents tell an AI reply from their own / a Flow's at a
               glance. */}
-          {message.ai_generated && (
-            <span
-              className="inline-flex items-center gap-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-px text-[9px] font-semibold uppercase leading-none tracking-wide text-primary-foreground"
-              title={t("aiBadgeTitle")}
-            >
-              <Sparkles className="h-2.5 w-2.5" />
-              {t("aiBadge")}
-            </span>
-          )}
+          {isAgent &&
+            message.sender_type === "bot" &&
+            message.ai_generated === true && (
+              <span
+                className="ai-badge inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-foreground px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-primary shadow-sm"
+                title={t("aiBadgeTitle")}
+                aria-label={t("aiBadgeTitle")}
+              >
+                <Sparkles
+                  aria-hidden="true"
+                  className="ai-badge-sparkle h-3 w-3 shrink-0"
+                />
+                {t("aiBadge")}
+              </span>
+            )}
           <span
             className={cn(
               "text-[10px]",

@@ -246,3 +246,49 @@ html[data-theme="rose"] {
     @apply font-sans;
   }
 }
+
+/* AI-reply badge: one-time reveal on mount + a slow, low-key sparkle
+ * twinkle. Transform/opacity only, so it stays cheap; both animations are
+ * disabled for users who prefer reduced motion. */
+@keyframes ai-badge-pop {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ai-badge-sparkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85) rotate(-10deg);
+  }
+}
+
+@layer utilities {
+  .ai-badge {
+    animation: ai-badge-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .ai-badge-sparkle {
+    animation: ai-badge-sparkle 2.8s ease-in-out 340ms infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-badge,
+  .ai-badge-sparkle {
+    animation: none;
+  }
+}
