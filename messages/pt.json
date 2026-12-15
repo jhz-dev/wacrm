@@ -2587,7 +2587,7 @@
   },
   "Agents": {
     "title": "Agentes de IA",
-    "description": "Seu agente de IA com chave própria — configure-o e experimente na Área de testes antes que ele responda aos clientes na caixa de entrada.",
+    "description": "Seu agente de IA com a IA do Chatteo incluída (ou sua própria chave no modo avançado). Configure-o e experimente na Área de testes antes que ele responda aos clientes na caixa de entrada.",
     "tabPlayground": "Área de testes",
     "tabSetup": "Configuração",
     "tabUsage": "Uso",
@@ -2607,7 +2607,7 @@
     },
     "usage": {
       "title": "Uso de tokens",
-      "description": "Tokens gastos com a chave do seu provedor por rascunhos e pelo bot de resposta automática. Apenas contagens — nenhum conteúdo de mensagem é armazenado aqui.",
+      "description": "Tokens usados por rascunhos e pelo bot de resposta automática. Apenas contagens — nenhum conteúdo de mensagem é armazenado aqui.",
       "window": "Últimos {days} dias",
       "loadFailed": "Falha ao carregar o uso",
       "empty": "Nenhum uso de IA nos últimos {days} dias ainda.",
@@ -3158,7 +3158,7 @@
       "noMessages": "Ainda não há mensagens para gerar um rascunho.",
       "messagesRequired": "messages é obrigatório",
       "sendMessageToTest": "Envie uma mensagem para testar o agente.",
-      "noAgentConfigured": "Nenhum agente configurado ainda. Adicione a chave do seu provedor em Configuração.",
+      "noAgentConfigured": "Nenhum agente configurado ainda. Conclua a configuração em Configurações.",
       "enterApiKey": "Informe uma chave de API para testar.",
       "validateFailed": "Não foi possível validar a chave de API.",
       "loadUsageFailed": "Falha ao carregar o uso",
