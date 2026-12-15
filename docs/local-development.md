@@ -88,7 +88,13 @@ The local Supabase stack routes every auth email through the Send Email Hook con
 Supabase Auth ──POST──▶ http://host.docker.internal:3000/api/auth/send-email ──▶ pnpm dev console
 ```
 
-`host.docker.internal` is the only non-localhost host Supabase allows for HTTP hooks; it reaches the host machine from the Docker container. The hook signs requests with the fixed dev-only secret in `supabase/config.toml`, which matches `SEND_EMAIL_HOOK_SECRET` in `.env.local` and `.env.example`.
+`host.docker.internal` is the only non-localhost host Supabase allows for HTTP hooks; it reaches the host machine from the Docker container. The hook secret is **not committed**: `supabase/config.toml` references `env(SEND_EMAIL_HOOK_SECRET)`, which the CLI reads from the repo-root `.env` (gitignored) — the app reads the same variable. Generate your own once and put it in `.env`:
+
+```bash
+node -e "console.log('v1,whsec_' + require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Never commit the value.
 
 With `EMAIL_DELIVERY=console` (the default in `pnpm dev` when `RESEND_API_KEY` is unset), the endpoint never calls Resend and prints each email's action, recipient and link (or code for reauthentication):
 
