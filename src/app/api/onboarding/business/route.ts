@@ -4,11 +4,13 @@
 // POST (agent+):
 //   body: { businessDescription?, businessProfile?{ whatYouSell?,
 //           prices?, hours?, shipping?, policies?, faq?: string[] },
-//           knowledgeDocIds?: string[] }
+//           websiteUrl?, knowledgeDocIds?: string[] }
 //   - Valida con lib/onboarding/business (descripción ≤4000, respuestas
-//     ≤500, ≤6 FAQs, al menos un dato).
+//     ≤500, ≤6 FAQs, websiteUrl http/https ≤2048, al menos un dato).
 //   - Crea `ai_knowledge_documents` con source/status + ingesta chunks
 //     vía ingestDocument (precios → needs_review; ver business.ts).
+//   - Si hay websiteUrl: crawl acotado (lib/ai/web-ingest, server-only)
+//     y un documento source='web' needs_review por página (best-effort).
 //   - Asocia ids de documentos ya existentes SOLO si pertenecen a la
 //     cuenta en sesión.
 //   - Persiste `accounts.onboarding_state` (service role, mismo patrón
@@ -21,6 +23,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/ai/admin-client";
 import { resolveEmbeddingsConfig } from "@/lib/ai/config";
 import { ingestDocument } from "@/lib/ai/knowledge";
+import { ingestWebKnowledge } from "@/lib/ai/web-ingest";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { getT } from "@/lib/i18n/translate";
 import {
@@ -45,6 +48,7 @@ const VALIDATION_ERROR_KEYS: Record<BusinessValidationErrorCode, string> = {
   description_too_long: "onboarding.businessDescriptionTooLong",
   answer_too_long: "onboarding.businessAnswerTooLong",
   faq_too_many: "onboarding.businessFaqTooMany",
+  invalid_website_url: "onboarding.businessInvalidWebsiteUrl",
   empty: "onboarding.businessEmpty",
 };
 
@@ -120,17 +124,23 @@ export async function POST(request: Request) {
     const hasContent = Boolean(
       value.businessDescription || value.businessProfile,
     );
+    const hasWebsite = Boolean(value.websiteUrl);
     let documents: Awaited<
       ReturnType<typeof ingestBusinessKnowledge>
     >["documents"] = [];
     let keywordOnly = false;
     let errors: string[] = [];
+    let webCrawl: { pages: number; failed: number } | null = null;
+
+    let embeddings: Awaited<
+      ReturnType<typeof resolveEmbeddingsConfig>
+    >["config"] = null;
+    if (hasContent || hasWebsite) {
+      const resolved = await resolveEmbeddingsConfig(admin, accountId);
+      embeddings = resolved.config;
+    }
 
     if (hasContent) {
-      const { config: embeddings } = await resolveEmbeddingsConfig(
-        admin,
-        accountId,
-      );
       const result = await ingestBusinessKnowledge({
         db: admin,
         accountId,
@@ -145,6 +155,24 @@ export async function POST(request: Request) {
       documents = result.documents;
       keywordOnly = result.keywordOnly;
       errors = result.errors;
+    }
+
+    if (value.websiteUrl) {
+      const webResult = await ingestWebKnowledge({
+        db: admin,
+        accountId,
+        userId,
+        embeddings,
+        rootUrl: value.websiteUrl,
+        ingestDocument,
+      });
+      documents = [...documents, ...webResult.documents];
+      keywordOnly = keywordOnly || webResult.keywordOnly;
+      errors = [...errors, ...webResult.errors];
+      webCrawl = {
+        pages: webResult.documents.length,
+        failed: webResult.errors.length,
+      };
     }
 
     const allDocIds = [
@@ -163,6 +191,7 @@ export async function POST(request: Request) {
       {
         businessDescription: value.businessDescription,
         businessProfile: value.businessProfile,
+        websiteUrl: value.websiteUrl,
       },
       allDocIds,
       new Date().toISOString(),
@@ -186,6 +215,7 @@ export async function POST(request: Request) {
       attached_document_ids: ownedProvidedIds,
       keyword_only: keywordOnly,
       errors,
+      web_crawl: webCrawl,
     });
   } catch (err) {
     return toErrorResponse(err);

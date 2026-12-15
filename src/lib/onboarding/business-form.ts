@@ -11,6 +11,7 @@ import {
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
   BUSINESS_PROFILE_STRING_KEYS,
+  isValidBusinessWebsiteUrl,
   type BusinessInput,
   type BusinessProfile,
 } from './business';
@@ -25,6 +26,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export interface BusinessFormState {
   description: string;
+  websiteUrl: string;
   whatYouSell: string;
   prices: string;
   hours: string;
@@ -36,6 +38,7 @@ export interface BusinessFormState {
 export function emptyBusinessForm(): BusinessFormState {
   return {
     description: '',
+    websiteUrl: '',
     whatYouSell: '',
     prices: '',
     hours: '',
@@ -49,11 +52,13 @@ export function emptyBusinessForm(): BusinessFormState {
 export function businessFormFromState(
   description?: string,
   profile?: BusinessProfile,
+  websiteUrl?: string,
 ): BusinessFormState {
   const base = emptyBusinessForm();
   return {
     ...base,
     description: description ?? '',
+    websiteUrl: websiteUrl ?? '',
     whatYouSell: profile?.whatYouSell ?? '',
     prices: profile?.prices ?? '',
     hours: profile?.hours ?? '',
@@ -67,7 +72,8 @@ export type BusinessFormErrorCode =
   | 'empty'
   | 'description_too_long'
   | 'answer_too_long'
-  | 'faq_too_many';
+  | 'faq_too_many'
+  | 'invalid_website_url';
 
 export type BuildBusinessPayloadResult =
   | { ok: true; payload: BusinessInput }
@@ -89,6 +95,11 @@ export function buildBusinessPayload(
       code: 'description_too_long',
       max: BUSINESS_DESCRIPTION_MAX,
     };
+  }
+
+  const websiteUrl = form.websiteUrl.trim();
+  if (websiteUrl && !isValidBusinessWebsiteUrl(websiteUrl)) {
+    return { ok: false, code: 'invalid_website_url' };
   }
 
   const profile: BusinessProfile = {};
@@ -123,13 +134,19 @@ export function buildBusinessPayload(
     ids.push(id);
   }
 
-  if (!description && Object.keys(profile).length === 0 && ids.length === 0) {
+  if (
+    !description &&
+    !websiteUrl &&
+    Object.keys(profile).length === 0 &&
+    ids.length === 0
+  ) {
     return { ok: false, code: 'empty' };
   }
 
   const payload: BusinessInput = {};
   if (description) payload.businessDescription = description;
   if (Object.keys(profile).length > 0) payload.businessProfile = profile;
+  if (websiteUrl) payload.websiteUrl = websiteUrl;
   if (ids.length > 0) payload.knowledgeDocIds = ids;
   return { ok: true, payload };
 }

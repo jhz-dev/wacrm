@@ -52,6 +52,9 @@
         "descriptionLabel": "Descrição do seu negócio",
         "descriptionPlaceholder": "Conte à IA o que seu negócio faz, o que vende e quem atende…",
         "descriptionCounter": "{count}/{max} caracteres",
+        "websiteLabel": "Site (opcional)",
+        "websitePlaceholder": "Ex.: https://seunegocio.com",
+        "websiteHint": "Lemos até 8 páginas (incluindo a página inicial); ficam \"Em revisão\" até que você as ative em Configurações → Base de conhecimento.",
         "qaTitle": "Perguntas guiadas",
         "qaHint": "Responda só o que se aplica. Você pode deixar campos em branco.",
         "fields": {
@@ -84,17 +87,18 @@
         "addFaq": "Adicionar pergunta frequente",
         "removeFaq": "Remover pergunta {index}",
         "uploadTitle": "Documentos do seu negócio",
-        "needsReviewNotice": "Os preços e os arquivos enviados ficam \"Em revisão\" e a IA não os usa até que você os ative em Configurações → Base de conhecimento.",
+        "needsReviewNotice": "Os preços, o conteúdo do seu site e os arquivos enviados ficam \"Em revisão\" e a IA não os usa até que você os ative em Configurações → Base de conhecimento.",
         "submit": "Salvar e concluir",
         "submitting": "Salvando…",
         "saveFailed": "Não conseguimos salvar as informações do seu negócio. Tente novamente.",
         "keywordOnlyWarning": "Salvamos suas informações, mas a busca semântica não está disponível; a IA vai buscá-las por palavras-chave.",
         "partialErrors": "Salvamos suas informações, mas {count} documento(s) falharam ao indexar. Você pode tentar novamente em Configurações → Base de conhecimento.",
         "formErrors": {
-          "empty": "Adicione uma descrição ou responda pelo menos uma pergunta.",
+          "empty": "Adicione uma descrição, a URL do site ou responda pelo menos uma pergunta.",
           "descriptionTooLong": "A descrição não pode ultrapassar {max} caracteres.",
           "answerTooLong": "Cada resposta não pode ultrapassar {max} caracteres.",
-          "faqTooMany": "Você pode adicionar até {max} perguntas frequentes."
+          "faqTooMany": "Você pode adicionar até {max} perguntas frequentes.",
+          "invalidWebsiteUrl": "Informe uma URL válida que comece com http:// ou https://."
         }
       }
     },
@@ -2442,10 +2446,11 @@
         "onboarding_description": "Descrição do negócio",
         "onboarding_qa": "Perguntas guiadas",
         "upload": "Arquivo enviado",
-        "vertical_seed": "Modelo do ramo"
+        "vertical_seed": "Modelo do ramo",
+        "web": "Site"
       },
       "reviewedAt": "Revisado em {date}",
-      "needsReviewNotice": "Os documentos \"Em revisão\" (preços e arquivos enviados) não são usados pela IA até que você os ative.",
+      "needsReviewNotice": "Os documentos \"Em revisão\" (preços, conteúdo do site e arquivos enviados) não são usados pela IA até que você os ative.",
       "reviewAndActivate": "Revisar e ativar",
       "reactivate": "Reativar",
       "activateDoc": "Ativar documento",
@@ -3071,7 +3076,8 @@
       "businessDescriptionTooLong": "A descrição do negócio deve ter {max} caracteres ou menos",
       "businessAnswerTooLong": "Cada resposta deve ter {max} caracteres ou menos",
       "businessFaqTooMany": "Você pode adicionar até {max} perguntas frequentes",
-      "businessEmpty": "Adicione uma descrição do negócio ou pelo menos uma resposta",
+      "businessInvalidWebsiteUrl": "A URL do site não é válida (deve começar com http:// ou https://)",
+      "businessEmpty": "Adicione uma descrição do negócio, a URL do site ou pelo menos uma resposta",
       "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio"
     },
     "common": {

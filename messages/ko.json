@@ -52,6 +52,9 @@
         "descriptionLabel": "사업 설명",
         "descriptionPlaceholder": "AI에게 사업이 무엇을 하는지, 무엇을 판매하는지, 누구를 응대하는지 알려주세요…",
         "descriptionCounter": "{count}/{max}자",
+        "websiteLabel": "웹사이트 (선택)",
+        "websitePlaceholder": "예: https://yourbusiness.com",
+        "websiteHint": "최대 8개 페이지(홈페이지 포함)를 읽으며, 활성화할 때까지 \"검토 필요\" 상태로 유지됩니다.",
         "qaTitle": "안내 질문",
         "qaHint": "해당하는 항목만 답해 주세요. 비워 둘 수 있습니다.",
         "fields": {
@@ -84,17 +87,18 @@
         "addFaq": "자주 묻는 질문 추가",
         "removeFaq": "질문 {index} 삭제",
         "uploadTitle": "사업 문서",
-        "needsReviewNotice": "가격과 업로드한 파일은 \"검토 필요\" 상태로 남으며, 설정 → 지식베이스에서 활성화할 때까지 AI가 사용하지 않습니다.",
+        "needsReviewNotice": "가격, 웹사이트 콘텐츠 및 업로드한 파일은 \"검토 필요\" 상태로 남으며, 설정 → 지식베이스에서 활성화할 때까지 AI가 사용하지 않습니다.",
         "submit": "저장하고 완료",
         "submitting": "저장 중…",
         "saveFailed": "사업 정보를 저장하지 못했습니다. 다시 시도해 주세요.",
         "keywordOnlyWarning": "정보를 저장했지만 의미 기반 검색을 사용할 수 없어 키워드로 검색됩니다.",
         "partialErrors": "정보를 저장했지만 {count}개 문서의 색인이 실패했습니다. 설정 → 지식베이스에서 다시 시도할 수 있습니다.",
         "formErrors": {
-          "empty": "설명을 입력하거나 최소 한 개의 질문에 답해 주세요.",
+          "empty": "설명, 웹사이트 URL 또는 답변을 하나 이상 입력해 주세요.",
           "descriptionTooLong": "설명은 {max}자를 초과할 수 없습니다.",
           "answerTooLong": "각 답변은 {max}자를 초과할 수 없습니다.",
-          "faqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다."
+          "faqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다.",
+          "invalidWebsiteUrl": "http:// 또는 https://로 시작하는 유효한 URL을 입력해 주세요."
         }
       }
     },
@@ -2442,10 +2446,11 @@
         "onboarding_description": "사업 설명",
         "onboarding_qa": "안내 질문",
         "upload": "업로드된 파일",
-        "vertical_seed": "업종 템플릿"
+        "vertical_seed": "업종 템플릿",
+        "web": "웹사이트"
       },
       "reviewedAt": "{date} 검토됨",
-      "needsReviewNotice": "\"검토 필요\" 문서(가격 및 업로드 파일)는 활성화할 때까지 AI가 사용하지 않습니다.",
+      "needsReviewNotice": "\"검토 필요\" 문서(가격, 웹사이트 콘텐츠 및 업로드 파일)는 활성화할 때까지 AI가 사용하지 않습니다.",
       "reviewAndActivate": "검토 및 활성화",
       "reactivate": "다시 활성화",
       "activateDoc": "문서 활성화",
@@ -3071,7 +3076,8 @@
       "businessDescriptionTooLong": "사업 설명은 {max}자 이하여야 합니다",
       "businessAnswerTooLong": "각 답변은 {max}자 이하여야 합니다",
       "businessFaqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다",
-      "businessEmpty": "사업 설명 또는 답변을 하나 이상 입력하세요",
+      "businessInvalidWebsiteUrl": "웹사이트 URL이 올바르지 않습니다 (http:// 또는 https://로 시작해야 합니다)",
+      "businessEmpty": "사업 설명, 웹사이트 URL 또는 답변을 하나 이상 입력하세요",
       "businessSaveFailed": "사업 지식 문서를 저장하지 못했습니다"
     },
     "common": {

@@ -15,9 +15,10 @@
 //    elección dispara seed de KB + clonado de plantilla y no debe
 //    repetirse.
 //  - El paso business (S4) persiste `businessDescription`,
-//    `businessProfile`, `knowledgeDocIds` y `kbCapturedAt`; su `done`
-//    sale de `kbCapturedAt`. Las claves son opcionales y tolerantes
-//    (cuentas viejas sin ellas siguen normalizando sin lanzar).
+//    `businessProfile`, `websiteUrl`, `knowledgeDocIds` y
+//    `kbCapturedAt`; su `done` sale de `kbCapturedAt`. Las claves son
+//    opcionales y tolerantes (cuentas viejas sin ellas siguen
+//    normalizando sin lanzar).
 //  - El wizard es skippable: `skipped: true` lo cierra sin exigir
 //    pasos (recomendado, nunca obligatorio).
 //  - `normalizeOnboardingState` acepta `unknown` (lo que venga del
@@ -32,6 +33,7 @@ import {
   BUSINESS_FAQ_MAX_ITEMS,
   BUSINESS_PROFILE_STRING_KEYS,
   normalizeBusinessProfileValue,
+  normalizeBusinessWebsiteUrl,
   type BusinessProfile,
 } from "./business";
 
@@ -49,6 +51,8 @@ export interface OnboardingState {
   businessDescription?: string;
   /** Respuestas del Q&A guiado del paso business. */
   businessProfile?: BusinessProfile;
+  /** Sitio web crawleado en el paso business (opcional). */
+  websiteUrl?: string;
   /** Ids de documentos de KB creados/asociados al paso business. */
   knowledgeDocIds?: string[];
   /** ISO de la última captura del paso business (= paso done). */
@@ -118,6 +122,8 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   }
   const businessProfile = normalizeBusinessProfileValue(obj.businessProfile);
   if (businessProfile !== undefined) state.businessProfile = businessProfile;
+  const websiteUrl = normalizeBusinessWebsiteUrl(obj.websiteUrl);
+  if (websiteUrl !== undefined) state.websiteUrl = websiteUrl;
   const knowledgeDocIds = normalizeKnowledgeDocIds(obj.knowledgeDocIds);
   if (knowledgeDocIds !== undefined) state.knowledgeDocIds = knowledgeDocIds;
   const kbCapturedAt = optionalString(obj.kbCapturedAt);
@@ -171,12 +177,17 @@ export function withVerticalCompleted(
 /** Transición pura: paso business capturado y documentos creados. */
 export function withBusinessCaptured(
   state: OnboardingState,
-  payload: { businessDescription?: string; businessProfile?: BusinessProfile },
+  payload: {
+    businessDescription?: string;
+    businessProfile?: BusinessProfile;
+    websiteUrl?: string;
+  },
   docIds: string[],
   nowIso: string,
 ): OnboardingState {
   const description = optionalString(payload.businessDescription);
   const profile = normalizeBusinessProfileValue(payload.businessProfile);
+  const websiteUrl = normalizeBusinessWebsiteUrl(payload.websiteUrl);
   const mergedIds = normalizeKnowledgeDocIds([
     ...(state.knowledgeDocIds ?? []),
     ...docIds,
@@ -190,6 +201,7 @@ export function withBusinessCaptured(
     ...(profile !== undefined
       ? { businessProfile: sanitizeProfileForState(profile) }
       : {}),
+    ...(websiteUrl !== undefined ? { websiteUrl } : {}),
     ...(mergedIds !== undefined ? { knowledgeDocIds: mergedIds } : {}),
     kbCapturedAt: nowIso,
   };

@@ -44,6 +44,34 @@ describe("buildBusinessPayload", () => {
     });
   });
 
+  it("incluye websiteUrl trimeada y satisface empty por sí sola", () => {
+    const result = buildBusinessPayload({
+      ...emptyBusinessForm(),
+      websiteUrl: "  https://katycabakery.co  ",
+    });
+    expect(result).toEqual({
+      ok: true,
+      payload: { websiteUrl: "https://katycabakery.co" },
+    });
+  });
+
+  it("websiteUrl inválida → invalid_website_url", () => {
+    for (const bad of [
+      "katycabakery.co",
+      "ftp://example.com",
+      "javascript:alert(1)",
+      `https://example.com/${"x".repeat(2048)}`,
+    ]) {
+      expect(
+        buildBusinessPayload({
+          ...emptyBusinessForm(),
+          websiteUrl: bad,
+        }),
+        bad,
+      ).toEqual({ ok: false, code: "invalid_website_url" });
+    }
+  });
+
   it("incluye knowledgeDocIds deduplicados aunque no haya texto", () => {
     const result = buildBusinessPayload(emptyBusinessForm(), [
       "doc-1",
@@ -92,7 +120,7 @@ describe("buildBusinessPayload", () => {
     expect(result).toEqual({ ok: false, code: "faq_too_many", max: 6 });
   });
 
-  it("businessFormFromState prellena descripción y perfil", () => {
+  it("businessFormFromState prellena descripción, perfil y sitio web", () => {
     expect(
       businessFormFromState("Vendemos empanadas", {
         whatYouSell: "Empanadas",
@@ -101,6 +129,7 @@ describe("buildBusinessPayload", () => {
       }),
     ).toEqual({
       description: "Vendemos empanadas",
+      websiteUrl: "",
       whatYouSell: "Empanadas",
       prices: "3.000",
       hours: "",
@@ -108,6 +137,10 @@ describe("buildBusinessPayload", () => {
       policies: "",
       faq: ["¿Abren festivos?"],
     });
+    expect(
+      businessFormFromState(undefined, undefined, "https://katycabakery.co")
+        .websiteUrl,
+    ).toBe("https://katycabakery.co");
   });
 });
 
