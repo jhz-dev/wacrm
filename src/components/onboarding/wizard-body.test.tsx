@@ -199,6 +199,18 @@ describe("WizardBody — paso 4 'Tu negocio' (S4b)", () => {
     expect(html).toContain("Omitir por ahora");
   });
 
+  it("prellena el sitio web guardado en onboarding_state", () => {
+    const html = body({
+      businessUnlocked: true,
+      snapshot: snapshot({
+        state: { vertical: "clinic", websiteUrl: "https://katycabakery.co" },
+        detected: { whatsapp: false, payments: false },
+      }),
+    });
+    expect(html).toContain(ob.steps.business.websiteLabel);
+    expect(html).toContain('value="https://katycabakery.co"');
+  });
+
   it("cuenta existente con vertical confirmada no se fuerza de vuelta al paso 4", () => {
     const html = body({
       snapshot: snapshot({

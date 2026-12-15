@@ -46,8 +46,24 @@ describe("BusinessStep — paso 'Tu negocio' en español", () => {
     expect(html).toContain("Aún no agregaste preguntas frecuentes.");
     expect(html).toContain("Agregar pregunta frecuente");
     expect(html).toContain(
-      "Los precios y los archivos que subas quedan «En revisión»",
+      "Los precios, el contenido de tu sitio web y los archivos que subas quedan «En revisión»",
     );
+  });
+
+  it("incluye sitio web opcional con label/placeholder/hint y prellena initialWebsiteUrl", () => {
+    const html = render(
+      <BusinessStep initialWebsiteUrl="https://katycabakery.co" />,
+    );
+    const business = esMessages.Onboarding.steps.business;
+    expect(html).toContain(business.websiteLabel);
+    expect(html).toContain(
+      business.websitePlaceholder.replace(/"/g, "&quot;"),
+    );
+    expect(html).toContain(business.websiteHint);
+    expect(html).toContain('id="business-website"');
+    expect(html).toContain('type="url"');
+    expect(html).toContain('maxLength="2048"');
+    expect(html).toContain('value="https://katycabakery.co"');
   });
 
   it("incluye uploader PDF/TXT/MD con hint de 2 MB y 6 archivos", () => {

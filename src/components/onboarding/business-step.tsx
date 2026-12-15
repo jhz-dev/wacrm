@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 
 import { KnowledgeUploader } from '@/components/ai/knowledge-uploader';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -25,6 +26,7 @@ import {
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
   BUSINESS_PROFILE_STRING_KEYS,
+  BUSINESS_WEBSITE_URL_MAX,
   KNOWLEDGE_UPLOAD_MAX_FILES,
   type BusinessProfile,
   type BusinessProfileStringKey,
@@ -42,22 +44,25 @@ const FORM_ERROR_KEY: Record<BusinessFormErrorCode, string> = {
   description_too_long: 'formErrors.descriptionTooLong',
   answer_too_long: 'formErrors.answerTooLong',
   faq_too_many: 'formErrors.faqTooMany',
+  invalid_website_url: 'formErrors.invalidWebsiteUrl',
 };
 
 export interface BusinessStepProps {
   initialDescription?: string;
   initialProfile?: BusinessProfile;
+  initialWebsiteUrl?: string;
   onCompleted?: (state: OnboardingState | undefined) => void;
 }
 
 export function BusinessStep({
   initialDescription,
   initialProfile,
+  initialWebsiteUrl,
   onCompleted,
 }: BusinessStepProps) {
   const t = useTranslations('Onboarding.steps.business');
   const [form, setForm] = useState(() =>
-    businessFormFromState(initialDescription, initialProfile),
+    businessFormFromState(initialDescription, initialProfile, initialWebsiteUrl),
   );
   const [uploadedIds, setUploadedIds] = useState<string[]>([]);
   const [uploadBusy, setUploadBusy] = useState(false);
@@ -65,7 +70,7 @@ export function BusinessStep({
   const [error, setError] = useState<string | null>(null);
 
   const setField = (
-    key: 'description' | BusinessProfileStringKey,
+    key: 'description' | 'websiteUrl' | BusinessProfileStringKey,
     value: string,
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -145,6 +150,21 @@ export function BusinessStep({
           rows={4}
           disabled={submitting}
         />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="business-website">{t('websiteLabel')}</Label>
+        <Input
+          id="business-website"
+          type="url"
+          inputMode="url"
+          value={form.websiteUrl}
+          onChange={(event) => setField('websiteUrl', event.target.value)}
+          placeholder={t('websitePlaceholder')}
+          maxLength={BUSINESS_WEBSITE_URL_MAX}
+          disabled={submitting}
+        />
+        <p className="text-xs text-muted-foreground">{t('websiteHint')}</p>
       </div>
 
       <div className="space-y-3">

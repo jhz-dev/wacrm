@@ -52,6 +52,9 @@
         "descriptionLabel": "Business description",
         "descriptionPlaceholder": "Tell the AI what your business does, what it sells, and who it serves…",
         "descriptionCounter": "{count}/{max} characters",
+        "websiteLabel": "Website (optional)",
+        "websitePlaceholder": "e.g. https://yourbusiness.com",
+        "websiteHint": "We read up to 8 pages (including the homepage); they stay \"Needs review\" until you activate them in Settings → Knowledge base.",
         "qaTitle": "Guided questions",
         "qaHint": "Answer only what applies. You can leave fields blank.",
         "fields": {
@@ -84,17 +87,18 @@
         "addFaq": "Add FAQ",
         "removeFaq": "Remove FAQ {index}",
         "uploadTitle": "Your business documents",
-        "needsReviewNotice": "Prices and uploaded files stay \"Needs review\" and the AI will not use them until you activate them in Settings → Knowledge base.",
+        "needsReviewNotice": "Prices, website content, and uploaded files stay \"Needs review\" and the AI will not use them until you activate them in Settings → Knowledge base.",
         "submit": "Save and finish",
         "submitting": "Saving…",
         "saveFailed": "We could not save your business information. Please try again.",
         "keywordOnlyWarning": "We saved your information, but semantic search is unavailable; the AI will search it by keyword.",
         "partialErrors": "We saved your information, but {count} document(s) failed to index. You can retry from Settings → Knowledge base.",
         "formErrors": {
-          "empty": "Add a description or answer at least one question.",
+          "empty": "Add a description, a website URL, or answer at least one question.",
           "descriptionTooLong": "The description cannot exceed {max} characters.",
           "answerTooLong": "Each answer cannot exceed {max} characters.",
-          "faqTooMany": "You can add up to {max} FAQs."
+          "faqTooMany": "You can add up to {max} FAQs.",
+          "invalidWebsiteUrl": "Enter a valid URL starting with http:// or https://."
         }
       }
     },
@@ -2442,10 +2446,11 @@
         "onboarding_description": "Business description",
         "onboarding_qa": "Guided questions",
         "upload": "Uploaded file",
-        "vertical_seed": "Industry template"
+        "vertical_seed": "Industry template",
+        "web": "Website"
       },
       "reviewedAt": "Reviewed on {date}",
-      "needsReviewNotice": "Documents marked \"Needs review\" (prices and uploaded files) are not used by the AI until you activate them.",
+      "needsReviewNotice": "Documents marked \"Needs review\" (prices, website content, and uploaded files) are not used by the AI until you activate them.",
       "reviewAndActivate": "Review & activate",
       "reactivate": "Reactivate",
       "activateDoc": "Activate document",

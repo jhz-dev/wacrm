@@ -231,6 +231,7 @@ export function WizardBody({
             <BusinessStep
               initialDescription={snapshot.state.businessDescription}
               initialProfile={snapshot.state.businessProfile}
+              initialWebsiteUrl={snapshot.state.websiteUrl}
               onCompleted={onBusinessCompleted}
             />
           ) : current.id === "vertical" ? (
