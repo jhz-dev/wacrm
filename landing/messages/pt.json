@@ -93,6 +93,12 @@
       "step2Description": "Cada conversa fica registrada com seu contato e seu negócio, com acompanhamento automático.",
       "step3Title": "Cobre no mesmo chat",
       "step3Description": "Envie links de pagamento e lembretes automáticos e saiba quem pagou sem sair da conversa."
+    },
+    "notFound": {
+      "title": "Esta página não existe",
+      "description": "Verifique o endereço ou volte ao início para continuar conhecendo o Chatteo.",
+      "home": "Voltar ao início",
+      "app": "Ir para o app"
     }
   },
   "Collections": {

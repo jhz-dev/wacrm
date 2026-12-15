@@ -3373,6 +3373,11 @@
       "testFailed": "Não foi possível verificar a conexão com a Wompi. Tente novamente em alguns minutos."
     }
   },
+  "NotFound": {
+    "title": "Esta página não existe",
+    "description": "Verifique o endereço ou volte ao início.",
+    "home": "Voltar ao início"
+  },
   "Collections": {
     "api": {
       "invalidBody": "O corpo da requisição não é um JSON válido",

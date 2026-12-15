@@ -93,6 +93,12 @@
       "step2Description": "Every conversation is logged with its contact and its business, with automatic follow-up.",
       "step3Title": "Collect in the same chat",
       "step3Description": "Send payment links and automatic reminders, and know who paid without leaving the conversation."
+    },
+    "notFound": {
+      "title": "This page doesn't exist",
+      "description": "Check the address or head back home to keep exploring Chatteo.",
+      "home": "Back to home",
+      "app": "Go to the app"
     }
   },
   "Collections": {
