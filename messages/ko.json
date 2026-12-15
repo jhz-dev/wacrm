@@ -42,6 +42,13 @@
         "done": "비즈니스 설정됨",
         "pending": "계속하려면 옵션을 선택하세요",
         "partialWarning": "완료됐지만 일부 선택 작업이 실패했습니다. 플로우와 AI 지식에서 중복 없이 다시 실행할 수 있습니다."
+      },
+      "business": {
+        "title": "내 사업",
+        "description": "AI에 사업 정보를 알려주세요: 판매 품목, 가격, 영업시간, 배송, 정책, 자주 묻는 질문.",
+        "action": "사업 설정하기",
+        "done": "사업 설정 완료",
+        "pending": "아직 설정되지 않음"
       }
     },
     "verticals": {
@@ -2977,7 +2984,13 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "본문에는 유효한 'vertical' 또는 'skipped': true가 포함되어야 합니다"
+      "invalidBody": "본문에는 유효한 'vertical' 또는 'skipped': true가 포함되어야 합니다",
+      "businessInvalid": "사업 정보가 올바르지 않습니다",
+      "businessDescriptionTooLong": "사업 설명은 {max}자 이하여야 합니다",
+      "businessAnswerTooLong": "각 답변은 {max}자 이하여야 합니다",
+      "businessFaqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다",
+      "businessEmpty": "사업 설명 또는 답변을 하나 이상 입력하세요",
+      "businessSaveFailed": "사업 지식 문서를 저장하지 못했습니다"
     },
     "common": {
       "notFound": "찾을 수 없습니다",
@@ -3084,7 +3097,17 @@
         "saveDocFailed": "문서를 저장하지 못했습니다",
         "savedIndexFailed": "저장되었지만 의미 기반 색인에 실패했습니다({message}). 키워드 검색은 계속 작동합니다. 재색인을 사용해 다시 시도하세요.",
         "savedNotIndexed": "저장되었지만 색인에 실패했습니다({message}). 아직 문서를 검색할 수 없습니다. 재색인을 사용해 다시 시도하세요.",
-        "savedKeywordOnly": "키워드 검색만으로 저장되었습니다 — 임베딩 키를 복호화할 수 없습니다(ENCRYPTION_KEY를 확인한 후 키를 다시 입력하세요)."
+        "savedKeywordOnly": "키워드 검색만으로 저장되었습니다 — 임베딩 키를 복호화할 수 없습니다(ENCRYPTION_KEY를 확인한 후 키를 다시 입력하세요).",
+        "invalidStatus": "status는 active, needs_review, archived 중 하나여야 합니다",
+        "uploadInvalidForm": "요청은 'file' 필드가 있는 multipart/form-data여야 합니다",
+        "uploadMissingFile": "파일이 제공되지 않았습니다",
+        "uploadUnsupportedType": "PDF, 일반 텍스트(.txt), Markdown(.md) 파일만 지원됩니다",
+        "uploadTooLarge": "파일이 너무 큽니다. 최대 크기는 {maxMb} MB입니다",
+        "uploadEmptyFile": "파일이 비어 있습니다",
+        "uploadEmptyText": "파일에서 읽을 수 있는 텍스트를 찾지 못했습니다",
+        "uploadUnreadable": "파일을 읽지 못했습니다. 올바른 PDF 또는 텍스트 파일인지 확인하세요",
+        "uploadLimitReached": "최대 {max}개 파일까지 업로드할 수 있습니다",
+        "uploadStorageFailed": "업로드한 파일을 저장하지 못했습니다"
       }
     },
     "automations": {

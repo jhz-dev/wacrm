@@ -1,7 +1,7 @@
 /**
- * Modelo de estado del wizard de onboarding (T5.2).
+ * Modelo de estado del wizard de onboarding (T5.2 + S4 business).
  *
- * El estado persiste en `accounts.onboarding_state` (JSONB, 071) —
+ * El estado persiste en `accounts.onboarding_state` (JSONB, 083) —
  * un documento chico por cuenta. La DB no impone schema: estas
  * funciones puras son la única autoridad de forma. Reglas:
  *
@@ -11,6 +11,9 @@
  *    la detección y se auto-corrigen si el usuario desconecta.
  *  - El paso 3 (vertical) sí persiste: `vertical` elegido +
  *    `completedAt`.
+ *  - El paso 4 (business) persiste descripción/Q&A/ids y su `done`
+ *    sale de `kbCapturedAt`. Claves opcionales: estados viejos sin
+ *    ellas normalizan sin lanzar.
  *  - El wizard es skippable: `skipped: true` lo da por cerrado sin
  *    exigir pasos (recomendado, no obligatorio).
  *  - `normalizeOnboardingState` acepta `unknown` (lo que venga del
@@ -25,6 +28,7 @@ import {
   isOnboardingFinished,
   normalizeOnboardingState,
   stepStatus,
+  withBusinessCaptured,
   withSkipped,
   withVerticalCompleted,
   type OnboardingDetected,
@@ -55,6 +59,72 @@ describe("normalizeOnboardingState", () => {
     });
   });
 
+  it("conserva los campos del paso business", () => {
+    const raw = {
+      businessDescription: "  Vendemos empanadas  ",
+      businessProfile: {
+        whatYouSell: "Empanadas",
+        prices: "3.000 COP",
+        hours: "8 a 6",
+        shipping: "Domicilio 5.000",
+        policies: "No cambios",
+        faq: ["¿Abren festivos?", "Sí"],
+      },
+      knowledgeDocIds: ["doc-1", "doc-2", "doc-1"],
+      kbCapturedAt: NOW,
+    };
+    expect(normalizeOnboardingState(raw)).toEqual({
+      businessDescription: "Vendemos empanadas",
+      businessProfile: {
+        whatYouSell: "Empanadas",
+        prices: "3.000 COP",
+        hours: "8 a 6",
+        shipping: "Domicilio 5.000",
+        policies: "No cambios",
+        faq: ["¿Abren festivos?", "Sí"],
+      },
+      knowledgeDocIds: ["doc-1", "doc-2"],
+      kbCapturedAt: NOW,
+    });
+  });
+
+  it("tolera estados viejos sin claves de business", () => {
+    expect(normalizeOnboardingState({ vertical: "gym" })).toEqual({
+      vertical: "gym",
+    });
+  });
+
+  it("descarta basura del paso business sin perder el resto", () => {
+    const raw = {
+      vertical: "gym",
+      businessDescription: 42,
+      businessProfile: {
+        whatYouSell: { no: true },
+        hours: "x".repeat(501),
+        policies: "  Política válida  ",
+        faq: ["ok", 123, "", "otra"],
+      },
+      knowledgeDocIds: ["doc-1", 5, " ", null, "doc-2"],
+      kbCapturedAt: false,
+    };
+    expect(normalizeOnboardingState(raw)).toEqual({
+      vertical: "gym",
+      businessProfile: {
+        policies: "Política válida",
+        faq: ["ok", "otra"],
+      },
+      knowledgeDocIds: ["doc-1", "doc-2"],
+    });
+  });
+
+  it("descarta descripción demasiado larga", () => {
+    expect(
+      normalizeOnboardingState({
+        businessDescription: "x".repeat(4001),
+      }),
+    ).toEqual({});
+  });
+
   it("descarta vertical inválido (no lanza)", () => {
     expect(normalizeOnboardingState({ vertical: "astrologia" })).toEqual({});
     expect(isVertical("gym")).toBe(true); // sanity: el guard real existe
@@ -74,12 +144,18 @@ describe("normalizeOnboardingState", () => {
 describe("stepStatus — done por paso", () => {
   const detected: OnboardingDetected = { whatsapp: false, payments: false };
 
-  it("los 3 pasos del wizard, en orden", () => {
-    expect(ONBOARDING_STEPS).toEqual(["whatsapp", "payments", "vertical"]);
+  it("los 4 pasos del wizard, en orden", () => {
+    expect(ONBOARDING_STEPS).toEqual([
+      "whatsapp",
+      "payments",
+      "vertical",
+      "business",
+    ]);
     expect(stepStatus({}, detected).map((s) => s.id)).toEqual([
       "whatsapp",
       "payments",
       "vertical",
+      "business",
     ]);
   });
 
@@ -92,6 +168,11 @@ describe("stepStatus — done por paso", () => {
   it("vertical sale del estado persistido", () => {
     expect(stepStatus({}, detected)[2].done).toBe(false);
     expect(stepStatus({ vertical: "gym" }, detected)[2].done).toBe(true);
+  });
+
+  it("business sale de kbCapturedAt", () => {
+    expect(stepStatus({}, detected)[3].done).toBe(false);
+    expect(stepStatus({ kbCapturedAt: NOW }, detected)[3].done).toBe(true);
   });
 
   it("skipped NO marca pasos individuales como done (solo cierra el wizard)", () => {
@@ -109,10 +190,19 @@ describe("isOnboardingFinished", () => {
     );
   });
 
-  it("los 3 pasos done → terminado", () => {
+  it("los 4 pasos done → terminado", () => {
+    expect(
+      isOnboardingFinished(
+        { vertical: "shop", kbCapturedAt: NOW },
+        allConnected,
+      ),
+    ).toBe(true);
+  });
+
+  it("vertical confirmada sin business → pendiente", () => {
     expect(
       isOnboardingFinished({ vertical: "shop" }, allConnected),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("skipped → terminado aunque falten pasos", () => {
@@ -172,6 +262,47 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
     const next = withSkipped(skipped, NOW);
     expect(next).toEqual(skipped);
     expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+});
+
+describe("withBusinessCaptured", () => {
+  it("guarda descripción, perfil, ids deduplicados y kbCapturedAt", () => {
+    const next = withBusinessCaptured(
+      { vertical: "shop", knowledgeDocIds: ["doc-old"] },
+      {
+        businessDescription: "  Vendemos café  ",
+        businessProfile: {
+          whatYouSell: "Café",
+          prices: "5.000",
+          faq: ["¿Tostado?"],
+        },
+      },
+      ["doc-new", "doc-old"],
+      NOW,
+    );
+    expect(next).toEqual({
+      vertical: "shop",
+      businessDescription: "Vendemos café",
+      businessProfile: {
+        whatYouSell: "Café",
+        prices: "5.000",
+        faq: ["¿Tostado?"],
+      },
+      knowledgeDocIds: ["doc-old", "doc-new"],
+      kbCapturedAt: NOW,
+    });
+  });
+
+  it("no pisa la descripción previa si el nuevo payload no la trae", () => {
+    const next = withBusinessCaptured(
+      { businessDescription: "Vieja" },
+      { businessProfile: { hours: "9 a 5" } },
+      ["doc-2"],
+      NOW,
+    );
+    expect(next.businessDescription).toBe("Vieja");
+    expect(next.businessProfile).toEqual({ hours: "9 a 5" });
+    expect(next.knowledgeDocIds).toEqual(["doc-2"]);
   });
 });
 

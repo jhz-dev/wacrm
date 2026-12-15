@@ -42,6 +42,13 @@
         "done": "Negócio configurado",
         "pending": "Escolha uma opção para continuar",
         "partialWarning": "Pronto, mas algumas ações opcionais falharam. Você pode refazê-las depois em Fluxos e Conhecimento IA sem duplicar nada."
+      },
+      "business": {
+        "title": "Seu negócio",
+        "description": "Conte à IA sobre o seu negócio: o que vende, preços, horários, entregas, políticas e perguntas frequentes.",
+        "action": "Configurar meu negócio",
+        "done": "Negócio configurado",
+        "pending": "Ainda não configurado"
       }
     },
     "verticals": {
@@ -2977,7 +2984,13 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "O corpo deve incluir um 'vertical' válido ou 'skipped': true"
+      "invalidBody": "O corpo deve incluir um 'vertical' válido ou 'skipped': true",
+      "businessInvalid": "Informações do negócio inválidas",
+      "businessDescriptionTooLong": "A descrição do negócio deve ter {max} caracteres ou menos",
+      "businessAnswerTooLong": "Cada resposta deve ter {max} caracteres ou menos",
+      "businessFaqTooMany": "Você pode adicionar até {max} perguntas frequentes",
+      "businessEmpty": "Adicione uma descrição do negócio ou pelo menos uma resposta",
+      "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio"
     },
     "common": {
       "notFound": "Não encontrado",
@@ -3084,7 +3097,17 @@
         "saveDocFailed": "Falha ao salvar o documento",
         "savedIndexFailed": "Salvo, mas a indexação semântica falhou ({message}). A busca por palavras-chave continua funcionando; use Reindexar para tentar novamente.",
         "savedNotIndexed": "Salvo, mas a indexação falhou ({message}). O documento ainda não pode ser encontrado na busca; use Reindexar para tentar novamente.",
-        "savedKeywordOnly": "Salvo apenas com busca por palavras-chave — não foi possível descriptografar sua chave de embeddings (verifique a ENCRYPTION_KEY e informe a chave novamente)."
+        "savedKeywordOnly": "Salvo apenas com busca por palavras-chave — não foi possível descriptografar sua chave de embeddings (verifique a ENCRYPTION_KEY e informe a chave novamente).",
+        "invalidStatus": "status deve ser um de: active, needs_review, archived",
+        "uploadInvalidForm": "A solicitação deve ser multipart/form-data com um campo 'file'",
+        "uploadMissingFile": "Nenhum arquivo foi enviado",
+        "uploadUnsupportedType": "Somente arquivos PDF, texto simples (.txt) e Markdown (.md) são suportados",
+        "uploadTooLarge": "O arquivo é muito grande. O tamanho máximo é {maxMb} MB",
+        "uploadEmptyFile": "O arquivo está vazio",
+        "uploadEmptyText": "Nenhum texto legível foi encontrado no arquivo",
+        "uploadUnreadable": "Não foi possível ler o arquivo. Verifique se é um PDF ou arquivo de texto válido",
+        "uploadLimitReached": "Você pode enviar até {max} arquivos",
+        "uploadStorageFailed": "Não foi possível armazenar o arquivo enviado"
       }
     },
     "automations": {

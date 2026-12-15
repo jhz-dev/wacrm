@@ -154,6 +154,10 @@ export async function ingestDocument(
  * matches to fill `k`. Lexical-only when there's no config. Best-effort:
  * any failure (no KB, embedding error, RPC error) degrades to fewer or
  * zero results and never throws into the draft / auto-reply path.
+ *
+ * The RPCs (migration 088) join `ai_knowledge_documents` and only return
+ * chunks whose document `status = 'active'`, so `needs_review` content
+ * stays out until an admin approves it via PATCH /api/ai/knowledge/[id].
  */
 export async function retrieveKnowledge(
   db: SupabaseClient,

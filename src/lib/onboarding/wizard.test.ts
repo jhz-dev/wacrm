@@ -205,6 +205,14 @@ describe("firstPendingStep", () => {
       firstPendingStep(
         stepStatus({ vertical: "gym" }, { whatsapp: true, payments: true }),
       ),
+    ).toBe("business");
+    expect(
+      firstPendingStep(
+        stepStatus(
+          { vertical: "gym", kbCapturedAt: "2027-01-01T00:00:00Z" },
+          { whatsapp: true, payments: true },
+        ),
+      ),
     ).toBeNull();
     expect(firstPendingStep([])).toBeNull();
   });

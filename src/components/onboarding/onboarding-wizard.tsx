@@ -25,6 +25,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import {
+  BookOpen,
   Check,
   CreditCard,
   Dumbbell,
@@ -60,6 +61,7 @@ const STEP_ICONS = {
   whatsapp: MessageCircle,
   payments: CreditCard,
   vertical: Store,
+  business: BookOpen,
 } as const;
 
 const VERTICAL_ICONS = {
@@ -72,6 +74,7 @@ const VERTICAL_ICONS = {
 const STEP_HREFS = {
   whatsapp: "/settings?tab=whatsapp",
   payments: "/settings/payments",
+  business: "/settings",
 } as const;
 
 export interface WizardBodyProps {

@@ -1,7 +1,7 @@
 // ============================================================
 // Modelo de estado del wizard de onboarding self-serve (T5.2).
 //
-// El estado persiste en `accounts.onboarding_state` (JSONB, 071) —
+// El estado persiste en `accounts.onboarding_state` (JSONB, 083) —
 // un documento chico por cuenta, sin tabla nueva. La DB no impone
 // schema: estas funciones puras son la única autoridad de forma.
 //
@@ -14,6 +14,10 @@
 //  - El paso vertical sí persiste (`vertical` + `completedAt`): la
 //    elección dispara seed de KB + clonado de plantilla y no debe
 //    repetirse.
+//  - El paso business (S4) persiste `businessDescription`,
+//    `businessProfile`, `knowledgeDocIds` y `kbCapturedAt`; su `done`
+//    sale de `kbCapturedAt`. Las claves son opcionales y tolerantes
+//    (cuentas viejas sin ellas siguen normalizando sin lanzar).
 //  - El wizard es skippable: `skipped: true` lo cierra sin exigir
 //    pasos (recomendado, nunca obligatorio).
 //  - `normalizeOnboardingState` acepta `unknown` (lo que venga del
@@ -22,6 +26,14 @@
 // ============================================================
 
 import { isVertical, type Vertical } from "@/lib/ai/verticals";
+import {
+  BUSINESS_ANSWER_MAX,
+  BUSINESS_DESCRIPTION_MAX,
+  BUSINESS_FAQ_MAX_ITEMS,
+  BUSINESS_PROFILE_STRING_KEYS,
+  normalizeBusinessProfileValue,
+  type BusinessProfile,
+} from "./business";
 
 /** Estado persistido en `accounts.onboarding_state`. */
 export interface OnboardingState {
@@ -33,6 +45,14 @@ export interface OnboardingState {
   skipped?: boolean;
   /** ISO del cierre (vertical confirmada o skip). */
   completedAt?: string;
+  /** Descripción libre del negocio capturada en el paso business. */
+  businessDescription?: string;
+  /** Respuestas del Q&A guiado del paso business. */
+  businessProfile?: BusinessProfile;
+  /** Ids de documentos de KB creados/asociados al paso business. */
+  knowledgeDocIds?: string[];
+  /** ISO de la última captura del paso business (= paso done). */
+  kbCapturedAt?: string;
 }
 
 /** Estado detectado EN VIVO de los pasos 1 y 2 (no persistido). */
@@ -43,7 +63,12 @@ export interface OnboardingDetected {
   payments: boolean;
 }
 
-export const ONBOARDING_STEPS = ["whatsapp", "payments", "vertical"] as const;
+export const ONBOARDING_STEPS = [
+  "whatsapp",
+  "payments",
+  "vertical",
+  "business",
+] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
 
 export interface OnboardingStepStatus {
@@ -57,6 +82,21 @@ function optionalString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function normalizeKnowledgeDocIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= 50) break;
+  }
+  return ids.length > 0 ? ids : undefined;
+}
+
 /** JSONB de la DB (o de un body HTTP) → estado válido. Nunca lanza. */
 export function normalizeOnboardingState(raw: unknown): OnboardingState {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -68,10 +108,25 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   if (obj.skipped === true) state.skipped = true;
   const completedAt = optionalString(obj.completedAt);
   if (completedAt !== undefined) state.completedAt = completedAt;
+
+  const businessDescription = optionalString(obj.businessDescription);
+  if (
+    businessDescription !== undefined &&
+    businessDescription.length <= BUSINESS_DESCRIPTION_MAX
+  ) {
+    state.businessDescription = businessDescription;
+  }
+  const businessProfile = normalizeBusinessProfileValue(obj.businessProfile);
+  if (businessProfile !== undefined) state.businessProfile = businessProfile;
+  const knowledgeDocIds = normalizeKnowledgeDocIds(obj.knowledgeDocIds);
+  if (knowledgeDocIds !== undefined) state.knowledgeDocIds = knowledgeDocIds;
+  const kbCapturedAt = optionalString(obj.kbCapturedAt);
+  if (kbCapturedAt !== undefined) state.kbCapturedAt = kbCapturedAt;
+
   return state;
 }
 
-/** Done por paso: 1 y 2 por detección en vivo, 3 por estado persistido. */
+/** Done por paso: 1 y 2 por detección en vivo, 3 y 4 por estado persistido. */
 export function stepStatus(
   state: OnboardingState,
   detected: OnboardingDetected,
@@ -80,10 +135,11 @@ export function stepStatus(
     { id: "whatsapp", done: detected.whatsapp },
     { id: "payments", done: detected.payments },
     { id: "vertical", done: state.vertical !== undefined },
+    { id: "business", done: state.kbCapturedAt !== undefined },
   ];
 }
 
-/** Wizard cerrado: los 3 pasos done, o el usuario lo skipeó.
+/** Wizard cerrado: los 4 pasos done, o el usuario lo skipeó.
  *  OJO: `completedAt` NO se consulta — un completedAt huérfano (sin
  *  vertical y sin skipped, p.ej. JSONB escrito a mano) deja el estado
  *  PENDIENTE: la autoridad de cierre son los hechos (vertical/skipped/
@@ -110,6 +166,47 @@ export function withVerticalCompleted(
     ...(trimmed.length > 0 ? { businessName: trimmed } : {}),
     completedAt: nowIso,
   };
+}
+
+/** Transición pura: paso business capturado y documentos creados. */
+export function withBusinessCaptured(
+  state: OnboardingState,
+  payload: { businessDescription?: string; businessProfile?: BusinessProfile },
+  docIds: string[],
+  nowIso: string,
+): OnboardingState {
+  const description = optionalString(payload.businessDescription);
+  const profile = normalizeBusinessProfileValue(payload.businessProfile);
+  const mergedIds = normalizeKnowledgeDocIds([
+    ...(state.knowledgeDocIds ?? []),
+    ...docIds,
+  ]);
+  return {
+    ...state,
+    ...(description !== undefined &&
+    description.length <= BUSINESS_DESCRIPTION_MAX
+      ? { businessDescription: description }
+      : {}),
+    ...(profile !== undefined
+      ? { businessProfile: sanitizeProfileForState(profile) }
+      : {}),
+    ...(mergedIds !== undefined ? { knowledgeDocIds: mergedIds } : {}),
+    kbCapturedAt: nowIso,
+  };
+}
+
+function sanitizeProfileForState(profile: BusinessProfile): BusinessProfile {
+  const next: BusinessProfile = {};
+  for (const key of BUSINESS_PROFILE_STRING_KEYS) {
+    const value = profile[key];
+    if (typeof value === "string" && value.length <= BUSINESS_ANSWER_MAX) {
+      next[key] = value;
+    }
+  }
+  if (profile.faq && profile.faq.length > 0) {
+    next.faq = profile.faq.slice(0, BUSINESS_FAQ_MAX_ITEMS);
+  }
+  return next;
 }
 
 /** Transición pura: wizard omitido.

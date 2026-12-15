@@ -200,6 +200,43 @@ describe('retrieveKnowledge', () => {
     expect(state.rpcCalls.map((c) => c.name)).toEqual(['match_ai_knowledge_fts'])
   })
 
+  it('excludes needs_review documents until approved active (RPC contract from migration 088)', async () => {
+    const docs = [
+      {
+        id: 'c1',
+        documentId: 'd1',
+        status: 'needs_review' as 'needs_review' | 'active',
+        content: 'Corte $25.000',
+      },
+    ]
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () =>
+            Promise.resolve({
+              count: docs.length,
+              data: [],
+              error: null,
+            }),
+        }),
+      }),
+      rpc: async () => ({
+        data: docs
+          .filter((d) => d.status === 'active')
+          .map((d) => ({ id: d.id, content: d.content })),
+        error: null,
+      }),
+    } as unknown as SupabaseClient
+
+    // needs_review → excluded from retrieval.
+    expect(await retrieveKnowledge(db, 'acct', { embeddings: null }, 'Corte')).toEqual([])
+    // PATCH /api/ai/knowledge/[id] { status: 'active' } → now retrievable.
+    docs[0].status = 'active'
+    expect(await retrieveKnowledge(db, 'acct', { embeddings: null }, 'Corte')).toEqual([
+      'Corte $25.000',
+    ])
+  })
+
   it('tops up with FTS and dedupes when semantic is short', async () => {
     const { db, state } = makeDb()
     state.semantic = [

@@ -22,6 +22,10 @@ interface KnowledgeDocRow {
   updated_at: string
   embedding_model: string | null
   embedding_dims: number | null
+  source: string
+  source_ref: string | null
+  status: string
+  reviewed_at: string | null
 }
 
 /**
@@ -37,7 +41,9 @@ export async function GET() {
     const { supabase, accountId } = await getCurrentAccount()
     const { data, error } = await supabase
       .from('ai_knowledge_documents')
-      .select('id, title, updated_at, embedding_model, embedding_dims')
+      .select(
+        'id, title, updated_at, embedding_model, embedding_dims, source, source_ref, status, reviewed_at',
+      )
       .eq('account_id', accountId)
       .order('updated_at', { ascending: false })
     if (error) {
@@ -91,7 +97,15 @@ export async function POST(request: Request) {
 
     const { data: doc, error } = await supabase
       .from('ai_knowledge_documents')
-      .insert({ account_id: accountId, created_by: userId, title, content })
+      .insert({
+        account_id: accountId,
+        created_by: userId,
+        title,
+        content,
+        source: 'manual',
+        source_ref: null,
+        status: 'active',
+      })
       .select('id')
       .single()
     if (error || !doc) {

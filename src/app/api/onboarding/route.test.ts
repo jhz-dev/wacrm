@@ -244,12 +244,24 @@ describe("GET /api/onboarding", () => {
     expect(res.body.state).toEqual({});
   });
 
-  it("vertical persistida + conexiones → finished=true", async () => {
+  it("vertical + business persistidos + conexiones → finished=true", async () => {
+    h.whatsappConnected = true;
+    h.wompiStatus = "connected";
+    h.onboardingState = {
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+      kbCapturedAt: "2027-01-02T00:00:00Z",
+    };
+    const res = (await GET()) as unknown as Res;
+    expect(res.body.finished).toBe(true);
+  });
+
+  it("vertical persistida sin business → finished=false (paso business pendiente)", async () => {
     h.whatsappConnected = true;
     h.wompiStatus = "connected";
     h.onboardingState = { vertical: "gym", completedAt: "2027-01-01T00:00:00Z" };
     const res = (await GET()) as unknown as Res;
-    expect(res.body.finished).toBe(true);
+    expect(res.body.finished).toBe(false);
   });
 
   it("skipped → finished=true sin conexiones", async () => {

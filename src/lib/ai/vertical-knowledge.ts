@@ -317,6 +317,9 @@ export async function seedVerticalKnowledge(args: {
             created_by: null,
             title,
             content,
+            source: 'vertical_seed',
+            source_ref: title,
+            status: 'active',
           })
           .select('id')
           .single()
