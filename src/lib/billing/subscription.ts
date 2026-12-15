@@ -46,6 +46,9 @@ interface PlanRow {
   modules: string[];
   max_agents: number | null;
   max_conversations_mo: number | null;
+  ai_conversations_mo: number | null;
+  ai_messages_mo: number | null;
+  ai_max_per_conversation: number | null;
 }
 
 function toPlan(row: PlanRow): Plan {
@@ -57,6 +60,9 @@ function toPlan(row: PlanRow): Plan {
     modules: row.modules.filter(isModuleId),
     maxAgents: row.max_agents,
     maxConversationsMo: row.max_conversations_mo,
+    aiConversationsMo: row.ai_conversations_mo ?? null,
+    aiMessagesMo: row.ai_messages_mo ?? null,
+    aiMaxPerConversation: row.ai_max_per_conversation ?? null,
     trialDays: TRIAL_DAYS[isPlanId(row.id) ? row.id : "starter"],
   };
 }
@@ -90,7 +96,7 @@ export async function getCurrentSubscription(
     const { data: planRow } = await db
       .from("plans")
       .select(
-        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo",
+        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation",
       )
       .eq("id", sub.plan_id)
       .maybeSingle();

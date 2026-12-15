@@ -75,6 +75,9 @@ const PLAN_ROW = {
   modules: ["crm_ai", "collections", "scheduling"],
   max_agents: null,
   max_conversations_mo: null,
+  ai_conversations_mo: 20,
+  ai_messages_mo: 2500,
+  ai_max_per_conversation: 150,
 };
 
 beforeEach(() => {
@@ -112,6 +115,9 @@ describe("getCurrentSubscription", () => {
       modules: ["crm_ai", "collections", "scheduling"],
       maxAgents: null,
       maxConversationsMo: null,
+      aiConversationsMo: 20,
+      aiMessagesMo: 2500,
+      aiMaxPerConversation: 150,
       priceCopMonthly: 150000,
     });
   });

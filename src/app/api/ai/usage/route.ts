@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { getAiQuotaSnapshot } from '@/lib/ai/quota'
+import { supabaseAdmin } from '@/lib/billing/admin-client'
 import { resolveTimeZone, zonedDayKey, zonedDayStart, zonedLastNDayKeys } from '@/lib/ai/usage-days'
 import { fetchPagesUpTo } from '@/lib/supabase/paged-query'
 import { getT } from '@/lib/i18n/translate'
@@ -25,12 +27,15 @@ interface UsageRow {
 }
 
 /**
- * GET /api/ai/usage?days=30&tz=Europe/Vilnius  (admin+)
+ * GET /api/ai/usage?days=30&tz=Europe/Vilnius&conversation_id=<uuid>  (admin+)
  *
  * Token-spend summary for the account's BYO key over the last `days`
  * (1–90, default 30): totals, per-mode + per-model breakdowns, and a
- * zero-filled daily series for charting. Admin-only, mirroring the
- * `ai_usage_log` SELECT policy — spend is billing-class.
+ * zero-filled daily series for charting. Also returns `quota`: plan
+ * limits + current-period bot-reply and AI-conversation usage (plus
+ * per-conversation replies/remaining when `conversation_id` is passed).
+ * Admin-only, mirroring the `ai_usage_log` SELECT policy — spend and
+ * quota state are billing-class.
  */
 export async function GET(request: Request) {
   try {
@@ -50,6 +55,8 @@ export async function GET(request: Request) {
     const timeZone = resolveTimeZone(url.searchParams.get('tz'))
     const dayKeys = zonedLastNDayKeys(days, timeZone)
     const since = zonedDayStart(dayKeys[0], timeZone)
+    const conversationId =
+      url.searchParams.get('conversation_id')?.trim() || null
 
     let all: UsageRow[]
     try {
@@ -126,10 +133,15 @@ export async function GET(request: Request) {
 
     const byModel = [...modelMap.values()].sort((a, b) => b.tokens - a.tokens)
 
+    const quota = await getAiQuotaSnapshot(supabaseAdmin(), accountId, {
+      conversationId,
+    })
+
     return NextResponse.json({
       window_days: days,
       time_zone: timeZone,
       truncated,
+      quota,
       totals: {
         calls: rows.length,
         prompt_tokens: promptTokens,

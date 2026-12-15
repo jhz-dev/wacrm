@@ -347,6 +347,103 @@ BEGIN
     RAISE EXCEPTION
       'conversations_ai_disable_reason_check does not allow quota — migration 088 did not apply';
   END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'plans'
+      AND column_name IN (
+        'ai_conversations_mo',
+        'ai_messages_mo',
+        'ai_max_per_conversation'
+      )
+  ) <> 3 THEN
+    RAISE EXCEPTION 'plans ai_* columns are missing — migration 089 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM plans
+    WHERE id = 'starter'
+      AND ai_conversations_mo = 5
+      AND ai_messages_mo = 500
+      AND ai_max_per_conversation = 100
+  ) OR NOT EXISTS (
+    SELECT 1 FROM plans
+    WHERE id = 'pro'
+      AND ai_conversations_mo = 20
+      AND ai_messages_mo = 2500
+      AND ai_max_per_conversation = 150
+  ) OR NOT EXISTS (
+    SELECT 1 FROM plans
+    WHERE id = 'business'
+      AND ai_conversations_mo IS NULL
+      AND ai_messages_mo = 10000
+      AND ai_max_per_conversation = 200
+  ) THEN
+    RAISE EXCEPTION 'plans ai_* seed values are wrong — migration 089 did not apply';
+  END IF;
+  IF to_regclass('public.ai_conversation_usage') IS NULL THEN
+    RAISE EXCEPTION 'public.ai_conversation_usage is missing — migration 089 did not apply';
+  END IF;
+  IF to_regclass('public.idx_ai_conversation_usage_account_period') IS NULL THEN
+    RAISE EXCEPTION
+      'idx_ai_conversation_usage_account_period is missing — migration 089 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_conversation_usage'
+      AND policyname = 'ai_conversation_usage_select' AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage SELECT policy is missing — migration 089 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_conversation_usage'
+      AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+  ) THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage has a client write policy — migration 089 must keep writes service_role-only';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.ai_conversation_usage', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.ai_conversation_usage', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.ai_conversation_usage', 'DELETE') THEN
+    RAISE EXCEPTION
+      'authenticated can write ai_conversation_usage directly — migration 089 grants are wrong';
+  END IF;
+  IF to_regprocedure('public.claim_ai_reply_quota(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION
+      'public.claim_ai_reply_quota(uuid, uuid) is missing — migration 089 did not apply';
+  END IF;
+  IF to_regprocedure('public.release_ai_reply_quota(uuid,uuid,boolean)') IS NULL THEN
+    RAISE EXCEPTION
+      'public.release_ai_reply_quota(uuid, uuid, boolean) is missing — migration 089 did not apply';
+  END IF;
+  IF has_function_privilege('anon', 'public.claim_ai_reply_quota(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.claim_ai_reply_quota(uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.claim_ai_reply_quota(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota grants are wrong — only service_role may execute it';
+  END IF;
+  IF has_function_privilege('anon', 'public.release_ai_reply_quota(uuid,uuid,boolean)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.release_ai_reply_quota(uuid,uuid,boolean)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.release_ai_reply_quota(uuid,uuid,boolean)', 'EXECUTE') THEN
+    RAISE EXCEPTION
+      'release_ai_reply_quota grants are wrong — only service_role may execute it';
+  END IF;
+  IF pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%ai_disable_reason = ''quota''%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%c.account_id = p_account_id%' THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota is missing quota disable or account scoping — migration 089 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'notifications_type_check')
+     ) NOT LIKE '%ai_quota_exhausted%' THEN
+    RAISE EXCEPTION
+      'notifications_type_check does not allow ai_quota_exhausted — migration 089 did not apply';
+  END IF;
 
   RAISE NOTICE 'schema verification passed';
 END

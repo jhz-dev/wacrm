@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useLocale, useTranslations } from 'next-intl';
-import { BarChart3, Bot, PencilLine } from 'lucide-react';
+import { BarChart3, Bot, Gauge, PencilLine } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import {
@@ -25,9 +25,42 @@ import { BarChart } from '@/components/tremor/bar-chart';
 import { formatCompactNumber } from '@/lib/currency';
 import { parseISO } from 'date-fns';
 
+export interface AiQuotaInfo {
+  period: string;
+  plan_id: string | null;
+  plan_name: string | null;
+  enforcement_enabled: boolean;
+  fair_use: boolean;
+  limits: {
+    ai_messages_mo: number | null;
+    ai_conversations_mo: number | null;
+    ai_max_per_conversation: number | null;
+  };
+  usage: {
+    ai_messages: number;
+    ai_conversations: number;
+    per_conversation: {
+      conversation_id: string;
+      replies: number;
+      limit: number | null;
+      remaining: number | null;
+    } | null;
+  };
+  remaining: {
+    ai_messages: number | null;
+    ai_conversations: number | null;
+  };
+  status: {
+    messages_exhausted: boolean;
+    conversations_exhausted: boolean;
+    exhausted: boolean;
+  };
+}
+
 interface UsageResponse {
   window_days: number;
   truncated: boolean;
+  quota?: AiQuotaInfo | null;
   totals: {
     calls: number;
     prompt_tokens: number;
@@ -143,7 +176,10 @@ export function AiUsageCard() {
       <CardContent className="space-y-5">
         {loading || !data ? (
           <Skeleton className="h-[220px] w-full" />
-        ) : !hasSpend ? (
+        ) : (
+          <AiQuotaPanel quota={data.quota ?? null} />
+        )}
+        {loading || !data ? null : !hasSpend ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center text-sm text-muted-foreground">
             <BarChart3 className="h-8 w-8 opacity-40" />
             <p>{t('empty', { days: data.window_days })}</p>
@@ -243,6 +279,128 @@ function Stat({
       <p className="mt-1 text-lg font-semibold tabular-nums text-foreground">
         {value}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Plan quota summary: bot replies and conversations with AI this
+ * month vs the tier limits. Business renders as unlimited fair use
+ * (its internal 10k message cap is not advertised as a hard limit).
+ * Exportado para tests de render estático.
+ */
+export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
+  const t = useTranslations('Agents.usage');
+  if (!quota) return null;
+
+  const messagesLimit = quota.fair_use ? null : quota.limits.ai_messages_mo;
+  const conversationsLimit = quota.limits.ai_conversations_mo;
+  const perConversationLimit = quota.limits.ai_max_per_conversation;
+  const messagesUsed = quota.usage.ai_messages;
+  const conversationsUsed = quota.usage.ai_conversations;
+
+  return (
+    <div className="space-y-3 rounded-md border border-border p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <Gauge className="h-4 w-4 text-primary" /> {t('quotaTitle')}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {t('quotaDescription')}
+          </p>
+        </div>
+        {quota.status.exhausted && (
+          <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+            {t('exhausted')}
+          </span>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <QuotaMeter
+          label={t('botReplies')}
+          used={messagesUsed}
+          limit={messagesLimit}
+          unlimitedLabel={
+            quota.fair_use ? t('fairUse') : t('unlimited')
+          }
+          fairUse={quota.fair_use}
+          fairUseNote={t('fairUseNote')}
+          usedLabel={t('usedCount', { used: messagesUsed })}
+        />
+        <QuotaMeter
+          label={t('aiConversations')}
+          used={conversationsUsed}
+          limit={conversationsLimit}
+          unlimitedLabel={t('unlimited')}
+          usedLabel={t('usedCount', { used: conversationsUsed })}
+        />
+      </div>
+
+      {perConversationLimit !== null && (
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">
+            {t('perConversation')}:
+          </span>{' '}
+          {t('perConversationLimit', { limit: perConversationLimit })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function QuotaMeter({
+  label,
+  used,
+  limit,
+  unlimitedLabel,
+  usedLabel,
+  fairUse = false,
+  fairUseNote,
+}: {
+  label: string;
+  used: number;
+  limit: number | null;
+  unlimitedLabel: string;
+  usedLabel: string;
+  fairUse?: boolean;
+  fairUseNote?: string;
+}) {
+  const t = useTranslations('Agents.usage');
+  const pct =
+    limit !== null && limit > 0
+      ? Math.min(100, Math.round((used / limit) * 100))
+      : 0;
+  return (
+    <div className="rounded-md border border-border/70 p-2.5">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-base font-semibold tabular-nums text-foreground">
+        {limit !== null
+          ? t('usedOf', { used, limit })
+          : unlimitedLabel}
+      </p>
+      {limit === null && (
+        <>
+          {fairUse && fairUseNote && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {fairUseNote}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">{usedLabel}</p>
+        </>
+      )}
+      {limit !== null && (
+        <>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">{usedLabel}</p>
+        </>
+      )}
     </div>
   );
 }

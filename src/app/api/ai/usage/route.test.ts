@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   since: null as string | null,
   ranges: [] as [number, number][],
+  admin: null as unknown,
 }))
 
 vi.mock('next/server', () => ({
@@ -43,13 +44,52 @@ vi.mock('@/lib/auth/account', () => ({
   toErrorResponse: () => ({ body: { error: 'error' }, status: 500 }),
 }))
 
+vi.mock('@/lib/billing/admin-client', () => ({
+  supabaseAdmin: () => h.admin,
+}))
+
+import { createFakeDb } from '@/lib/flows/fake-db.test-helper'
+import { currentPeriodKey } from '@/lib/billing/usage'
 import { GET } from './route'
+
+type QuotaBody = {
+  period: string
+  plan_id: string | null
+  plan_name: string | null
+  enforcement_enabled: boolean
+  fair_use: boolean
+  limits: {
+    ai_messages_mo: number | null
+    ai_conversations_mo: number | null
+    ai_max_per_conversation: number | null
+  }
+  usage: {
+    ai_messages: number
+    ai_conversations: number
+    per_conversation: {
+      conversation_id: string
+      replies: number
+      limit: number | null
+      remaining: number | null
+    } | null
+  }
+  remaining: {
+    ai_messages: number | null
+    ai_conversations: number | null
+  }
+  status: {
+    messages_exhausted: boolean
+    conversations_exhausted: boolean
+    exhausted: boolean
+  }
+}
 
 type UsageBody = {
   truncated: boolean
   time_zone: string
   totals: { calls: number; total_tokens: number }
   daily: { date: string; tokens: number; calls: number }[]
+  quota: QuotaBody
 }
 
 function get(query: string) {
@@ -71,12 +111,62 @@ function row(createdAt: string, tokens = 10) {
   }
 }
 
+function seedAdmin(overrides: Partial<Record<string, Record<string, unknown>[]>> = {}) {
+  const period = currentPeriodKey()
+  return createFakeDb({
+    subscriptions: [
+      {
+        id: 'sub-1',
+        account_id: 'acc-1',
+        plan_id: 'starter',
+        status: 'active',
+      },
+      {
+        id: 'sub-2',
+        account_id: 'acc-2',
+        plan_id: 'business',
+        status: 'active',
+      },
+    ],
+    plans: [
+      {
+        id: 'starter',
+        name: 'Starter',
+        ai_conversations_mo: 5,
+        ai_messages_mo: 500,
+        ai_max_per_conversation: 100,
+      },
+      {
+        id: 'business',
+        name: 'Business',
+        ai_conversations_mo: null,
+        ai_messages_mo: 10000,
+        ai_max_per_conversation: 200,
+      },
+    ],
+    usage_counters: [
+      { account_id: 'acc-1', period, metric: 'ai_messages', used: 42 },
+      { account_id: 'acc-2', period, metric: 'ai_messages', used: 999 },
+    ],
+    ai_conversation_usage: [
+      { account_id: 'acc-1', conversation_id: 'conv-1', period },
+      { account_id: 'acc-2', conversation_id: 'conv-other', period },
+    ],
+    conversations: [
+      { id: 'conv-1', account_id: 'acc-1', ai_reply_count: 7 },
+      { id: 'conv-other', account_id: 'acc-2', ai_reply_count: 50 },
+    ],
+    ...overrides,
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-05-18T12:00:00Z'))
   h.rows = []
   h.since = null
   h.ranges = []
+  h.admin = seedAdmin()
 })
 
 afterEach(() => {
@@ -117,5 +207,76 @@ describe('GET /api/ai/usage', () => {
     const res = await get('days=1')
     expect(res.body.truncated).toBe(true)
     expect(res.body.totals.calls).toBe(10_000)
+  })
+
+  it('returns plan limits and current-period usage scoped to the session account', async () => {
+    const res = await get('days=1')
+    expect(res.status).toBe(200)
+    expect(res.body.quota).toMatchObject({
+      period: '2026-05-01',
+      plan_id: 'starter',
+      plan_name: 'Starter',
+      fair_use: false,
+      limits: {
+        ai_messages_mo: 500,
+        ai_conversations_mo: 5,
+        ai_max_per_conversation: 100,
+      },
+      usage: {
+        ai_messages: 42,
+        ai_conversations: 1,
+        per_conversation: null,
+      },
+      remaining: { ai_messages: 458, ai_conversations: 4 },
+      status: {
+        messages_exhausted: false,
+        conversations_exhausted: false,
+        exhausted: false,
+      },
+    })
+    // Other account counters/conversation rows never leak into the response.
+    const wire = JSON.stringify(res.body.quota)
+    expect(wire).not.toContain('acc-2')
+    expect(wire).not.toContain('999')
+    expect(wire).not.toContain('conv-other')
+  })
+
+  it('returns per-conversation replies/remaining only for a conversation of the account', async () => {
+    const own = await get('days=1&conversation_id=conv-1')
+    expect(own.body.quota.usage.per_conversation).toEqual({
+      conversation_id: 'conv-1',
+      replies: 7,
+      limit: 100,
+      remaining: 93,
+    })
+
+    const foreign = await get('days=1&conversation_id=conv-other')
+    expect(foreign.body.quota.usage.per_conversation).toBeNull()
+  })
+
+  it('exposes Business fair-use (unlimited conversations, internal message cap)', async () => {
+    const period = currentPeriodKey()
+    h.admin = seedAdmin({
+      subscriptions: [
+        {
+          id: 'sub-3',
+          account_id: 'acc-1',
+          plan_id: 'business',
+          status: 'active',
+        },
+      ],
+      usage_counters: [
+        { account_id: 'acc-1', period, metric: 'ai_messages', used: 120 },
+      ],
+      ai_conversation_usage: [],
+    })
+    const res = await get('days=1')
+    expect(res.body.quota.fair_use).toBe(true)
+    expect(res.body.quota.limits).toEqual({
+      ai_messages_mo: 10000,
+      ai_conversations_mo: null,
+      ai_max_per_conversation: 200,
+    })
+    expect(res.body.quota.remaining.ai_conversations).toBeNull()
   })
 })

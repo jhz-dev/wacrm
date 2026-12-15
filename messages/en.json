@@ -2581,7 +2581,9 @@
     "retry": "Retry",
     "emptyTitle": "No notifications yet",
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
-    "unread": "Unread"
+    "unread": "Unread",
+    "aiQuotaTitle": "AI reply quota reached",
+    "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. Review usage in Agents → Usage or upgrade your plan."
   },
   "Agents": {
     "title": "AI Agents",
@@ -2618,7 +2620,19 @@
       "tokensPerDay": "Tokens per day",
       "byModel": "By model",
       "modelCalls": "{tokens} tok · {count, plural, =1 {# call} other {# calls}}",
-      "partialWindow": "Showing a partial window — usage is high enough that only the most recent records are summarized here."
+      "partialWindow": "Showing a partial window — usage is high enough that only the most recent records are summarized here.",
+      "quotaTitle": "Plan usage",
+      "quotaDescription": "Bot replies and conversations with AI this month.",
+      "botReplies": "Bot replies",
+      "aiConversations": "Conversations with AI",
+      "perConversation": "Per conversation",
+      "perConversationLimit": "Up to {limit} replies per conversation",
+      "unlimited": "Unlimited",
+      "fairUse": "Unlimited fair use",
+      "fairUseNote": "Fair use keeps the bot responsive without a visible hard cap.",
+      "usedOf": "{used} / {limit}",
+      "usedCount": "{used} used",
+      "exhausted": "Quota reached"
     }
   },
   "Interactive": {
