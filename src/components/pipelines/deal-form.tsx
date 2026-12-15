@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ArrowRight,
   Check,
   X,
   Trash2,
@@ -36,6 +37,10 @@ import {
   DollarSign,
   Loader2,
 } from "lucide-react";
+import {
+  inboxConversationHref,
+  resolveDealConversationId,
+} from "@/lib/pipelines/deal-conversation";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
@@ -78,6 +83,16 @@ export function DealForm({
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [linkedConversation, setLinkedConversation] =
     useState<Conversation | null>(null);
+  // Prefer the deal's own link (auto-created lead deals already carry it),
+  // and fall back to the newest conversation of the selected contact.
+  const resolvedConversationId = resolveDealConversationId(
+    deal,
+    linkedConversation,
+    contactId,
+  );
+  const conversationHref = resolvedConversationId
+    ? inboxConversationHref(resolvedConversationId)
+    : null;
 
   const [saving, setSaving] = useState(false);
   const [statusAction, setStatusAction] = useState<DealStatus | null>(null);
@@ -226,9 +241,21 @@ export function DealForm({
         setSaving(false);
         return;
       }
+      const conversationIdForInsert =
+        linkedConversation && linkedConversation.contact_id === contactId
+          ? linkedConversation.id
+          : null;
       const { error } = await supabase
         .from("deals")
-        .insert({ ...payload, user_id: user.id, account_id: accountId, status: "open" });
+        .insert({
+          ...payload,
+          ...(conversationIdForInsert
+            ? { conversation_id: conversationIdForInsert }
+            : {}),
+          user_id: user.id,
+          account_id: accountId,
+          status: "open",
+        });
       if (error) {
         toast.error(t("toastFailedCreate"));
         setSaving(false);
@@ -306,17 +333,17 @@ export function DealForm({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="bg-popover border-border text-popover-foreground sm:max-w-lg w-full p-0"
+        className="bg-popover border-border text-popover-foreground data-[side=right]:w-full data-[side=right]:sm:max-w-lg p-0"
       >
-        <div className="flex h-full flex-col">
-          <SheetHeader className="border-b border-border/50 p-4">
+        <div className="flex h-full min-w-0 w-full flex-col overflow-hidden">
+          <SheetHeader className="min-w-0 border-b border-border/50 p-4">
             <SheetTitle className="text-popover-foreground">
               {deal ? t("editDeal") : t("newDeal")}
             </SheetTitle>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            <div className="grid gap-2">
+          <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 space-y-4">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("title")}</Label>
               <Input
                 value={title}
@@ -326,7 +353,7 @@ export function DealForm({
               />
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("contact")}</Label>
               <Input
                 value={contactSearch}
@@ -342,7 +369,7 @@ export function DealForm({
                     contactOptions.find((c) => c.id === e.target.value) ?? null,
                   );
                 }}
-                className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                className="h-9 w-full min-w-0 max-w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
               >
                 <option value="">{t("selectContact")}</option>
                 {contactOptions.map((c) => (
@@ -352,21 +379,22 @@ export function DealForm({
                 ))}
               </select>
 
-              {linkedConversation && (
+              {conversationHref && (
                 <Link
-                  href="/inbox"
-                  className="mt-1 inline-flex items-center gap-1.5 self-start rounded-md bg-primary/10 px-2 py-1 text-xs text-primary hover:bg-primary/20"
+                  href={conversationHref}
+                  className="mt-1 inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <MessageSquare className="h-3 w-3" />
-                  {t("linkToConversation")}
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{t("viewConversation")}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </Link>
               )}
             </div>
 
-            <div className="grid grid-cols-[1fr_110px] gap-3">
-              <div className="grid gap-2">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_110px] gap-3">
+              <div className="grid min-w-0 gap-2">
                 <Label className="text-muted-foreground">{t("value")}</Label>
-                <div className="relative">
+                <div className="relative min-w-0">
                   <DollarSign className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     type="number"
@@ -377,12 +405,12 @@ export function DealForm({
                   />
                 </div>
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label className="text-muted-foreground">{t("currency")}</Label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
+                  className="h-9 w-full min-w-0 max-w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
                 >
                   {CURRENCIES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -393,7 +421,7 @@ export function DealForm({
               </div>
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("expectedCloseDate")}</Label>
               <Input
                 type="date"
@@ -403,12 +431,12 @@ export function DealForm({
               />
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("stage")}</Label>
               <select
                 value={stageId}
                 onChange={(e) => setStageId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
+                className="h-9 w-full min-w-0 max-w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
               >
                 {stages.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -418,12 +446,12 @@ export function DealForm({
               </select>
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("assignedTo")}</Label>
               <select
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
+                className="h-9 w-full min-w-0 max-w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
               >
                 <option value="">{t("unassigned")}</option>
                 {profiles.map((p) => (
@@ -434,27 +462,27 @@ export function DealForm({
               </select>
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("notes")}</Label>
               <Textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t("notesPlaceholder")}
-                className="min-h-[100px] border-border bg-muted text-foreground"
+                className="min-h-[100px] min-w-0 max-w-full break-words border-border bg-muted text-foreground"
               />
             </div>
 
             {deal && (
-              <div className="space-y-2 rounded-lg border border-border bg-muted/50 p-3">
+              <div className="min-w-0 space-y-2 rounded-lg border border-border bg-muted/50 p-3">
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {t("status")}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 gap-2">
                   <Button
                     type="button"
                     onClick={() => handleStatusChange("won")}
                     disabled={!!statusAction || deal.status === "won"}
-                    className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    className="min-w-0 flex-1 whitespace-normal bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
                     {statusAction === "won" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -469,7 +497,7 @@ export function DealForm({
                     type="button"
                     onClick={() => handleStatusChange("lost")}
                     disabled={!!statusAction || deal.status === "lost"}
-                    className="flex-1 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                    className="min-w-0 flex-1 whitespace-normal bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                   >
                     {statusAction === "lost" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -487,7 +515,7 @@ export function DealForm({
                     variant="ghost"
                     onClick={() => handleStatusChange("open")}
                     disabled={!!statusAction}
-                    className="w-full text-muted-foreground hover:text-foreground"
+                    className="w-full min-w-0 whitespace-normal text-muted-foreground hover:text-foreground"
                   >
                     {t("reopenDeal")}
                   </Button>
@@ -496,19 +524,19 @@ export function DealForm({
             )}
           </div>
 
-          <div className="border-t border-border/50 bg-popover/80 p-4">
-            <div className="flex gap-2">
+          <div className="min-w-0 border-t border-border/50 bg-popover/80 p-4">
+            <div className="flex min-w-0 gap-2">
               <Button
                 variant="outline"
                 onClick={() => onOpenChange(false)}
-                className="flex-1 border-border bg-transparent text-muted-foreground hover:bg-muted"
+                className="min-w-0 flex-1 whitespace-normal border-border bg-transparent text-muted-foreground hover:bg-muted"
               >
                 {t("cancel")}
               </Button>
               <Button
                 onClick={handleSave}
                 disabled={saving || !title.trim() || !contactId || !stageId}
-                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
+                className="min-w-0 flex-1 whitespace-normal bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 {saving ? t("saving") : deal ? t("saveChanges") : t("createDeal")}
               </Button>
@@ -516,9 +544,9 @@ export function DealForm({
 
             {deal &&
               (confirmDelete ? (
-                <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs">
-                  <span className="text-red-300">{t("deletePrompt")}</span>
-                  <div className="flex gap-1">
+                <div className="mt-3 flex min-w-0 items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs">
+                  <span className="min-w-0 break-words text-red-300">{t("deletePrompt")}</span>
+                  <div className="flex shrink-0 gap-1">
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
@@ -541,9 +569,9 @@ export function DealForm({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="mt-3 flex w-full items-center justify-center gap-1 text-xs text-red-400 hover:text-red-300"
+                  className="mt-3 flex w-full min-w-0 items-center justify-center gap-1 break-words text-xs text-red-400 hover:text-red-300"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3 w-3 shrink-0" />
                   {t("deleteDeal")}
                 </button>
               ))}
