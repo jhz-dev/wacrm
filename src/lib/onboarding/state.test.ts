@@ -147,12 +147,38 @@ describe("normalizeOnboardingState", () => {
     expect(isVertical("gym")).toBe(true); // sanity: el guard real existe
   });
 
+  it("conserva businessPending solo si es booleano true", () => {
+    expect(
+      normalizeOnboardingState({
+        vertical: "gym",
+        completedAt: NOW,
+        businessPending: true,
+      }),
+    ).toEqual({
+      vertical: "gym",
+      completedAt: NOW,
+      businessPending: true,
+    });
+    for (const garbage of ["true", 1, false, null, {}]) {
+      expect(
+        normalizeOnboardingState({ businessPending: garbage }),
+      ).toEqual({});
+    }
+  });
+
+  it("tolera estados legacy sin businessPending", () => {
+    expect(
+      normalizeOnboardingState({ vertical: "clinic", completedAt: NOW }),
+    ).toEqual({ vertical: "clinic", completedAt: NOW });
+  });
+
   it("descarta tipos equivocados campo por campo", () => {
     const raw = {
       vertical: 7,
       businessName: false,
       skipped: "yes",
       completedAt: 123,
+      businessPending: "yes",
     };
     expect(normalizeOnboardingState(raw)).toEqual({});
   });
@@ -234,13 +260,25 @@ describe("isOnboardingFinished", () => {
 });
 
 describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
-  it("withVerticalCompleted setea vertical, businessName y completedAt", () => {
+  it("withVerticalCompleted setea vertical, businessName, completedAt y businessPending", () => {
     const next = withVerticalCompleted({}, "classes", "  Yoga Norte  ", NOW);
     expect(next).toEqual({
       vertical: "classes",
       businessName: "Yoga Norte",
       completedAt: NOW,
+      businessPending: true,
     });
+  });
+
+  it("withVerticalCompleted con business ya capturado no marca businessPending", () => {
+    const next = withVerticalCompleted(
+      { kbCapturedAt: "2027-01-02T00:00:00Z", businessPending: true },
+      "gym",
+      "Gym Norte",
+      NOW,
+    );
+    expect(next.businessPending).toBeUndefined();
+    expect(next.kbCapturedAt).toBe("2027-01-02T00:00:00Z");
   });
 
   it("withVerticalCompleted preserva campos previos y es inmutable", () => {
@@ -272,6 +310,17 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
     expect(next).toEqual(completed);
     expect(next.skipped).toBeUndefined();
     expect(next.completedAt).toBe("2027-01-01T00:00:00Z");
+  });
+
+  it("skip con vertical + businessPending → cierra y limpia el marker", () => {
+    const pending = {
+      vertical: "gym" as const,
+      completedAt: "2027-01-01T00:00:00Z",
+      businessPending: true,
+    };
+    const next = withSkipped(pending, NOW);
+    expect(next).toEqual({ vertical: "gym", skipped: true, completedAt: NOW });
+    expect(next.businessPending).toBeUndefined();
   });
 
   it("skip después de skip → no-op (completedAt original intacto)", () => {
@@ -334,6 +383,17 @@ describe("withBusinessCaptured", () => {
       NOW,
     );
     expect(invalid.websiteUrl).toBe("https://katycabakery.co");
+  });
+
+  it("limpia businessPending al capturar el negocio", () => {
+    const next = withBusinessCaptured(
+      { vertical: "shop", completedAt: NOW, businessPending: true },
+      { businessDescription: "Vendemos café" },
+      ["doc-1"],
+      NOW,
+    );
+    expect(next.businessPending).toBeUndefined();
+    expect(next.kbCapturedAt).toBe(NOW);
   });
 
   it("no pisa la descripción previa si el nuevo payload no la trae", () => {

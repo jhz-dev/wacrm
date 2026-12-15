@@ -211,6 +211,66 @@ describe("WizardBody — paso 4 'Tu negocio' (S4b)", () => {
     expect(html).toContain('value="https://katycabakery.co"');
   });
 
+  it("vertical + businessPending persistido → retoma paso 4 tras reload", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: {
+          vertical: "clinic",
+          completedAt: "2027-01-01T00:00:00Z",
+          businessPending: true,
+        },
+        detected: { whatsapp: false, payments: false },
+        finished: false,
+      }),
+    });
+    expect(html).toContain("Paso 4 de 4");
+    expect(html).toContain(ob.steps.business.title);
+    expect(html).toContain("Descripción de tu negocio");
+    expect(html).not.toContain(ob.finished.title);
+  });
+
+  it("businessPending + business capturado → cierra en pantalla final", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: {
+          vertical: "shop",
+          completedAt: "2027-01-01T00:00:00Z",
+          businessPending: true,
+          kbCapturedAt: "2027-01-02T00:00:00Z",
+        },
+      }),
+    });
+    expect(html).toContain(ob.finished.title);
+    expect(html).not.toContain("Descripción de tu negocio");
+  });
+
+  it("businessPending + skipped → cierra en pantalla final", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: {
+          vertical: "shop",
+          businessPending: true,
+          skipped: true,
+          completedAt: "2027-01-01T00:00:00Z",
+        },
+        finished: true,
+      }),
+    });
+    expect(html).toContain(ob.finished.title);
+    expect(html).not.toContain("Descripción de tu negocio");
+  });
+
+  it("cuenta legacy (vertical + completedAt sin marker) sigue cerrando", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: { vertical: "clinic", completedAt: "2027-01-01T00:00:00Z" },
+        finished: false,
+      }),
+    });
+    expect(html).toContain(ob.finished.title);
+    expect(html).not.toContain("Descripción de tu negocio");
+  });
+
   it("cuenta existente con vertical confirmada no se fuerza de vuelta al paso 4", () => {
     const html = body({
       snapshot: snapshot({

@@ -237,6 +237,23 @@ describe("GET /api/onboarding", () => {
     expect(res.body.detected).toEqual({ whatsapp: true, payments: true });
   });
 
+  it("vertical + businessPending persistido → state lo conserva y finished=false", async () => {
+    h.whatsappConnected = true;
+    h.wompiStatus = "connected";
+    h.onboardingState = {
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+      businessPending: true,
+    };
+    const res = (await GET()) as unknown as Res;
+    expect(res.body.state).toMatchObject({
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+      businessPending: true,
+    });
+    expect(res.body.finished).toBe(false);
+  });
+
   it("JSONB basura → normalizado a estado vacío (no 500)", async () => {
     h.onboardingState = { vertical: "no-existe", skipped: "sí" };
     const res = (await GET()) as unknown as Res;
@@ -294,6 +311,7 @@ describe("POST /api/onboarding — confirmación de vertical", () => {
     expect(res.body.state).toMatchObject({
       vertical: "clinic",
       businessName: "Consultorio Sur",
+      businessPending: true,
     });
     expect(typeof (res.body.state as { completedAt?: string }).completedAt).toBe(
       "string",
@@ -347,6 +365,17 @@ describe("POST /api/onboarding — skip", () => {
       completedAt: "2027-01-01T00:00:00Z",
     });
     expect(res.body.state).not.toHaveProperty("skipped");
+  });
+
+  it("skip con businessPending → persiste skipped y limpia businessPending", async () => {
+    h.onboardingState = {
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+      businessPending: true,
+    };
+    const res = await post({ skipped: true });
+    expect(res.body.state).toMatchObject({ skipped: true });
+    expect(res.body.state).not.toHaveProperty("businessPending");
   });
 
   it("update de accounts fallido → 500", async () => {

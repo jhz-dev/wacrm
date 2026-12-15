@@ -110,11 +110,17 @@ export function WizardBody({
   const steps = stepStatus(snapshot.state, snapshot.detected);
   const { state } = snapshot;
   const hasBusinessCapture = state.kbCapturedAt !== undefined;
-  // Cuentas viejas con vertical confirmada pero sin captura de negocio
-  // NO se fuerzan de vuelta al wizard; sólo un confirm en esta sesión
-  // desbloquea el paso 4.
+  // El marker persistido (businessPending) retoma el paso business
+  // tras un reload; las cuentas legacy (vertical + completedAt sin
+  // marker) NO se fuerzan de vuelta al wizard. Un confirm en esta
+  // sesión (businessUnlocked) sigue desbloqueando el paso 4.
+  const businessResumable =
+    state.businessPending === true && !hasBusinessCapture;
   const legacyCompleted =
-    state.vertical !== undefined && !hasBusinessCapture && !businessUnlocked;
+    state.vertical !== undefined &&
+    !hasBusinessCapture &&
+    !businessUnlocked &&
+    !businessResumable;
   const closed =
     snapshot.finished ||
     state.skipped === true ||
@@ -128,7 +134,9 @@ export function WizardBody({
   const [advanced, setAdvanced] = useState(0);
   const pendingIndex = steps.findIndex((s) => !s.done);
   const forceBusiness =
-    businessUnlocked && state.vertical !== undefined && !hasBusinessCapture;
+    state.vertical !== undefined &&
+    !hasBusinessCapture &&
+    (businessUnlocked || state.businessPending === true);
   const visibleIndex = closed
     ? steps.length - 1
     : forceBusiness
