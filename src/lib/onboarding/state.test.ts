@@ -117,6 +117,23 @@ describe("normalizeOnboardingState", () => {
     });
   });
 
+  it("conserva websiteUrl válida y descarta inválidas/largas", () => {
+    expect(
+      normalizeOnboardingState({
+        websiteUrl: "  https://katycabakery.co  ",
+      }),
+    ).toEqual({ websiteUrl: "https://katycabakery.co" });
+    expect(
+      normalizeOnboardingState({ websiteUrl: "ftp://example.com" }),
+    ).toEqual({});
+    expect(normalizeOnboardingState({ websiteUrl: 123 })).toEqual({});
+    expect(
+      normalizeOnboardingState({
+        websiteUrl: `https://example.com/${"x".repeat(2048)}`,
+      }),
+    ).toEqual({});
+  });
+
   it("descarta descripción demasiado larga", () => {
     expect(
       normalizeOnboardingState({
@@ -291,6 +308,32 @@ describe("withBusinessCaptured", () => {
       knowledgeDocIds: ["doc-old", "doc-new"],
       kbCapturedAt: NOW,
     });
+  });
+
+  it("guarda websiteUrl válida y no pisa la previa si no viene en el payload", () => {
+    const next = withBusinessCaptured(
+      {},
+      { websiteUrl: "  https://katycabakery.co  " },
+      ["doc-web"],
+      NOW,
+    );
+    expect(next.websiteUrl).toBe("https://katycabakery.co");
+
+    const preserved = withBusinessCaptured(
+      { websiteUrl: "https://katycabakery.co" },
+      { businessProfile: { hours: "9 a 5" } },
+      ["doc-2"],
+      NOW,
+    );
+    expect(preserved.websiteUrl).toBe("https://katycabakery.co");
+
+    const invalid = withBusinessCaptured(
+      { websiteUrl: "https://katycabakery.co" },
+      { websiteUrl: "javascript:alert(1)" },
+      ["doc-3"],
+      NOW,
+    );
+    expect(invalid.websiteUrl).toBe("https://katycabakery.co");
   });
 
   it("no pisa la descripción previa si el nuevo payload no la trae", () => {

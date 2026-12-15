@@ -3071,7 +3071,8 @@
       "businessDescriptionTooLong": "A descrição do negócio deve ter {max} caracteres ou menos",
       "businessAnswerTooLong": "Cada resposta deve ter {max} caracteres ou menos",
       "businessFaqTooMany": "Você pode adicionar até {max} perguntas frequentes",
-      "businessEmpty": "Adicione uma descrição do negócio ou pelo menos uma resposta",
+      "businessInvalidWebsiteUrl": "A URL do site não é válida (deve começar com http:// ou https://)",
+      "businessEmpty": "Adicione uma descrição do negócio, a URL do site ou pelo menos uma resposta",
       "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio"
     },
     "common": {

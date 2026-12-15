@@ -15,6 +15,19 @@ const h = vi.hoisted(() => ({
   ownershipQueries: [] as { accountId: unknown; ids: unknown }[],
   ingestCalls: [] as Record<string, unknown>[],
   ingestError: false,
+  webIngestCalls: [] as Record<string, unknown>[],
+  webIngestResult: {
+    documents: [] as {
+      id: string;
+      title: string;
+      source: string;
+      source_ref: string;
+      status: string;
+    }[],
+    keywordOnly: false,
+    errors: [] as string[],
+  },
+  webIngestError: null as Error | null,
 }));
 
 vi.mock("next/server", () => ({
@@ -64,6 +77,14 @@ vi.mock("@/lib/ai/knowledge", () => ({
     h.ingestCalls.push({ accountId, documentId, content });
     if (h.ingestError) throw new Error("embed boom");
     return { keywordOnly: true, embedError: null };
+  },
+}));
+
+vi.mock("@/lib/ai/web-ingest", () => ({
+  ingestWebKnowledge: async (args: Record<string, unknown>) => {
+    h.webIngestCalls.push(args);
+    if (h.webIngestError) throw h.webIngestError;
+    return h.webIngestResult;
   },
 }));
 
@@ -166,6 +187,9 @@ beforeEach(() => {
   h.ownershipQueries = [];
   h.ingestCalls = [];
   h.ingestError = false;
+  h.webIngestCalls = [];
+  h.webIngestResult = { documents: [], keywordOnly: false, errors: [] };
+  h.webIngestError = null;
   seq = 0;
 });
 
@@ -298,6 +322,131 @@ describe("POST /api/onboarding/business", () => {
     expect(res.status).toBe(200);
     expect((res.body.errors as string[]).length).toBe(1);
     expect(h.docsInserted).toHaveLength(1);
+    expect(h.updates).toHaveLength(1);
+  });
+
+  it("sin websiteUrl no crawlea y devuelve web_crawl: null", async () => {
+    const res = await post({ businessDescription: "Peluquería" });
+    expect(res.status).toBe(200);
+    expect(h.webIngestCalls).toEqual([]);
+    expect(res.body.web_crawl).toBeNull();
+  });
+
+  it("websiteUrl inválida → 400 invalid_website_url sin writes", async () => {
+    const res = await post({ websiteUrl: "ftp://example.com" });
+    expect(res.status).toBe(400);
+    expect(String(res.body.error).toLowerCase()).toContain("website url");
+    expect(h.webIngestCalls).toEqual([]);
+    expect(h.updates).toEqual([]);
+    expect(h.docsInserted).toEqual([]);
+  });
+
+  it("solo websiteUrl: crawlea con la cuenta en sesión, persiste estado y devuelve web_crawl", async () => {
+    h.webIngestResult = {
+      documents: [
+        {
+          id: "web-1",
+          title: "Inicio",
+          source: "web",
+          source_ref: "https://katycabakery.co/",
+          status: "needs_review",
+        },
+      ],
+      keywordOnly: false,
+      errors: [],
+    };
+    const res = await post({
+      websiteUrl: "  https://katycabakery.co  ",
+      account_id: "acc-otra",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(h.webIngestCalls).toHaveLength(1);
+    expect(h.webIngestCalls[0]).toMatchObject({
+      accountId: "acc-sesion",
+      userId: "user-sesion",
+      embeddings: null,
+      rootUrl: "https://katycabakery.co",
+    });
+    expect(h.docsInserted).toEqual([]);
+    expect(res.body.documents).toEqual([
+      {
+        id: "web-1",
+        title: "Inicio",
+        source: "web",
+        source_ref: "https://katycabakery.co/",
+        status: "needs_review",
+      },
+    ]);
+    expect(res.body.web_crawl).toEqual({ pages: 1, failed: 0 });
+    const state = res.body.state as Record<string, unknown>;
+    expect(state.websiteUrl).toBe("https://katycabakery.co");
+    expect(state.knowledgeDocIds).toEqual(["web-1"]);
+  });
+
+  it("websiteUrl + descripción: mergea docs/errors/keyword_only y persiste websiteUrl", async () => {
+    h.webIngestResult = {
+      documents: [
+        {
+          id: "web-1",
+          title: "Inicio",
+          source: "web",
+          source_ref: "https://example.com/",
+          status: "needs_review",
+        },
+      ],
+      keywordOnly: true,
+      errors: ["https://example.com/b: HTTP 404"],
+    };
+    const res = await post({
+      businessDescription: "Peluquería en Bogotá",
+      websiteUrl: "https://example.com/",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(h.webIngestCalls).toHaveLength(1);
+    expect(h.webIngestCalls[0]).toMatchObject({
+      accountId: "acc-sesion",
+      rootUrl: "https://example.com/",
+    });
+    const docs = res.body.documents as { id: string; source: string }[];
+    expect(docs.map((d) => d.source)).toEqual(["onboarding_description", "web"]);
+    expect(res.body.errors).toEqual(["https://example.com/b: HTTP 404"]);
+    expect(res.body.keyword_only).toBe(true);
+    expect(res.body.web_crawl).toEqual({ pages: 1, failed: 1 });
+    const state = res.body.state as Record<string, unknown>;
+    expect(state.websiteUrl).toBe("https://example.com/");
+    expect(state.knowledgeDocIds).toEqual(["doc-1", "web-1"]);
+  });
+
+  it("solo websiteUrl con crawl fallido entero → 500 businessSaveFailed sin persistir", async () => {
+    h.webIngestResult = {
+      documents: [],
+      keywordOnly: false,
+      errors: ["https://example.com/: HTTP 500"],
+    };
+    const res = await post({ websiteUrl: "https://example.com/" });
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe(
+      "Could not save the business knowledge documents",
+    );
+    expect(res.body.errors).toEqual(["https://example.com/: HTTP 500"]);
+    expect(h.updates).toEqual([]);
+    expect(h.docsInserted).toEqual([]);
+  });
+
+  it("websiteUrl con fallo total del crawl pero con descripción → 200 best-effort", async () => {
+    h.webIngestResult = {
+      documents: [],
+      keywordOnly: false,
+      errors: ["https://example.com/: HTTP 500"],
+    };
+    const res = await post({
+      businessDescription: "Peluquería",
+      websiteUrl: "https://example.com/",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.web_crawl).toEqual({ pages: 0, failed: 1 });
+    expect(res.body.errors).toEqual(["https://example.com/: HTTP 500"]);
+    expect(res.body.documents).toHaveLength(1);
     expect(h.updates).toHaveLength(1);
   });
 });

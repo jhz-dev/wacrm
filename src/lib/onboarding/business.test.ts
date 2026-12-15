@@ -5,6 +5,7 @@ import {
   BUSINESS_ANSWER_MAX,
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
+  BUSINESS_WEBSITE_URL_MAX,
   KNOWLEDGE_UPLOAD_MAX_BYTES,
   buildBusinessDocuments,
   buildKnowledgeUploadPath,
@@ -12,7 +13,9 @@ import {
   contentTypeForUpload,
   detectKnowledgeUploadKind,
   ingestBusinessKnowledge,
+  isValidBusinessWebsiteUrl,
   normalizeBusinessProfileValue,
+  normalizeBusinessWebsiteUrl,
   sanitizeKnowledgeText,
   sanitizeUploadFilename,
   validateBusinessPayload,
@@ -110,6 +113,47 @@ describe("validateBusinessPayload", () => {
     });
   });
 
+  it("acepta websiteUrl http/https trimeada y satisface empty por sí sola", () => {
+    const res = validateBusinessPayload({
+      websiteUrl: "  https://katycabakery.co  ",
+    });
+    expect(res).toEqual({
+      ok: true,
+      value: { websiteUrl: "https://katycabakery.co" },
+    });
+    expect(
+      validateBusinessPayload({ websiteUrl: "http://example.com/menu" }),
+    ).toEqual({
+      ok: true,
+      value: { websiteUrl: "http://example.com/menu" },
+    });
+    // Vacía se omite y no satisface empty.
+    expect(validateBusinessPayload({ websiteUrl: "   " })).toEqual({
+      ok: false,
+      code: "empty",
+    });
+  });
+
+  it("rechaza websiteUrl inválida, de otro esquema, >2048 o no-string", () => {
+    for (const bad of [
+      "katycabakery.co",
+      "ftp://example.com",
+      "javascript:alert(1)",
+      "mailto:hola@example.com",
+      "https://",
+      `https://example.com/${"x".repeat(BUSINESS_WEBSITE_URL_MAX)}`,
+    ]) {
+      expect(validateBusinessPayload({ websiteUrl: bad }), bad).toEqual({
+        ok: false,
+        code: "invalid_website_url",
+      });
+    }
+    expect(validateBusinessPayload({ websiteUrl: 123 })).toEqual({
+      ok: false,
+      code: "invalid_body",
+    });
+  });
+
   it("acepta knowledgeDocIds válidos y deduplica", () => {
     const res = validateBusinessPayload({
       knowledgeDocIds: ["doc-1", " doc-1 ", "doc-2", ""],
@@ -141,6 +185,19 @@ describe("normalizeBusinessProfileValue", () => {
     });
     expect(normalizeBusinessProfileValue("no")).toBeUndefined();
     expect(normalizeBusinessProfileValue({})).toBeUndefined();
+  });
+});
+
+describe("websiteUrl helpers", () => {
+  it("normaliza y valida http/https ≤2048", () => {
+    expect(normalizeBusinessWebsiteUrl("  https://example.com/a  ")).toBe(
+      "https://example.com/a",
+    );
+    expect(normalizeBusinessWebsiteUrl("ftp://example.com")).toBeUndefined();
+    expect(normalizeBusinessWebsiteUrl("")).toBeUndefined();
+    expect(normalizeBusinessWebsiteUrl(42)).toBeUndefined();
+    expect(isValidBusinessWebsiteUrl("https://example.com")).toBe(true);
+    expect(isValidBusinessWebsiteUrl("not a url")).toBe(false);
   });
 });
 

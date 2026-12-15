@@ -36,6 +36,7 @@ import type {
 export const BUSINESS_DESCRIPTION_MAX = 4000;
 export const BUSINESS_ANSWER_MAX = 500;
 export const BUSINESS_FAQ_MAX_ITEMS = 6;
+export const BUSINESS_WEBSITE_URL_MAX = 2048;
 
 export const KNOWLEDGE_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
 export const KNOWLEDGE_UPLOAD_MAX_FILES = 6;
@@ -63,6 +64,8 @@ export interface BusinessProfile {
 export interface BusinessInput {
   businessDescription?: string;
   businessProfile?: BusinessProfile;
+  /** URL del sitio web a crawlear (opcional, http/https). */
+  websiteUrl?: string;
   /** Ids de documentos ya creados (p. ej. uploads) que se asocian al paso. */
   knowledgeDocIds?: string[];
 }
@@ -72,6 +75,7 @@ export type BusinessValidationErrorCode =
   | 'description_too_long'
   | 'answer_too_long'
   | 'faq_too_many'
+  | 'invalid_website_url'
   | 'empty';
 
 export type BusinessValidationResult =
@@ -86,6 +90,30 @@ function trimmedString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : '';
+}
+
+/**
+ * Normaliza una URL de sitio web: trim, ≤2048 y http/https válida.
+ * Devuelve undefined si es inválida (usado por validación y estado).
+ */
+export function normalizeBusinessWebsiteUrl(
+  raw: unknown,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > BUSINESS_WEBSITE_URL_MAX) return undefined;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    if (!url.hostname) return undefined;
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isValidBusinessWebsiteUrl(value: string): boolean {
+  return normalizeBusinessWebsiteUrl(value) !== undefined;
 }
 
 /**
@@ -149,6 +177,17 @@ export function validateBusinessPayload(raw: unknown): BusinessValidationResult 
     if (Object.keys(profile).length > 0) value.businessProfile = profile;
   }
 
+  if (raw.websiteUrl !== undefined && raw.websiteUrl !== null) {
+    const websiteUrl = trimmedString(raw.websiteUrl);
+    if (websiteUrl === null) return { ok: false, code: 'invalid_body' };
+    if (websiteUrl) {
+      if (!isValidBusinessWebsiteUrl(websiteUrl)) {
+        return { ok: false, code: 'invalid_website_url' };
+      }
+      value.websiteUrl = websiteUrl;
+    }
+  }
+
   if (raw.knowledgeDocIds !== undefined && raw.knowledgeDocIds !== null) {
     if (!Array.isArray(raw.knowledgeDocIds)) {
       return { ok: false, code: 'invalid_body' };
@@ -169,6 +208,7 @@ export function validateBusinessPayload(raw: unknown): BusinessValidationResult 
   if (
     !value.businessDescription &&
     !value.businessProfile &&
+    !value.websiteUrl &&
     !value.knowledgeDocIds
   ) {
     return { ok: false, code: 'empty' };

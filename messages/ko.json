@@ -3071,7 +3071,8 @@
       "businessDescriptionTooLong": "사업 설명은 {max}자 이하여야 합니다",
       "businessAnswerTooLong": "각 답변은 {max}자 이하여야 합니다",
       "businessFaqTooMany": "자주 묻는 질문은 최대 {max}개까지 추가할 수 있습니다",
-      "businessEmpty": "사업 설명 또는 답변을 하나 이상 입력하세요",
+      "businessInvalidWebsiteUrl": "웹사이트 URL이 올바르지 않습니다 (http:// 또는 https://로 시작해야 합니다)",
+      "businessEmpty": "사업 설명, 웹사이트 URL 또는 답변을 하나 이상 입력하세요",
       "businessSaveFailed": "사업 지식 문서를 저장하지 못했습니다"
     },
     "common": {

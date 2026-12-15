@@ -3071,7 +3071,8 @@
       "businessDescriptionTooLong": "Business description must be {max} characters or fewer",
       "businessAnswerTooLong": "Each answer must be {max} characters or fewer",
       "businessFaqTooMany": "You can add up to {max} FAQs",
-      "businessEmpty": "Add a business description or at least one answer",
+      "businessInvalidWebsiteUrl": "Website URL is invalid (it must start with http:// or https://)",
+      "businessEmpty": "Add a business description, a website URL or at least one answer",
       "businessSaveFailed": "Could not save the business knowledge documents"
     },
     "common": {
