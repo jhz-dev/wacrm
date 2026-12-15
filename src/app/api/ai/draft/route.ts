@@ -2,11 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
-import { buildConversationContext } from '@/lib/ai/context'
-import { retrieveKnowledge } from '@/lib/ai/knowledge'
-import { generateReply } from '@/lib/ai/generate'
-import { buildSystemPrompt } from '@/lib/ai/defaults'
-import { latestUserMessage } from '@/lib/ai/query'
+import { runAgentTurn } from '@/lib/ai/pipeline'
 import { logAiUsage } from '@/lib/ai/usage'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { AiError } from '@/lib/ai/types'
@@ -18,10 +14,12 @@ const t = getT('Api')
  * POST /api/ai/draft  (agent+)
  *
  * Body: { conversation_id }
- * Returns: { draft } — a suggested reply for the agent to edit + send.
+ * Returns: { draft, handoff, needsReview } — a suggested reply for the
+ * agent to edit + send plus any guardrail handoff/review flags.
  *
- * Uses the account's configured provider/key (BYO). Read-only: it never
- * sends or stores anything, just hands text back to the composer.
+ * Uses the shared agent pipeline (`runAgentTurn` draft mode) with the
+ * account's platform/BYOK config. Read-only: it never sends, counts
+ * quota or mutates memory, just hands text back to the composer.
  */
 export async function POST(request: Request) {
   try {
@@ -50,7 +48,7 @@ export async function POST(request: Request) {
     // row means "not yours / not found" either way.
     const { data: conversation, error: convErr } = await supabase
       .from('conversations')
-      .select('id')
+      .select('id, contact_id')
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr) {
@@ -79,10 +77,21 @@ export async function POST(request: Request) {
       )
     }
 
-    const messages = await buildConversationContext(supabase, conversationId)
+    // Shared agent turn pipeline (S6): reads context + summary + contact
+    // facts + active KB, applies the draft prompt and the price
+    // guardrail. It never sends, counts quota or mutates memory.
+    const turn = await runAgentTurn({
+      db: supabase,
+      accountId,
+      conversationId,
+      contactId: conversation?.contact_id ?? null,
+      mode: 'draft',
+      config,
+    })
+
     // Nothing to draft from — a brand-new thread with no customer text
     // would otherwise produce a nonsensical reply-to-nothing.
-    if (messages.length === 0) {
+    if (turn.reason === 'no_messages') {
       return NextResponse.json(
         {
           error: t('ai.noMessages'),
@@ -92,46 +101,32 @@ export async function POST(request: Request) {
       )
     }
 
-    // Ground the draft in the account's knowledge base (best-effort —
-    // returns [] when there's no KB or retrieval fails).
-    const knowledge = await retrieveKnowledge(
-      supabase,
-      accountId,
-      config,
-      latestUserMessage(messages),
-    )
-
-    const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
-      mode: 'draft',
-      knowledge,
-    })
-
-    const { text, usage, modelUsed } = await generateReply({ config, systemPrompt, messages })
-
-    // Record spend on the account's BYO key. Best-effort + via the
-    // service role (the log has no `authenticated` INSERT policy). This
-    // must not fail or delay the draft the agent is waiting on, so:
+    // Record spend with the ACTUAL attribution of the turn (provider/model
+    // served, fallback aware). Best-effort + via the service role (the log
+    // has no `authenticated` INSERT policy). This must not fail or delay
+    // the draft the agent is waiting on, so:
     //  - the whole thing is wrapped (constructing the admin client throws
     //    if the service-role key is unset — that must not 500 the draft);
     //  - it's fire-and-forget (`void`), not awaited, so the response
     //    isn't held for a DB round-trip.
-    // `modelUsed`, not `config.model`: an image turn may have routed to
-    // the vision fallback (FIX 3).
     try {
       void logAiUsage(supabaseAdmin(), {
         accountId,
         conversationId,
         mode: 'draft',
-        provider: config.provider,
-        model: modelUsed,
-        usage,
+        provider: turn.provider,
+        model: turn.model,
+        usage: turn.usage,
       })
     } catch (logErr) {
       console.error('[ai/draft] usage log skipped:', logErr)
     }
 
-    return NextResponse.json({ draft: text })
+    return NextResponse.json({
+      draft: turn.text,
+      handoff: turn.handoff,
+      needsReview: turn.needsReview,
+    })
   } catch (err) {
     if (err instanceof AiError) {
       return NextResponse.json(
