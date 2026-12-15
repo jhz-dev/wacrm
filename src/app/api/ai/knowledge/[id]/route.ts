@@ -7,6 +7,10 @@ import {
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { resolveEmbeddingsConfig } from '@/lib/ai/config'
 import { ingestDocument, type IngestResult } from '@/lib/ai/knowledge'
+import {
+  isKnowledgeDocumentStatus,
+  type KnowledgeDocumentStatus,
+} from '@/lib/ai/knowledge-status'
 import { AiError } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
 
@@ -23,7 +27,9 @@ export async function GET(_request: Request, { params }: Params) {
     const { id } = await params
     const { data, error } = await supabase
       .from('ai_knowledge_documents')
-      .select('id, title, content, updated_at')
+      .select(
+        'id, title, content, updated_at, source, source_ref, status, reviewed_at',
+      )
       .eq('account_id', accountId)
       .eq('id', id)
       .maybeSingle()
@@ -39,8 +45,10 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 /**
- * PATCH /api/ai/knowledge/[id]  (admin+) — update title/content and
- * re-index when the content changed.
+ * PATCH /api/ai/knowledge/[id]  (admin+) — update title/content/status
+ * and re-index when the content changed. Setting status='active'
+ * approves a needs_review document (stamps reviewed_at) so retrieval
+ * starts including it; other statuses clear reviewed_at.
  */
 export async function PATCH(request: Request, { params }: Params) {
   try {
@@ -52,7 +60,14 @@ export async function PATCH(request: Request, { params }: Params) {
     const body = await request.json().catch(() => null)
     const title = typeof body?.title === 'string' ? body.title.trim() : undefined
     const content = typeof body?.content === 'string' ? body.content.trim() : undefined
-    if (title === undefined && content === undefined) {
+    let status: KnowledgeDocumentStatus | undefined
+    if (body?.status !== undefined) {
+      if (!isKnowledgeDocumentStatus(body.status)) {
+        return NextResponse.json({ error: t('ai.knowledge.invalidStatus') }, { status: 400 })
+      }
+      status = body.status
+    }
+    if (title === undefined && content === undefined && status === undefined) {
       return NextResponse.json({ error: t('ai.knowledge.nothingToUpdate') }, { status: 400 })
     }
     if (title !== undefined && !title) {
@@ -62,9 +77,13 @@ export async function PATCH(request: Request, { params }: Params) {
       return NextResponse.json({ error: t('ai.knowledge.contentEmpty') }, { status: 400 })
     }
 
-    const update: Record<string, string> = {}
+    const update: Record<string, string | null> = {}
     if (title !== undefined) update.title = title
     if (content !== undefined) update.content = content
+    if (status !== undefined) {
+      update.status = status
+      update.reviewed_at = status === 'active' ? new Date().toISOString() : null
+    }
 
     const { data: updated, error } = await supabase
       .from('ai_knowledge_documents')

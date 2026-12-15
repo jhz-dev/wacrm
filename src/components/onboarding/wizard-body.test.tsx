@@ -63,7 +63,7 @@ describe("WizardBody — cuenta fresca (paso 1)", () => {
     const html = body();
     expect(html).toContain(ob.pageTitle);
     expect(html).toContain(ob.pageSubtitle);
-    expect(html).toContain("Paso 1 de 3");
+    expect(html).toContain("Paso 1 de 4");
   });
 
   it("muestra el paso de WhatsApp con deep-link a sus ajustes", () => {
@@ -92,7 +92,7 @@ describe("WizardBody — checkmarks por detección en vivo", () => {
     });
     expect(html).toContain(ob.steps.whatsapp.done);
     // Avanza al paso 2
-    expect(html).toContain("Paso 2 de 3");
+    expect(html).toContain("Paso 2 de 4");
     expect(html).toContain(ob.steps.payments.title);
     expect(html).toContain('href="/settings/payments"');
   });
@@ -103,7 +103,7 @@ describe("WizardBody — checkmarks por detección en vivo", () => {
         detected: { whatsapp: true, payments: true },
       }),
     });
-    expect(html).toContain("Paso 3 de 3");
+    expect(html).toContain("Paso 3 de 4");
     expect(html).toContain(ob.steps.vertical.title);
     for (const v of ["gym", "classes", "clinic", "shop"] as const) {
       expect(html).toContain(ob.verticals[v].name);

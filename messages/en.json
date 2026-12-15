@@ -42,6 +42,13 @@
         "done": "Business configured",
         "pending": "Choose an option to continue",
         "partialWarning": "Done, but some optional actions failed. You can redo them later from Flows and AI Knowledge without duplicating anything."
+      },
+      "business": {
+        "title": "Your business",
+        "description": "Tell the AI about your business: what you sell, prices, hours, shipping, policies, and FAQs.",
+        "action": "Set up my business",
+        "done": "Business configured",
+        "pending": "Not configured yet"
       }
     },
     "verticals": {
@@ -2977,7 +2984,13 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "Body must include a valid 'vertical' or 'skipped': true"
+      "invalidBody": "Body must include a valid 'vertical' or 'skipped': true",
+      "businessInvalid": "Invalid business information",
+      "businessDescriptionTooLong": "Business description must be {max} characters or fewer",
+      "businessAnswerTooLong": "Each answer must be {max} characters or fewer",
+      "businessFaqTooMany": "You can add up to {max} FAQs",
+      "businessEmpty": "Add a business description or at least one answer",
+      "businessSaveFailed": "Could not save the business knowledge documents"
     },
     "common": {
       "notFound": "Not found",
@@ -3084,7 +3097,17 @@
         "saveDocFailed": "Failed to save document",
         "savedIndexFailed": "Saved, but semantic indexing failed ({message}). Lexical search still works; use Reindex to retry.",
         "savedNotIndexed": "Saved, but indexing failed ({message}). The document is not searchable yet; use Reindex to retry.",
-        "savedKeywordOnly": "Saved with keyword search only — your embeddings key could not be decrypted (check ENCRYPTION_KEY, then re-enter the key)."
+        "savedKeywordOnly": "Saved with keyword search only — your embeddings key could not be decrypted (check ENCRYPTION_KEY, then re-enter the key).",
+        "invalidStatus": "status must be one of: active, needs_review, archived",
+        "uploadInvalidForm": "Request must be multipart/form-data with a 'file' field",
+        "uploadMissingFile": "No file was provided",
+        "uploadUnsupportedType": "Only PDF, plain text (.txt) and Markdown (.md) files are supported",
+        "uploadTooLarge": "File is too large. Maximum size is {maxMb} MB",
+        "uploadEmptyFile": "The file is empty",
+        "uploadEmptyText": "No readable text was found in the file",
+        "uploadUnreadable": "Could not read the file. Make sure it is a valid PDF or text file",
+        "uploadLimitReached": "You can upload up to {max} files",
+        "uploadStorageFailed": "Could not store the uploaded file"
       }
     },
     "automations": {

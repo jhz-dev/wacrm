@@ -1,5 +1,5 @@
 /**
- * Verificación estática de la migración 071 (onboarding_state).
+ * Verificación estática de la migración 083 (onboarding_state).
  *
  * Misma técnica que `trial-migration.test.ts` y los tests de
  * migraciones de billing: la suite corre sin DB viva, así que el SQL
@@ -31,7 +31,7 @@ function norm(sql: string): string {
   return sql.replace(/\s+/g, " ");
 }
 
-describe("migración 071 — accounts.onboarding_state", () => {
+describe("migración 083 — accounts.onboarding_state", () => {
   it("agrega la columna JSONB NOT NULL DEFAULT '{}' sobre accounts", () => {
     const sql = norm(readMigration());
     expect(sql).toMatch(

@@ -289,6 +289,65 @@ BEGIN
     RAISE EXCEPTION 'authenticated can write ai_contact_memory directly — migration 087 grants are wrong';
   END IF;
 
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_knowledge_documents'
+      AND column_name IN ('source', 'source_ref', 'status', 'reviewed_at')
+  ) <> 4 THEN
+    RAISE EXCEPTION 'ai_knowledge_documents onboarding metadata columns are missing — migration 088 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_knowledge_documents_status_check')
+     ) NOT LIKE '%needs_review%' THEN
+    RAISE EXCEPTION
+      'ai_knowledge_documents_status_check does not allow needs_review — migration 088 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_knowledge_documents_source_check')
+     ) NOT LIKE '%onboarding_description%' THEN
+    RAISE EXCEPTION
+      'ai_knowledge_documents_source_check does not allow onboarding sources — migration 088 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.match_ai_knowledge_fts(uuid,text,integer)'::regprocedure
+     ) NOT LIKE '%status = ''active''%'
+     OR pg_get_functiondef(
+       'public.match_ai_knowledge_semantic(uuid,text,integer)'::regprocedure
+     ) NOT LIKE '%status = ''active''%' THEN
+    RAISE EXCEPTION
+      'knowledge retrieval RPCs do not filter documents by active status — migration 088 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'ai-knowledge' AND public IS NOT TRUE
+  ) THEN
+    RAISE EXCEPTION
+      'the private ai-knowledge bucket is missing or public — migration 088 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_configs_auto_reply_max_per_conversation_check')
+     ) NOT LIKE '%200%' THEN
+    RAISE EXCEPTION
+      'ai_configs auto_reply_max_per_conversation CHECK is not 1..200 — migration 088 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'conversations'
+      AND column_name = 'ai_disable_reason'
+  ) <> 1 THEN
+    RAISE EXCEPTION 'conversations.ai_disable_reason is missing — migration 088 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'conversations_ai_disable_reason_check')
+     ) NOT LIKE '%quota%' THEN
+    RAISE EXCEPTION
+      'conversations_ai_disable_reason_check does not allow quota — migration 088 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

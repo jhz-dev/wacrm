@@ -7,6 +7,10 @@ const h = vi.hoisted(() => ({
     updated_at: string
     embedding_model: string | null
     embedding_dims: number | null
+    source?: string
+    source_ref?: string | null
+    status?: string
+    reviewed_at?: string | null
   }[],
   embeddings: null as Record<string, unknown> | null,
   corrupt: false,
@@ -43,6 +47,10 @@ function fakeSupabase() {
         updated_at: '',
         embedding_model: null,
         embedding_dims: null,
+        source: String(row.source ?? 'manual'),
+        source_ref: null,
+        status: String(row.status ?? 'active'),
+        reviewed_at: null,
       })
       return {
         select: () => ({
@@ -146,6 +154,33 @@ describe('GET /api/ai/knowledge', () => {
     expect(res.body.stale_document_ids).toEqual(['stale'])
   })
 
+  it('returns source/status/reviewed_at metadata for the UI', async () => {
+    h.docs = [
+      {
+        id: 'doc-1',
+        title: 'Precios',
+        updated_at: '2026-01-01',
+        embedding_model: null,
+        embedding_dims: null,
+        source: 'onboarding_qa',
+        source_ref: 'qa:prices',
+        status: 'needs_review',
+        reviewed_at: null,
+      },
+    ]
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(res.body.documents).toEqual([
+      expect.objectContaining({
+        id: 'doc-1',
+        source: 'onboarding_qa',
+        source_ref: 'qa:prices',
+        status: 'needs_review',
+        reviewed_at: null,
+      }),
+    ])
+  })
+
   it('reports no stale docs when embeddings are not configured', async () => {
     h.embeddings = null
     h.docs = [
@@ -167,6 +202,7 @@ describe('POST /api/ai/knowledge', () => {
   it('ingests with the resolved embeddings config under the session account', async () => {
     const res = await post({ title: 'FAQ', content: 'Horario 9 a 5' })
     expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(h.docs[0]).toMatchObject({ source: 'manual', status: 'active' })
     expect(h.ingest).toHaveBeenCalledWith(
       expect.anything(),
       'acc-1',
