@@ -852,6 +852,41 @@ describe('runAgentTurn — price guardrail integration', () => {
       guardrail: { triggered: false, retried: false, offendingAmounts: [] },
     })
   })
+
+  it('does not retry when the reply states a total derived exactly from KB prices', async () => {
+    const reply = 'Tres grandes y cuatro pequeños. Total: $412.000.'
+    const deps = makeDeps({
+      retrieveKnowledge: vi.fn<AgentPipelineDeps['retrieveKnowledge']>(
+        async () => [
+          'Menú: pequeño $13.000, mediano $80.000, grande $120.000, torta $75.000, especial $90.000.',
+        ],
+      ),
+      generateReply: vi.fn<AgentPipelineDeps['generateReply']>(async () => ({
+        text: reply,
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'gpt-x',
+      })),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      deps,
+    })
+
+    expect(vi.mocked(deps.generateReply)).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({
+      text: reply,
+      handoff: false,
+      reason: 'completed',
+      guardrail: { triggered: false, retried: false, offendingAmounts: [] },
+    })
+  })
 })
 
 describe('runAgentTurn — handoff / empty reasons', () => {

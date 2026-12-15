@@ -7,6 +7,15 @@
 // against the amounts present in the active knowledge-base excerpts
 // returned for this turn (plus optional trusted business/profile text).
 //
+// Derived totals rule: when the KB/trusted context defines at least two
+// distinct prices, an amount is also accepted when it is an exact
+// non-negative integer linear combination of those prices (e.g.
+// 3 x $120.000 + 4 x $13.000 = $412.000), with at most 50 total units
+// and bounded to a safe target/DP size. A single-price KB keeps legacy
+// exact-match strictness (so a lone price cannot authorize arbitrary
+// multiples), and anything not an exact combination (or outside bounds)
+// is still flagged.
+//
 // It is intentionally conservative and 100% deterministic (no LLM):
 //   - amounts must be clearly price-like: a currency marker, a price
 //     keyword in the same sentence, or a price multiplier;
@@ -242,11 +251,39 @@ function formatAmount(value: number): string {
   return String(Math.round(value * 100) / 100)
 }
 
-function collectAllowedValues(
+// Derived-total bounds: cheap, deterministic, and safe against absurd
+// replies. At most 50 items/units can be combined, targets are capped at
+// 100M currency units, and the scaled DP table never exceeds 1M slots.
+const MAX_DERIVED_UNITS = 50
+const MAX_DERIVED_AMOUNT_CENTS = 10_000_000_000 // 100,000,000 * 100
+const MAX_DERIVED_DP_STATES = 1_000_000
+const DERIVED_UNREACHABLE = 255
+const DERIVED_LIMIT = MAX_DERIVED_UNITS + 1
+
+function toPositiveCents(value: number): number | null {
+  if (!Number.isFinite(value) || value <= 0) return null
+  const cents = Math.round(value * 100)
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null
+  return cents
+}
+
+function gcd(a: number, b: number): number {
+  let x = a
+  let y = b
+  while (y !== 0) {
+    const next = x % y
+    x = y
+    y = next
+  }
+  return x
+}
+
+function collectTrustedAmounts(
   knowledge: readonly string[],
   trustedContext?: string | readonly string[] | null,
-): Set<string> {
+): { allowed: Set<string>; coins: number[] } {
   const allowed = new Set<string>()
+  const coins = new Set<number>()
   const trusted =
     typeof trustedContext === 'string'
       ? [trustedContext]
@@ -256,9 +293,88 @@ function collectAllowedValues(
     if (!source) continue
     for (const amount of extractAmounts(source, { requirePriceContext: false })) {
       allowed.add(amountKey(amount.value))
+      const cents = toPositiveCents(amount.value)
+      if (cents !== null) coins.add(cents)
     }
   }
-  return allowed
+  return {
+    allowed,
+    coins: [...coins].sort((a, b) => a - b),
+  }
+}
+
+/**
+ * Exact bounded coin-change check: returns targets that are a sum of at
+ * most MAX_DERIVED_UNITS KB prices. Uses scaled integer cents and limits
+ * the DP table size; anything outside bounds stays unsupported (flagged).
+ */
+function findDerivableTargets(
+  coins: readonly number[],
+  targets: readonly number[],
+): Set<number> {
+  const derivable = new Set<number>()
+  const candidateTargets = [...new Set(targets)].filter(
+    (target) =>
+      Number.isSafeInteger(target) &&
+      target > 0 &&
+      target <= MAX_DERIVED_AMOUNT_CENTS,
+  )
+  // Require >= 2 distinct trusted prices: a single price/fee must not
+  // authorize arbitrary multiples (preserves strict legacy behavior).
+  if (coins.length < 2 || candidateTargets.length === 0) return derivable
+
+  const maxTarget = Math.max(...candidateTargets)
+  const relevantCoins = coins.filter((coin) => coin <= maxTarget)
+  if (relevantCoins.length === 0) return derivable
+
+  const divisor = relevantCoins.reduce((acc, coin) => gcd(acc, coin), 0)
+  if (divisor <= 0) return derivable
+
+  const scaledCoins = [
+    ...new Set(
+      relevantCoins.map((coin) => coin / divisor).filter((coin) => coin > 0),
+    ),
+  ].sort((a, b) => a - b)
+
+  const scaledTargets: Array<{ target: number; scaled: number }> = []
+  for (const target of candidateTargets) {
+    if (target % divisor !== 0) continue
+    const scaled = target / divisor
+    if (!Number.isSafeInteger(scaled) || scaled <= 0) continue
+    if (scaled > MAX_DERIVED_DP_STATES) continue
+    scaledTargets.push({ target, scaled })
+  }
+  if (scaledTargets.length === 0) return derivable
+
+  const maxScaled = Math.max(...scaledTargets.map((item) => item.scaled))
+  const usableCoins = scaledCoins.filter((coin) => coin <= maxScaled)
+  if (usableCoins.length === 0) return derivable
+
+  // minCoins[s] = minimum number of KB prices needed to sum to s
+  // (capped at MAX_DERIVED_UNITS + 1; 255 = unreachable).
+  const minCoins = new Uint8Array(maxScaled + 1)
+  minCoins.fill(DERIVED_UNREACHABLE)
+  minCoins[0] = 0
+
+  for (let sum = 1; sum <= maxScaled; sum += 1) {
+    let best = DERIVED_UNREACHABLE
+    for (const coin of usableCoins) {
+      if (coin > sum) break
+      const prev = minCoins[sum - coin]
+      if (prev === DERIVED_UNREACHABLE) continue
+      const count = prev >= MAX_DERIVED_UNITS ? DERIVED_LIMIT : prev + 1
+      if (count < best) {
+        best = count
+        if (best === 1) break
+      }
+    }
+    minCoins[sum] = best
+  }
+
+  for (const { target, scaled } of scaledTargets) {
+    if (minCoins[scaled] <= MAX_DERIVED_UNITS) derivable.add(target)
+  }
+  return derivable
 }
 
 /**
@@ -266,7 +382,8 @@ function collectAllowedValues(
  *
  * Every amount in `text` that looks like a price must match an amount
  * present in the active KB `knowledge` chunks (or optional trusted
- * profile text). Returns a structured check with the offending amounts
+ * profile text), or be an exact bounded combination of those KB prices
+ * (derived totals). Returns a structured check with the offending amounts
  * (canonical numeric strings only — safe for logs without PII).
  */
 export function findUnsupportedPriceReply(
@@ -288,15 +405,39 @@ export function findUnsupportedPriceReply(
     }
   }
 
-  const allowed = collectAllowedValues(knowledge, opts.trustedContext)
+  const { allowed, coins } = collectTrustedAmounts(knowledge, opts.trustedContext)
   const mentioned = extractAmounts(trimmed, { requirePriceContext: true })
-  const offendingAmounts: string[] = []
-  const offendingValues: number[] = []
-  const seen = new Set<string>()
+  const pending: ParsedAmount[] = []
+  const pendingSeen = new Set<string>()
 
   for (const amount of mentioned) {
     const key = amountKey(amount.value)
     if (allowed.has(key)) continue
+    if (pendingSeen.has(key)) continue
+    pendingSeen.add(key)
+    pending.push(amount)
+  }
+
+  const unresolved: ParsedAmount[] = []
+  const targetCents: number[] = []
+  for (const amount of pending) {
+    const cents = toPositiveCents(amount.value)
+    if (cents !== null) {
+      targetCents.push(cents)
+    }
+    unresolved.push(amount)
+  }
+  const derivable =
+    pending.length > 0 ? findDerivableTargets(coins, targetCents) : new Set<number>()
+
+  const offendingAmounts: string[] = []
+  const offendingValues: number[] = []
+  const seen = new Set<string>()
+
+  for (const amount of unresolved) {
+    const key = amountKey(amount.value)
+    const cents = toPositiveCents(amount.value)
+    if (cents !== null && derivable.has(cents)) continue
     if (seen.has(key)) continue
     seen.add(key)
     offendingAmounts.push(formatAmount(amount.value))
