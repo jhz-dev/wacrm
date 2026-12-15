@@ -1,8 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Loader2, Plus, Trash2, Pencil, RefreshCw, BookOpen } from 'lucide-react';
+import {
+  AlertCircle,
+  Archive,
+  BookOpen,
+  Check,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,16 +26,181 @@ import {
   CardTitle,
   CardDescription,
 } from '@/components/ui/card';
-import { useTranslations } from 'next-intl';
+import { KnowledgeUploader } from '@/components/ai/knowledge-uploader';
+import {
+  isKnowledgeDocumentSource,
+  isKnowledgeDocumentStatus,
+  type KnowledgeDocumentSource,
+  type KnowledgeDocumentStatus,
+} from '@/lib/ai/knowledge-status';
+import {
+  buildReviewPatch,
+  formatReviewedAt,
+  updateKnowledgeDoc,
+} from '@/lib/ai/knowledge-ui';
 
-interface DocSummary {
+export interface DocSummary {
   id: string;
   title: string;
   updated_at: string;
+  source?: string | null;
+  source_ref?: string | null;
+  status?: string | null;
+  reviewed_at?: string | null;
 }
 
 /** Editor target: 'new' when creating, a doc id when editing, null when closed. */
 type EditTarget = 'new' | string | null;
+
+const STATUS_LABEL_KEY: Record<KnowledgeDocumentStatus, string> = {
+  active: 'statusActive',
+  needs_review: 'statusNeedsReview',
+  archived: 'statusArchived',
+};
+
+const STATUS_CLASS: Record<KnowledgeDocumentStatus, string> = {
+  active:
+    'border-status-good/40 bg-status-good/10 text-status-good',
+  needs_review:
+    'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  archived: 'border-border bg-muted text-muted-foreground',
+};
+
+function docStatus(status: string | null | undefined): KnowledgeDocumentStatus | null {
+  return isKnowledgeDocumentStatus(status) ? status : null;
+}
+
+function docSource(source: string | null | undefined): KnowledgeDocumentSource | null {
+  return isKnowledgeDocumentSource(source) ? source : null;
+}
+
+export function KnowledgeNeedsReviewNotice() {
+  const t = useTranslations('Settings.aiKnowledge');
+  return (
+    <p className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{t('needsReviewNotice')}</span>
+    </p>
+  );
+}
+
+export interface KnowledgeDocRowProps {
+  doc: DocSummary;
+  canEdit: boolean;
+  busy: boolean;
+  locale: string;
+  onReview: (id: string) => void;
+  onEdit: (id: string) => void;
+  onArchive: (id: string) => void;
+  onReactivate: (id: string) => void;
+  onDelete: (id: string) => void;
+}
+
+export function KnowledgeDocRow({
+  doc,
+  canEdit,
+  busy,
+  locale,
+  onReview,
+  onEdit,
+  onArchive,
+  onReactivate,
+  onDelete,
+}: KnowledgeDocRowProps) {
+  const t = useTranslations('Settings.aiKnowledge');
+  const status = docStatus(doc.status);
+  const source = docSource(doc.source);
+  return (
+    <li className="flex items-start justify-between gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1 space-y-1">
+        <span className="block truncate text-sm text-foreground">
+          {doc.title}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          {status ? (
+            <Badge variant="outline" className={STATUS_CLASS[status]}>
+              {t(STATUS_LABEL_KEY[status])}
+            </Badge>
+          ) : null}
+          {source ? <span>{t(`sources.${source}`)}</span> : null}
+          {doc.reviewed_at ? (
+            <span>
+              {t('reviewedAt', {
+                date: formatReviewedAt(doc.reviewed_at, locale),
+              })}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {canEdit && (
+        <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          {status === 'needs_review' && (
+            <Button
+              size="sm"
+              onClick={() => onReview(doc.id)}
+              disabled={busy}
+            >
+              <Check className="h-3.5 w-3.5" />
+              {t('reviewAndActivate')}
+            </Button>
+          )}
+          {status === 'archived' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onReactivate(doc.id)}
+              disabled={busy}
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+              {t('reactivate')}
+            </Button>
+          )}
+          {status !== 'archived' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              onClick={() => onArchive(doc.id)}
+              disabled={busy}
+              title={t('archive')}
+              aria-label={t('archive')}
+            >
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Archive className="h-4 w-4" />
+              )}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0"
+            onClick={() => onEdit(doc.id)}
+            title={t('editDoc')}
+            aria-label={t('editDoc')}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+            onClick={() => onDelete(doc.id)}
+            title={t('deleteDoc')}
+            aria-label={t('deleteDoc')}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </span>
+      )}
+    </li>
+  );
+}
 
 export function AiKnowledgeCard({
   accountId,
@@ -37,35 +214,43 @@ export function AiKnowledgeCard({
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<EditTarget>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [originalTitle, setOriginalTitle] = useState('');
+  const [originalContent, setOriginalContent] = useState('');
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [reindexing, setReindexing] = useState(false);
   const [embeddingsConfigured, setEmbeddingsConfigured] = useState(false);
   const [staleCount, setStaleCount] = useState(0);
   const loadedAccountIdRef = useRef<string | null>(null);
   const t = useTranslations('Settings.aiKnowledge');
+  const locale = useLocale();
 
-  const fetchDocs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/ai/knowledge');
-      const data = await res.json();
-      if (res.ok) {
-        setDocs(data.documents ?? []);
-        setEmbeddingsConfigured(Boolean(data.embeddings_configured));
-        setStaleCount(
-          Array.isArray(data.stale_document_ids)
-            ? data.stale_document_ids.length
-            : 0,
-        );
-      } else toast.error(data.error ?? t('loadFailed'));
-    } catch {
-      toast.error(t('loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchDocs = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) setLoading(true);
+      try {
+        const res = await fetch('/api/ai/knowledge');
+        const data = await res.json();
+        if (res.ok) {
+          setDocs(data.documents ?? []);
+          setEmbeddingsConfigured(Boolean(data.embeddings_configured));
+          setStaleCount(
+            Array.isArray(data.stale_document_ids)
+              ? data.stale_document_ids.length
+              : 0,
+          );
+        } else toast.error(data.error ?? t('loadFailed'));
+      } catch {
+        toast.error(t('loadFailed'));
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     if (!accountId || loadedAccountIdRef.current === accountId) return;
@@ -75,11 +260,14 @@ export function AiKnowledgeCard({
 
   const openNew = () => {
     setEditing('new');
+    setReviewing(false);
     setTitle('');
     setContent('');
+    setOriginalTitle('');
+    setOriginalContent('');
   };
 
-  const openEdit = async (id: string) => {
+  const openEdit = async (id: string, review = false) => {
     try {
       const res = await fetch(`/api/ai/knowledge/${id}`);
       const data = await res.json();
@@ -88,8 +276,11 @@ export function AiKnowledgeCard({
         return;
       }
       setEditing(id);
+      setReviewing(review && docStatus(data.status) === 'needs_review');
       setTitle(data.title ?? '');
       setContent(data.content ?? '');
+      setOriginalTitle(data.title ?? '');
+      setOriginalContent(data.content ?? '');
     } catch {
       toast.error(t('openFailed'));
     }
@@ -97,8 +288,11 @@ export function AiKnowledgeCard({
 
   const cancelEdit = () => {
     setEditing(null);
+    setReviewing(false);
     setTitle('');
     setContent('');
+    setOriginalTitle('');
+    setOriginalContent('');
   };
 
   const save = async () => {
@@ -131,6 +325,57 @@ export function AiKnowledgeCard({
       toast.error(t('saveFailed'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const approve = async () => {
+    if (!editing || editing === 'new') return;
+    if (!title.trim() || !content.trim()) {
+      toast.error(t('titleContentRequired'));
+      return;
+    }
+    setSaving(true);
+    try {
+      const patch = buildReviewPatch(
+        { title: originalTitle, content: originalContent },
+        { title, content },
+      );
+      const result = await updateKnowledgeDoc(editing, patch);
+      if (result.ok) {
+        if (result.warning) toast.warning(result.warning);
+        else toast.success(t('approveSuccess'));
+        cancelEdit();
+        await fetchDocs();
+      } else {
+        toast.error(result.error ?? t('approveFailed'));
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setStatus = async (
+    id: string,
+    status: KnowledgeDocumentStatus,
+  ) => {
+    setBusyId(id);
+    try {
+      const result = await updateKnowledgeDoc(id, { status });
+      if (result.ok) {
+        toast.success(
+          status === 'archived'
+            ? t('archiveSuccess')
+            : t('approveSuccess'),
+        );
+        await fetchDocs(false);
+      } else {
+        toast.error(
+          result.error ??
+            (status === 'archived' ? t('archiveFailed') : t('approveFailed')),
+        );
+      }
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -185,6 +430,10 @@ export function AiKnowledgeCard({
     }
   };
 
+  const needsReviewCount = docs.filter(
+    (doc) => docStatus(doc.status) === 'needs_review',
+  ).length;
+
   return (
     <Card>
       <CardHeader>
@@ -219,45 +468,30 @@ export function AiKnowledgeCard({
               </p>
             )}
 
+            {needsReviewCount > 0 && <KnowledgeNeedsReviewNotice />}
+
             {docs.length > 0 && (
               <ul className="divide-y divide-border rounded-md border border-border">
                 {docs.map((doc) => (
-                  <li
+                  <KnowledgeDocRow
                     key={doc.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2"
-                  >
-                    <span className="min-w-0 truncate text-sm text-foreground">
-                      {doc.title}
-                    </span>
-                    {canEdit && (
-                      <span className="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0"
-                          onClick={() => void openEdit(doc.id)}
-                          title={t('editDoc')}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                          onClick={() => void remove(doc.id)}
-                          title={t('deleteDoc')}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </span>
-                    )}
-                  </li>
+                    doc={doc}
+                    canEdit={canEdit}
+                    busy={busyId === doc.id}
+                    locale={locale}
+                    onReview={(id) => void openEdit(id, true)}
+                    onEdit={(id) => void openEdit(id)}
+                    onArchive={(id) => void setStatus(id, 'archived')}
+                    onReactivate={(id) => void setStatus(id, 'active')}
+                    onDelete={(id) => void remove(id)}
+                  />
                 ))}
               </ul>
             )}
 
             {editing !== null ? (
               <div className="space-y-3 rounded-md border border-border p-3">
+                {reviewing ? <KnowledgeNeedsReviewNotice /> : null}
                 <div className="space-y-2">
                   <Label htmlFor="kb-title">{t('editDocTitle')}</Label>
                   <Input
@@ -283,34 +517,51 @@ export function AiKnowledgeCard({
                   <Button variant="ghost" onClick={cancelEdit} disabled={saving}>
                     {t('cancel')}
                   </Button>
-                  <Button onClick={save} disabled={saving}>
-                    {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    {t('saveDoc')}
-                  </Button>
+                  {reviewing ? (
+                    <Button onClick={() => void approve()} disabled={saving}>
+                      {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {t('activateDoc')}
+                    </Button>
+                  ) : (
+                    <Button onClick={() => void save()} disabled={saving}>
+                      {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {t('saveDoc')}
+                    </Button>
+                  )}
                 </div>
               </div>
             ) : (
               canEdit && (
-                <div className="flex items-center justify-between">
-                  <Button variant="outline" size="sm" onClick={openNew}>
-                    <Plus className="mr-2 h-4 w-4" /> {t('addDoc')}
-                  </Button>
-                  {(hasEmbeddingsKey || embeddingsConfigured) && docs.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={reindex}
-                      disabled={reindexing}
-                      title={t('reindexTooltip')}
-                    >
-                      {reindexing ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="mr-2 h-4 w-4" />
-                      )}
-                      {t('reindex')}
+                <div className="space-y-3">
+                  <div className="space-y-2 rounded-md border border-border p-3">
+                    <h3 className="text-sm font-medium text-foreground">
+                      {t('uploadTitle')}
+                    </h3>
+                    <KnowledgeUploader
+                      onUploaded={() => void fetchDocs(false)}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Button variant="outline" size="sm" onClick={openNew}>
+                      <Plus className="mr-2 h-4 w-4" /> {t('addDoc')}
                     </Button>
-                  )}
+                    {(hasEmbeddingsKey || embeddingsConfigured) && docs.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={reindex}
+                        disabled={reindexing}
+                        title={t('reindexTooltip')}
+                      >
+                        {reindexing ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                        )}
+                        {t('reindex')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )
             )}

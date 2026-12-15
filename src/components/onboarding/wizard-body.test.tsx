@@ -182,6 +182,57 @@ describe("WizardBody — cierre del wizard", () => {
   });
 });
 
+describe("WizardBody — paso 4 'Tu negocio' (S4b)", () => {
+  it("vertical recién confirmada → muestra paso 4 con el formulario de negocio", () => {
+    const html = body({
+      businessUnlocked: true,
+      snapshot: snapshot({
+        state: { vertical: "clinic" },
+        detected: { whatsapp: false, payments: false },
+      }),
+    });
+    expect(html).toContain("Paso 4 de 4");
+    expect(html).toContain(ob.steps.business.title);
+    expect(html).toContain("Descripción de tu negocio");
+    expect(html).toContain("Guardar y terminar");
+    expect(html).toContain("Subir archivo a la base de conocimiento");
+    expect(html).toContain("Omitir por ahora");
+  });
+
+  it("cuenta existente con vertical confirmada no se fuerza de vuelta al paso 4", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: { vertical: "clinic" },
+        finished: false,
+      }),
+    });
+    expect(html).toContain(ob.finished.title);
+    expect(html).not.toContain("Descripción de tu negocio");
+  });
+
+  it("business capturado (kbCapturedAt) → cierra con pantalla final", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: {
+          vertical: "shop",
+          kbCapturedAt: "2027-01-01T00:00:00Z",
+        },
+      }),
+    });
+    expect(html).toContain(ob.finished.title);
+    expect(html).toContain("Ir al dashboard");
+  });
+
+  it("businessUnlocked sin vertical todavía → NO salta al paso 4", () => {
+    const html = body({
+      businessUnlocked: true,
+      snapshot: snapshot(),
+    });
+    expect(html).not.toContain("Descripción de tu negocio");
+    expect(html).toContain(ob.steps.whatsapp.title);
+  });
+});
+
 // K2c FIX 4: el copy español se afirma con LITERALES escritos a mano en
 // este archivo — no derivados del catálogo importado. Si alguien muta
 // messages/es.json a inglés (o rebatea las claves), estas aserciones

@@ -48,7 +48,54 @@
         "description": "Conte à IA sobre o seu negócio: o que vende, preços, horários, entregas, políticas e perguntas frequentes.",
         "action": "Configurar meu negócio",
         "done": "Negócio configurado",
-        "pending": "Ainda não configurado"
+        "pending": "Ainda não configurado",
+        "descriptionLabel": "Descrição do seu negócio",
+        "descriptionPlaceholder": "Conte à IA o que seu negócio faz, o que vende e quem atende…",
+        "descriptionCounter": "{count}/{max} caracteres",
+        "qaTitle": "Perguntas guiadas",
+        "qaHint": "Responda só o que se aplica. Você pode deixar campos em branco.",
+        "fields": {
+          "whatYouSell": {
+            "label": "O que você vende?",
+            "placeholder": "Ex.: planos mensais de academia e aulas em grupo"
+          },
+          "prices": {
+            "label": "Quais são seus preços?",
+            "placeholder": "Ex.: plano mensal por R$ 120; taxa única de matrícula de R$ 50"
+          },
+          "hours": {
+            "label": "Qual é o seu horário de atendimento?",
+            "placeholder": "Ex.: segunda a sexta das 6h às 21h, sábado das 8h às 14h"
+          },
+          "shipping": {
+            "label": "Como você entrega ou envia seus produtos?",
+            "placeholder": "Ex.: entrega local em 24–48 h por R$ 8; grátis acima de R$ 100"
+          },
+          "policies": {
+            "label": "Quais políticas se aplicam?",
+            "placeholder": "Ex.: cancelamentos com 24 h de antecedência; sem devolução em dinheiro"
+          }
+        },
+        "answerCounter": "{count}/{max} caracteres",
+        "faqTitle": "Perguntas frequentes",
+        "faqEmpty": "Nenhuma pergunta frequente adicionada ainda.",
+        "faqLabel": "Pergunta frequente {index}",
+        "faqPlaceholder": "Ex.: Vocês atende nos feriados?",
+        "addFaq": "Adicionar pergunta frequente",
+        "removeFaq": "Remover pergunta {index}",
+        "uploadTitle": "Documentos do seu negócio",
+        "needsReviewNotice": "Os preços e os arquivos enviados ficam \"Em revisão\" e a IA não os usa até que você os ative em Configurações → Base de conhecimento.",
+        "submit": "Salvar e concluir",
+        "submitting": "Salvando…",
+        "saveFailed": "Não conseguimos salvar as informações do seu negócio. Tente novamente.",
+        "keywordOnlyWarning": "Salvamos suas informações, mas a busca semântica não está disponível; a IA vai buscá-las por palavras-chave.",
+        "partialErrors": "Salvamos suas informações, mas {count} documento(s) falharam ao indexar. Você pode tentar novamente em Configurações → Base de conhecimento.",
+        "formErrors": {
+          "empty": "Adicione uma descrição ou responda pelo menos uma pergunta.",
+          "descriptionTooLong": "A descrição não pode ultrapassar {max} caracteres.",
+          "answerTooLong": "Cada resposta não pode ultrapassar {max} caracteres.",
+          "faqTooMany": "Você pode adicionar até {max} perguntas frequentes."
+        }
       }
     },
     "verticals": {
@@ -2386,7 +2433,28 @@
       "reindexTooltip": "Gerar novamente os embeddings de todos os documentos (ex.: após adicionar uma chave de embeddings)",
       "editDoc": "Editar",
       "deleteDoc": "Excluir",
-      "loading": "Carregando…"
+      "loading": "Carregando…",
+      "statusActive": "Ativa",
+      "statusNeedsReview": "Em revisão",
+      "statusArchived": "Arquivada",
+      "sources": {
+        "manual": "Manual",
+        "onboarding_description": "Descrição do negócio",
+        "onboarding_qa": "Perguntas guiadas",
+        "upload": "Arquivo enviado",
+        "vertical_seed": "Modelo do ramo"
+      },
+      "reviewedAt": "Revisado em {date}",
+      "needsReviewNotice": "Os documentos \"Em revisão\" (preços e arquivos enviados) não são usados pela IA até que você os ative.",
+      "reviewAndActivate": "Revisar e ativar",
+      "reactivate": "Reativar",
+      "activateDoc": "Ativar documento",
+      "approveSuccess": "Documento ativado. A IA já pode usá-lo.",
+      "approveFailed": "Não foi possível ativar o documento.",
+      "archive": "Arquivar",
+      "archiveSuccess": "Documento arquivado.",
+      "archiveFailed": "Não foi possível arquivar o documento.",
+      "uploadTitle": "Enviar documentos"
     },
     "quickReplies": {
       "nameRequired": "Dê um nome à resposta rápida.",
@@ -3469,6 +3537,25 @@
           "noLink": "Olá 👋 Já se passaram alguns dias desde o vencimento de \"{title}\". Queremos ajudar a resolver sem estresse: responda esta mensagem e encontraremos juntos a melhor opção."
         }
       }
+    }
+  },
+  "KnowledgeUpload": {
+    "inputLabel": "Enviar arquivo para a base de conhecimento",
+    "hint": "PDF, TXT ou MD — máximo 2 MB por arquivo, até {max} arquivos.",
+    "uploading": "Enviando…",
+    "uploaded": "Enviado",
+    "needsReview": "Enviado · Em revisão",
+    "keywordOnly": "Salvo, mas a busca semântica falhou; será buscado por palavras-chave.",
+    "remove": "Remover",
+    "limitReached": "Você já atingiu o máximo de {max} arquivos.",
+    "errors": {
+      "unsupportedType": "Somente arquivos PDF, TXT e MD são aceitos.",
+      "tooLarge": "O arquivo ultrapassa o limite de {maxMb} MB.",
+      "emptyFile": "O arquivo está vazio.",
+      "limitReached": "Não é possível enviar mais arquivos (máximo {max}).",
+      "unreadable": "Não conseguimos ler o arquivo. Verifique se é um PDF ou texto válido.",
+      "invalidFile": "O arquivo é inválido ou não pôde ser processado.",
+      "failed": "Não conseguimos enviar o arquivo. Tente novamente."
     }
   }
 }
