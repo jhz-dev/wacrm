@@ -926,6 +926,197 @@ BEGIN
       'legacy qwen3-embedding chunks still have embeddings — migration 095 did not apply';
   END IF;
 
+  -- 097: scheduling core schema, exclusion constraint, RLS/grants, RPCs.
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') THEN
+    RAISE EXCEPTION 'extension btree_gist is missing — migration 097 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'public.scheduling_settings',
+      'public.scheduling_services',
+      'public.scheduling_staff',
+      'public.scheduling_service_staff',
+      'public.scheduling_availability_rules',
+      'public.scheduling_time_off',
+      'public.appointments',
+      'public.appointment_events',
+      'public.appointment_reminders'
+    ]) AS t(name)
+    WHERE to_regclass(t.name) IS NULL
+  ) THEN
+    RAISE EXCEPTION 'a scheduling core table is missing — migration 097 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'appointments_no_overlap'
+      AND conrelid = 'public.appointments'::regclass
+  ) THEN
+    RAISE EXCEPTION 'appointments_no_overlap constraint is missing — migration 097 did not apply';
+  END IF;
+  IF (
+    SELECT lower(pg_get_constraintdef(oid))
+    FROM pg_constraint
+    WHERE conname = 'appointments_no_overlap'
+      AND conrelid = 'public.appointments'::regclass
+  ) NOT LIKE '%exclude using gist%'
+    OR (
+      SELECT lower(pg_get_constraintdef(oid))
+      FROM pg_constraint
+      WHERE conname = 'appointments_no_overlap'
+        AND conrelid = 'public.appointments'::regclass
+    ) NOT LIKE '%tstzrange(blocked_starts_at, blocked_ends_at%'
+    OR (
+      SELECT pg_get_constraintdef(oid)
+      FROM pg_constraint
+      WHERE conname = 'appointments_no_overlap'
+        AND conrelid = 'public.appointments'::regclass
+    ) NOT LIKE '%held%'
+    OR (
+      SELECT pg_get_constraintdef(oid)
+      FROM pg_constraint
+      WHERE conname = 'appointments_no_overlap'
+        AND conrelid = 'public.appointments'::regclass
+    ) NOT LIKE '%pending_payment%'
+    OR (
+      SELECT pg_get_constraintdef(oid)
+      FROM pg_constraint
+      WHERE conname = 'appointments_no_overlap'
+        AND conrelid = 'public.appointments'::regclass
+    ) NOT LIKE '%confirmed%' THEN
+    RAISE EXCEPTION 'appointments_no_overlap does not match the expected gist/tstzrange predicate — migration 097 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'appointment_reminders_appointment_offset_key'
+      AND conrelid = 'public.appointment_reminders'::regclass
+  ) THEN
+    RAISE EXCEPTION 'appointment_reminders unique(appointment, offset) is missing — migration 097 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'public.uq_appointments_account_idempotency',
+      'public.idx_appointments_account_staff_starts',
+      'public.idx_appointments_holds_expiry',
+      'public.uq_appointment_events_account_idempotency',
+      'public.idx_appointment_events_calendar_outbox',
+      'public.idx_appointment_reminders_drain'
+    ]) AS i(name)
+    WHERE to_regclass(i.name) IS NULL
+  ) THEN
+    RAISE EXCEPTION 'a scheduling core index is missing — migration 097 did not apply';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'scheduling_staff_same_account')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'scheduling_service_staff_same_account') THEN
+    RAISE EXCEPTION 'scheduling same-account triggers are missing — migration 097 did not apply';
+  END IF;
+
+  DECLARE
+    v_tbl text;
+    v_catalog text[] := ARRAY[
+      'scheduling_settings', 'scheduling_services', 'scheduling_staff',
+      'scheduling_service_staff', 'scheduling_availability_rules', 'scheduling_time_off'
+    ];
+    v_tx text[] := ARRAY['appointments', 'appointment_events', 'appointment_reminders'];
+    v_all text[] := v_catalog || v_tx;
+    v_rpcs regprocedure[] := ARRAY[
+      'public.scheduling_expire_stale_holds(uuid,uuid,timestamptz)'::regprocedure,
+      'public.scheduling_create_hold(uuid,uuid,uuid,timestamptz,uuid,uuid,text,uuid,timestamptz)'::regprocedure,
+      'public.scheduling_book_appointment(uuid,uuid,uuid,uuid,uuid,timestamptz,uuid,text,text,uuid,timestamptz)'::regprocedure,
+      'public.scheduling_reschedule_appointment(uuid,uuid,uuid,timestamptz,text,uuid,uuid,timestamptz)'::regprocedure,
+      'public.scheduling_cancel_appointment(uuid,uuid,text,uuid,text,uuid,timestamptz)'::regprocedure
+    ];
+  BEGIN
+    FOREACH v_tbl IN ARRAY v_all LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 097 did not apply', v_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_tbl), 'INSERT')
+         OR has_table_privilege('anon', format('public.%I', v_tbl), 'UPDATE')
+         OR has_table_privilege('anon', format('public.%I', v_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'anon has privileges on % — migration 097 grants are wrong', v_tbl;
+      END IF;
+      IF NOT has_table_privilege('authenticated', format('public.%I', v_tbl), 'SELECT') THEN
+        RAISE EXCEPTION 'authenticated cannot SELECT % — migration 097 grants are wrong', v_tbl;
+      END IF;
+      IF NOT has_table_privilege('service_role', format('public.%I', v_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'service_role lacks privileges on % — migration 097 grants are wrong', v_tbl;
+      END IF;
+    END LOOP;
+
+    FOREACH v_tbl IN ARRAY v_catalog LOOP
+      IF has_table_privilege('authenticated', format('public.%I', v_tbl), 'INSERT') IS NOT TRUE
+         OR has_table_privilege('authenticated', format('public.%I', v_tbl), 'UPDATE') IS NOT TRUE
+         OR has_table_privilege('authenticated', format('public.%I', v_tbl), 'DELETE') IS NOT TRUE THEN
+        RAISE EXCEPTION 'authenticated lacks catalog write grants on % — migration 097 did not apply', v_tbl;
+      END IF;
+      IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = v_tbl) <> 4 THEN
+        RAISE EXCEPTION 'catalog table % does not have its 4 RLS policies — migration 097 did not apply', v_tbl;
+      END IF;
+    END LOOP;
+
+    FOREACH v_tbl IN ARRAY v_tx LOOP
+      IF has_table_privilege('authenticated', format('public.%I', v_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'authenticated can write % directly — migration 097 must keep writes service_role-only', v_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_tbl
+          AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+      ) THEN
+        RAISE EXCEPTION '% has a client write policy — migration 097 must keep writes service_role-only', v_tbl;
+      END IF;
+    END LOOP;
+
+    IF EXISTS (
+      SELECT 1 FROM unnest(v_rpcs) AS f(fn)
+      WHERE NOT (SELECT prosecdef FROM pg_proc WHERE oid = f.fn)
+    ) THEN
+      RAISE EXCEPTION 'a scheduling RPC is not SECURITY DEFINER — migration 097 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM unnest(v_rpcs) AS f(fn)
+      WHERE has_function_privilege('anon', f.fn, 'EXECUTE')
+         OR has_function_privilege('authenticated', f.fn, 'EXECUTE')
+         OR NOT has_function_privilege('service_role', f.fn, 'EXECUTE')
+    ) THEN
+      RAISE EXCEPTION 'scheduling RPC grants are wrong — only service_role may execute them';
+    END IF;
+    IF pg_get_functiondef('public.scheduling_create_hold(uuid,uuid,uuid,timestamptz,uuid,uuid,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%slot_taken%'
+       OR pg_get_functiondef('public.scheduling_book_appointment(uuid,uuid,uuid,uuid,uuid,timestamptz,uuid,text,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%appointment_reminders%'
+       OR pg_get_functiondef('public.scheduling_reschedule_appointment(uuid,uuid,uuid,timestamptz,text,uuid,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%rescheduled%'
+       OR pg_get_functiondef('public.scheduling_cancel_appointment(uuid,uuid,text,uuid,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%already_cancelled%'
+       OR pg_get_functiondef('public.scheduling_expire_stale_holds(uuid,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%expired%' THEN
+      RAISE EXCEPTION 'a scheduling RPC body is missing expected logic — migration 097 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'scheduling_settings', 'scheduling_services', 'scheduling_staff',
+        'scheduling_service_staff', 'scheduling_availability_rules',
+        'scheduling_time_off', 'appointments', 'appointment_events',
+        'appointment_reminders'
+      ]) AS t(name)
+      WHERE lower(pg_get_functiondef('public.redeem_invitation(text)'::regprocedure))
+        NOT LIKE '%from ' || t.name || ' where account_id = v_old_account_id%'
+    ) THEN
+      RAISE EXCEPTION 'redeem_invitation data-guard is missing a scheduling table — migration 097 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
