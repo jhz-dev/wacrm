@@ -38,10 +38,21 @@ const PLATFORM_ENV_KEYS = [
   'AI_PLATFORM_MODEL',
   'NAN_API_KEY',
   'AI_PLATFORM_API_KEY',
+  'OPENROUTER_API_KEY',
+  'MISTRAL_API_KEY',
+  'AI_PLATFORM_ZDR',
+  'AI_PLATFORM_PROVIDER_ONLY',
+  'AI_PLATFORM_FALLBACK_PROVIDER',
+  'AI_PLATFORM_FALLBACK_BASE_URL',
+  'AI_PLATFORM_FALLBACK_MODEL',
+  'AI_PLATFORM_FALLBACK_API_KEY',
   'AI_EMBEDDINGS_API_KEY',
   'AI_EMBEDDINGS_BASE_URL',
   'AI_EMBEDDINGS_MODEL',
   'AI_EMBEDDINGS_DIMS',
+  'AI_EMBEDDINGS_FALLBACK_API_KEY',
+  'AI_EMBEDDINGS_FALLBACK_BASE_URL',
+  'AI_EMBEDDINGS_FALLBACK_MODEL',
 ]
 
 beforeEach(() => {
@@ -240,6 +251,48 @@ describe('loadAiConfig platform routing (AI_PLATFORM_ENABLED)', () => {
       requireActive: false,
     })
     expect(config?.apiKey).toBe('alt-key')
+    expect(config?.baseUrl).toBe('https://openrouter.ai/api/v1')
+    expect(config?.model).toBe('deepseek/deepseek-v4-flash')
+    expect(config?.providerName).toBe('openrouter')
+  })
+
+  it('prefers the commercial platform config once AI_PLATFORM_API_KEY exists', async () => {
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    process.env.AI_PLATFORM_API_KEY = 'or-key'
+    process.env.AI_EMBEDDINGS_API_KEY = 'openai-key'
+    const config = await loadAiConfig(dbReturning(null), 'acct', {
+      requireActive: false,
+    })
+    expect(config?.apiKey).toBe('or-key')
+    expect(config?.baseUrl).toBe('https://openrouter.ai/api/v1')
+    expect(config?.providerName).toBe('openrouter')
+    expect(config?.providerRouting).toEqual({
+      zdr: true,
+      data_collection: 'deny',
+    })
+    expect(config?.embeddings).toEqual({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'openai-key',
+      model: 'text-embedding-3-small',
+      dimensions: 1536,
+    })
+  })
+
+  it('BYOK openrouter config gets a real providerName', async () => {
+    const config = await loadAiConfig(
+      dbReturning({
+        ...ROW,
+        ai_mode: 'byok',
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        base_url: 'https://openrouter.ai/api/v1',
+        api_key: 'enc-key',
+        is_active: true,
+      }),
+      'acct',
+    )
+    expect(config?.providerName).toBe('openrouter')
   })
 
   it('resolves platform embeddings when enabled and exposes them on AiConfig', async () => {

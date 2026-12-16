@@ -30,13 +30,12 @@ describe('PRESET_CHATTEO', () => {
     expect(PRESET_CHATTEO.model).toBe('deepseek/deepseek-v4-flash')
   })
 
-  it('keeps a cheap multimodal model as the image-turn default (D7 intact)', () => {
-    // Verified 2026-12-10 against the OpenRouter models API:
-    // google/gemini-3.5-flash accepts image input at $1.50/M prompt
-    // tokens, while the text default deepseek/deepseek-v4-flash is
-    // text-only. Text turns never leave the cheap model — the swap is
-    // per-call, only when the turn carries an image (see vision.ts).
-    expect(PRESET_CHATTEO.visionModel).toBe('google/gemini-3.5-flash')
+  it('keeps a multimodal model as the image-turn default (D7 intact)', () => {
+    // The vision default is env-overridable and host-gated to OpenRouter;
+    // the text default deepseek/deepseek-v4-flash is text-only. Text turns
+    // never leave the cheap model — the swap is per-call, only when the
+    // turn carries an image (see vision.ts).
+    expect(PRESET_CHATTEO.visionModel).toBe('google/gemini-3.8-flash')
     expect(PRESET_CHATTEO.visionModel).toBe(DEFAULT_VISION_MODEL)
   })
 

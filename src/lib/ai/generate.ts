@@ -30,7 +30,16 @@ import { generateOpenAi } from './providers/openai'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { generateAnthropic } from './providers/anthropic'
 import type { ProviderArgs } from './providers/shared'
-import { loadPlatformFallbackConfig } from './platform'
+import {
+  loadPlatformAttribution,
+  loadPlatformFallbackConfig,
+} from './platform'
+import {
+  circuitBreakerKey,
+  isCircuitOpen,
+  recordFailure,
+  recordSuccess,
+} from './resilience'
 
 /**
  * Platform-provider failures that justify ONE fallback attempt:
@@ -40,9 +49,25 @@ import { loadPlatformFallbackConfig } from './platform'
  */
 function isRetryablePlatformError(err: unknown): boolean {
   if (!(err instanceof AiError)) return false
-  if (err.status === 401 || err.status === 402 || err.status === 429) return true
-  if (err.status >= 500) return true
+  const status = err.upstreamStatus ?? err.status
+  if (status === 401 || status === 402 || status === 403 || status === 429) {
+    return true
+  }
+  if (status >= 500) return true
   return err.code === 'network_error' || err.code === 'timeout'
+}
+
+function providersUnavailableError(): AiError {
+  return new AiError('All platform AI providers are unavailable.', {
+    code: 'providers_unavailable',
+    status: 503,
+  })
+}
+
+function errorSummary(err: unknown): string {
+  if (!(err instanceof AiError)) return 'code=error'
+  const status = err.upstreamStatus ?? err.status
+  return `code=${err.code} status=${status}`
 }
 
 function invokeProvider(
@@ -193,12 +218,35 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
 
   // Active provider config: starts as the resolved account config and,
   // for platform-sourced calls only, may switch ONCE to the optional
-  // fallback provider (env-configured, e.g. OpenRouter) on retryable
-  // failures. BYOK configs never fall back to a deployment key.
+  // fallback provider (env-configured, default Mistral) on retryable
+  // failures. BYOK configs never fall back to a deployment key and never
+  // share the platform circuit breaker.
   let activeConfig = config
   let activeModel = model
-  let fallbackAttempted = false
+  let activeIsFallback = false
   let fallbackUsed = false
+  let cachedFallback: AiConfig | null | undefined
+  const attribution = loadPlatformAttribution()
+  const isPlatformCall = config.source === 'platform'
+
+  const getFallbackConfig = (): AiConfig | null => {
+    if (cachedFallback === undefined) {
+      cachedFallback = loadPlatformFallbackConfig()
+    }
+    return cachedFallback
+  }
+
+  const breakerKeyFor = (
+    cfg: AiConfig,
+    modelId: string,
+    role: 'primary' | 'fallback',
+  ): string =>
+    circuitBreakerKey({
+      providerName: cfg.providerName ?? cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: modelId,
+      role,
+    })
 
   const callProvider = async (
     msgs: ChatMessage[],
@@ -230,35 +278,89 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
         ? { maxOutputTokens: args.maxOutputTokens }
         : {}),
       ...(withTools && toolsActive ? { tools: args.tools } : {}),
+      ...(cfg.providerRouting ? { providerRouting: cfg.providerRouting } : {}),
+      attribution,
     })
 
+    if (!isPlatformCall) {
+      return invokeProvider(activeConfig, buildProviderArgs(activeConfig, activeModel))
+    }
+
+    if (!activeIsFallback) {
+      const primaryKey = breakerKeyFor(activeConfig, activeModel, 'primary')
+      if (isCircuitOpen(primaryKey, Date.now())) {
+        const fallback = getFallbackConfig()
+        if (!fallback) throw providersUnavailableError()
+        const fallbackKey = breakerKeyFor(fallback, fallback.model, 'fallback')
+        if (isCircuitOpen(fallbackKey, Date.now())) {
+          throw providersUnavailableError()
+        }
+        console.warn(
+          `[ai generate] platform primary circuit open (provider=${activeConfig.providerName ?? activeConfig.provider}) — routing directly to fallback (provider=${fallback.providerName ?? fallback.provider}).`,
+        )
+        activeConfig = fallback
+        activeModel = fallback.model
+        activeIsFallback = true
+        fallbackUsed = true
+      }
+    } else {
+      const fallbackKey = breakerKeyFor(activeConfig, activeModel, 'fallback')
+      if (isCircuitOpen(fallbackKey, Date.now())) {
+        throw providersUnavailableError()
+      }
+    }
+
+    const role: 'primary' | 'fallback' = activeIsFallback ? 'fallback' : 'primary'
+    const currentKey = breakerKeyFor(activeConfig, activeModel, role)
     try {
-      return await invokeProvider(
+      const result = await invokeProvider(
         activeConfig,
         buildProviderArgs(activeConfig, activeModel),
       )
+      recordSuccess(currentKey)
+      return result
     } catch (err) {
-      if (
-        activeConfig.source === 'platform' &&
-        !fallbackAttempted &&
-        isRetryablePlatformError(err)
-      ) {
-        fallbackAttempted = true
-        const fallback = loadPlatformFallbackConfig()
-        if (fallback) {
-          console.warn(
-            `[ai generate] platform provider failed (${err instanceof AiError ? `${err.code}/${err.status}` : 'error'}) — retrying once with the fallback provider.`,
-          )
-          activeConfig = fallback
-          activeModel = fallback.model
-          fallbackUsed = true
-          return invokeProvider(
-            fallback,
-            buildProviderArgs(fallback, activeModel),
-          )
-        }
+      if (!isRetryablePlatformError(err)) throw err
+      recordFailure(currentKey, err)
+
+      if (role === 'fallback') {
+        console.warn(
+          `[ai generate] platform fallback provider failed (provider=${activeConfig.providerName ?? activeConfig.provider} ${errorSummary(err)}).`,
+        )
+        throw providersUnavailableError()
       }
-      throw err
+
+      const fallback = getFallbackConfig()
+      if (!fallback) throw err
+      const fallbackKey = breakerKeyFor(fallback, fallback.model, 'fallback')
+      if (isCircuitOpen(fallbackKey, Date.now())) {
+        console.warn(
+          `[ai generate] platform provider failed (provider=${activeConfig.providerName ?? activeConfig.provider} ${errorSummary(err)}) and fallback circuit is open — no request sent.`,
+        )
+        throw providersUnavailableError()
+      }
+      console.warn(
+        `[ai generate] platform provider failed (provider=${activeConfig.providerName ?? activeConfig.provider} ${errorSummary(err)}) — retrying once with fallback provider (provider=${fallback.providerName ?? fallback.provider}).`,
+      )
+      activeConfig = fallback
+      activeModel = fallback.model
+      activeIsFallback = true
+      fallbackUsed = true
+      try {
+        const result = await invokeProvider(
+          fallback,
+          buildProviderArgs(fallback, activeModel),
+        )
+        recordSuccess(fallbackKey)
+        return result
+      } catch (fallbackErr) {
+        if (!isRetryablePlatformError(fallbackErr)) throw fallbackErr
+        recordFailure(fallbackKey, fallbackErr)
+        console.warn(
+          `[ai generate] platform fallback provider failed (provider=${fallback.providerName ?? fallback.provider} ${errorSummary(fallbackErr)}).`,
+        )
+        throw providersUnavailableError()
+      }
     }
   }
 
@@ -439,6 +541,8 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
           providerUsed: activeConfig.provider,
           sourceUsed: activeConfig.source,
           fallbackUsed: true,
+          providerNameUsed:
+            activeConfig.providerName ?? activeConfig.provider,
         }
       : {}),
   }

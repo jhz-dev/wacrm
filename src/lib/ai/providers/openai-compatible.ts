@@ -16,7 +16,8 @@ import { getT } from '@/lib/i18n/translate'
 import {
   PRIVATE_HOST_ALLOWLIST_ENV,
   allowedPrivateHosts,
-  normalizeHost,
+  hostOfUrl,
+  isOpenRouterHost,
   normalizeOpenAiCompatibleBaseUrl,
 } from './base-url'
 
@@ -50,6 +51,8 @@ export async function generateOpenAiCompatible(
 ): Promise<ProviderResult> {
   const { apiKey, model, systemPrompt, messages, timeoutMs, baseUrl, tools } = args
   const endpoint = normalizeOpenAiCompatibleBaseUrl(baseUrl ?? '')
+  const host = hostOfUrl(endpoint)
+  const openRouterHost = isOpenRouterHost(host)
   const hasTools = Boolean(tools && tools.length > 0)
 
   let deliverable = false
@@ -63,15 +66,33 @@ export async function generateOpenAiCompatible(
 
   if (!deliverable) throw blockedUrlError()
 
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  }
+  if (openRouterHost) {
+    const referer =
+      args.attribution?.referer?.trim() ||
+      process.env.AI_PLATFORM_ATTRIBUTION_URL?.trim() ||
+      'https://chatteo.co'
+    const title =
+      args.attribution?.title?.trim() ||
+      process.env.AI_PLATFORM_ATTRIBUTION_TITLE?.trim() ||
+      'Chatteo'
+    headers['HTTP-Referer'] = referer
+    headers['X-OpenRouter-Title'] = title
+    headers['X-Title'] = title
+  }
+
+  const providerRouting =
+    openRouterHost && args.providerRouting ? args.providerRouting : undefined
+
   let res: Response
   try {
     res = await pinnedFetch(endpoint, {
       method: 'POST',
       redirect: 'manual',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages: [
@@ -79,6 +100,10 @@ export async function generateOpenAiCompatible(
           ...toOpenAiWireMessages(mergeConsecutive(messages)),
         ],
         max_tokens: args.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
+        // Routing options (ZDR/data_collection/only) are host-gated to
+        // OpenRouter and only come from platform config; BYOK/other
+        // gateways keep the historical payload byte-compatible.
+        ...(providerRouting ? { provider: providerRouting } : {}),
         // Sin tools el payload NO lleva estas claves — idéntico al
         // formato histórico (cero regresión con gateways BYOK).
         // parallel_tool_calls:false — ver comentario en openai.ts (J2

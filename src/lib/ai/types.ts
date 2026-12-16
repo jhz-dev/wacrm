@@ -15,13 +15,20 @@ export type AiProvider = 'openai' | 'anthropic' | 'openai_compatible'
  */
 export type AiMode = 'platform' | 'byok'
 
-/** Parameterized embeddings provider config. The fields are stored on
- *  `ai_configs` (per-account BYOK) or derived from platform env. */
-export interface EmbeddingsConfig {
+/** Parameterized embeddings provider endpoint config. */
+export interface EmbeddingsEndpointConfig {
   baseUrl: string
   apiKey: string
   model: string
   dimensions: number
+}
+
+/** Parameterized embeddings provider config. The fields are stored on
+ *  `ai_configs` (per-account BYOK) or derived from platform env. The
+ *  optional `fallback` is a platform-only secondary endpoint with the
+ *  same model/dimensions contract. */
+export interface EmbeddingsConfig extends EmbeddingsEndpointConfig {
+  fallback?: EmbeddingsEndpointConfig
 }
 
 /**
@@ -60,6 +67,13 @@ export interface AiConfig {
    *  `ai_configs`. Takes precedence over `AI_VISION_MODEL` and the
    *  host-gated OpenRouter default — see `resolveVisionModel`. */
   visionModel?: string | null
+  /** Real vendor name for attribution (openrouter, mistral, nan, openai,
+   *  anthropic, or openai_compatible for unknown gateways). */
+  providerName?: string
+  /** Provider-specific routing options, only for OpenRouter platform
+   *  configs (ZDR / data_collection / allowed providers). Never sent to
+   *  other hosts or BYOK gateways. */
+  providerRouting?: Record<string, unknown>
 }
 
 /**
@@ -259,6 +273,8 @@ export interface GenerateResult {
   providerUsed?: AiProvider
   sourceUsed?: AiMode
   fallbackUsed?: boolean
+  /** Real vendor name of the provider that served a fallback call. */
+  providerNameUsed?: string
 }
 
 /**
@@ -269,10 +285,18 @@ export interface GenerateResult {
 export class AiError extends Error {
   readonly code: string
   readonly status: number
-  constructor(message: string, opts: { code?: string; status?: number } = {}) {
+  /** Raw upstream HTTP status when it differs from the mapped `status`
+   *  (e.g. 402/429/5xx are surfaced as 502 for clients but need their
+   *  original class for retry/failover/circuit-breaker decisions). */
+  readonly upstreamStatus?: number
+  constructor(
+    message: string,
+    opts: { code?: string; status?: number; upstreamStatus?: number } = {},
+  ) {
     super(message)
     this.name = 'AiError'
     this.code = opts.code ?? 'ai_error'
     this.status = opts.status ?? 502
+    this.upstreamStatus = opts.upstreamStatus
   }
 }

@@ -473,10 +473,38 @@ describe('runAgentTurn — provider attribution', () => {
 
     expect(result).toMatchObject({
       provider: 'openai_compatible',
+      providerName: 'openai_compatible',
       source: 'platform',
       model: 'vision-model',
       fallbackUsed: false,
     })
+  })
+
+  it('uses config.providerName on the normal path (platform vendor truth)', async () => {
+    const config = makeConfig({
+      provider: 'openai_compatible',
+      providerName: 'openrouter',
+      source: 'platform',
+      model: 'deepseek/deepseek-v4-flash',
+    })
+    const deps = makeDeps({
+      generateReply: vi.fn<AgentPipelineDeps['generateReply']>(async () => ({
+        text: 'Respuesta',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'deepseek/deepseek-v4-flash',
+      })),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config,
+      deps,
+    })
+    expect(result.providerName).toBe('openrouter')
   })
 
   it('reports actual provider/source/model when the platform fallback served the call', async () => {
@@ -492,6 +520,7 @@ describe('runAgentTurn — provider attribution', () => {
         usage: USAGE_1,
         modelUsed: 'fb-model',
         providerUsed: 'anthropic',
+        providerNameUsed: 'mistral',
         sourceUsed: 'platform',
         fallbackUsed: true,
       })),
@@ -510,6 +539,7 @@ describe('runAgentTurn — provider attribution', () => {
     expect(result).toMatchObject({
       text: 'Respuesta del fallback',
       provider: 'anthropic',
+      providerName: 'mistral',
       source: 'platform',
       model: 'fb-model',
       fallbackUsed: true,

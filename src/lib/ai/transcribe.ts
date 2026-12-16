@@ -31,6 +31,13 @@
 // ============================================================
 
 import { extensionForMime } from '@/lib/media/filename'
+import {
+  hostOfUrl,
+  isMistralHost,
+  isNanHost,
+  isOpenRouterHost,
+} from './providers/base-url'
+import { openRouterRoutingForBaseUrl } from './platform'
 
 export type TranscribeErrorCode =
   | 'stt_not_configured'
@@ -52,14 +59,16 @@ export type TranscribeErrorCode =
 export class TranscribeError extends Error {
   readonly code: TranscribeErrorCode
   readonly status: number
+  readonly upstreamStatus?: number
   constructor(
     message: string,
-    opts: { code: TranscribeErrorCode; status?: number },
+    opts: { code: TranscribeErrorCode; status?: number; upstreamStatus?: number },
   ) {
     super(message)
     this.name = 'TranscribeError'
     this.code = opts.code
     this.status = opts.status ?? 502
+    this.upstreamStatus = opts.upstreamStatus
   }
 }
 
@@ -75,6 +84,8 @@ export const STT_MAX_AUDIO_BYTES = 25 * 1024 * 1024
 /** Default STT provider — see the header comment for the doc citations. */
 export const STT_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1'
 export const STT_DEFAULT_MODEL = 'openai/whisper-large-v3'
+export const STT_FALLBACK_DEFAULT_BASE_URL = 'https://api.mistral.ai/v1'
+export const STT_FALLBACK_DEFAULT_MODEL = 'voxtral-mini-transcribe-3'
 
 const DEFAULT_STT_TIMEOUT_MS = 15_000
 const DEFAULT_STT_TOTAL_TIMEOUT_MS = 30_000
@@ -109,12 +120,118 @@ export function sttTotalTimeoutMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_STT_TOTAL_TIMEOUT_MS
 }
 
-/** Whether the deployment has STT credentials at all. Lets callers skip
- *  a voice note early (before paying the Meta download) when the bot
- *  simply can't transcribe — a deployment-config fact, not a per-message
- *  failure. */
+interface SttProviderConfig {
+  baseUrl: string
+  model: string
+  apiKey: string
+  host: string | null
+}
+
+function envValue(name: string): string | null {
+  const value = process.env[name]?.trim()
+  return value ? value : null
+}
+
+function resolveSttKey(
+  host: string | null,
+  explicitEnv: string,
+): string | null {
+  const explicit = envValue(explicitEnv)
+  if (explicit) return explicit
+  if (isOpenRouterHost(host)) {
+    return envValue('AI_PLATFORM_API_KEY') ?? envValue('OPENROUTER_API_KEY')
+  }
+  if (isMistralHost(host)) return envValue('MISTRAL_API_KEY')
+  // NAN_API_KEY is only ever sent to *.nan.builders.
+  if (isNanHost(host)) return envValue('NAN_API_KEY')
+  return null
+}
+
+function resolveSttPrimaryConfig(): SttProviderConfig | null {
+  const baseUrl = envValue('STT_BASE_URL') ?? STT_DEFAULT_BASE_URL
+  const host = hostOfUrl(baseUrl)
+  const apiKey = resolveSttKey(host, 'STT_API_KEY')
+  if (!apiKey) return null
+  const model = envValue('STT_MODEL') ?? STT_DEFAULT_MODEL
+  return { baseUrl, model, apiKey, host }
+}
+
+function resolveSttFallbackConfig(): SttProviderConfig | null {
+  const explicitBase = envValue('STT_FALLBACK_BASE_URL')
+  const explicitKey = envValue('STT_FALLBACK_API_KEY')
+  const explicitModel = envValue('STT_FALLBACK_MODEL')
+  if (!explicitBase && !explicitKey && !explicitModel) return null
+
+  const baseUrl = explicitBase ?? STT_FALLBACK_DEFAULT_BASE_URL
+  const host = hostOfUrl(baseUrl)
+  let apiKey = explicitKey
+  if (!apiKey && isMistralHost(host)) apiKey = envValue('MISTRAL_API_KEY')
+  else if (!apiKey && isNanHost(host)) apiKey = envValue('NAN_API_KEY')
+  else if (!apiKey && isOpenRouterHost(host)) {
+    apiKey = envValue('AI_PLATFORM_API_KEY') ?? envValue('OPENROUTER_API_KEY')
+  }
+  if (!apiKey) return null
+
+  const model = explicitModel ?? STT_FALLBACK_DEFAULT_MODEL
+  return { baseUrl, model, apiKey, host }
+}
+
+/** Whether the deployment has STT credentials at all (primary or
+ *  fallback, resolved host-aware — never only raw STT_API_KEY). Lets
+ *  callers skip a voice note early (before paying the Meta download)
+ *  when the bot simply can't transcribe — a deployment-config fact, not
+ *  a per-message failure. */
 export function sttConfigured(): boolean {
-  return (process.env.STT_API_KEY ?? '').trim().length > 0
+  return resolveSttPrimaryConfig() !== null || resolveSttFallbackConfig() !== null
+}
+
+const STT_FORMAT_BY_MIME: Record<string, string> = {
+  'audio/ogg': 'ogg',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/flac': 'flac',
+  'audio/x-flac': 'flac',
+  'audio/mp4': 'm4a',
+  'audio/m4a': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/webm': 'webm',
+  'audio/aac': 'aac',
+}
+
+function sttFormatForMime(mime: string | null): string | null {
+  if (!mime) return null
+  return STT_FORMAT_BY_MIME[mime] ?? null
+}
+
+function isRetryableSttError(err: unknown): boolean {
+  if (!(err instanceof TranscribeError)) return false
+  if (
+    err.code === 'stt_too_large' ||
+    err.code === 'stt_unsupported_mime' ||
+    err.code === 'stt_not_configured' ||
+    err.code === 'stt_download_failed' ||
+    err.code === 'stt_empty_response'
+  ) {
+    return false
+  }
+  if (err.upstreamStatus !== undefined) {
+    const status = err.upstreamStatus
+    return (
+      status === 401 ||
+      status === 402 ||
+      status === 403 ||
+      status === 429 ||
+      status >= 500
+    )
+  }
+  return (
+    err.code === 'stt_invalid_key' ||
+    err.code === 'stt_rate_limited' ||
+    err.code === 'stt_provider_error' ||
+    err.code === 'stt_network_error' ||
+    err.code === 'stt_timeout'
+  )
 }
 
 /** Append the OpenAI-compatible transcriptions path unless the
@@ -180,21 +297,24 @@ export interface TranscribeResult {
 export async function transcribeAudio(
   args: TranscribeAudioArgs,
 ): Promise<TranscribeResult> {
-  const apiKey = (process.env.STT_API_KEY ?? '').trim()
-  if (!apiKey) {
+  const primary = resolveSttPrimaryConfig()
+  const fallback = resolveSttFallbackConfig()
+  const firstConfig = primary ?? fallback
+  if (!firstConfig) {
     throw new TranscribeError(
       'Speech-to-text is not configured — set STT_API_KEY (optionally STT_BASE_URL / STT_MODEL).',
       { code: 'stt_not_configured', status: 503 },
     )
   }
-  const baseUrl = (process.env.STT_BASE_URL ?? '').trim() || STT_DEFAULT_BASE_URL
-  const model = (process.env.STT_MODEL ?? '').trim() || STT_DEFAULT_MODEL
+  const secondConfig = primary && fallback ? fallback : null
+
   const timeoutMs = args.timeoutMs ?? sttTimeoutMs()
-  // Chain the caller's operation deadline (when it passes one) with the
-  // per-call timeout: whichever fires first aborts the fetches.
-  const signal = args.signal
-    ? AbortSignal.any([args.signal, AbortSignal.timeout(timeoutMs)])
-    : AbortSignal.timeout(timeoutMs)
+  const makeSignal = (): AbortSignal =>
+    // Chain the caller's operation deadline (when it passes one) with the
+    // per-call timeout: whichever fires first aborts the fetches.
+    args.signal
+      ? AbortSignal.any([args.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs)
 
   // Validate an explicitly-supplied MIME BEFORE spending any transfer.
   let mime = normalizeAudioMime(args.mimeType)
@@ -207,7 +327,7 @@ export async function transcribeAudio(
     try {
       res = await fetch(args.url, {
         headers: { Authorization: `Bearer ${args.token}` },
-        signal,
+        signal: makeSignal(),
       })
     } catch (err) {
       throw toSttNetworkError(err)
@@ -230,24 +350,75 @@ export async function transcribeAudio(
     )
   }
 
-  const form = new FormData()
-  const ext = extensionForMime(mime)
-  form.append(
-    'file',
-    new Blob([bytes as BlobPart], { type: mime ?? 'application/octet-stream' }),
-    `voice-note.${ext}`,
-  )
-  form.append('model', model)
+  const attempt = (config: SttProviderConfig): Promise<TranscribeResult> =>
+    transcribeWithProvider(config, bytes, mime, makeSignal())
+
+  try {
+    return await attempt(firstConfig)
+  } catch (err) {
+    if (
+      !secondConfig ||
+      !isRetryableSttError(err) ||
+      args.signal?.aborted === true
+    ) {
+      throw err
+    }
+    return attempt(secondConfig)
+  }
+}
+
+async function transcribeWithProvider(
+  config: SttProviderConfig,
+  bytes: Uint8Array,
+  mime: string | null,
+  signal: AbortSignal,
+): Promise<TranscribeResult> {
+  // OpenRouter supports per-request ZDR on STT via the JSON base64 wire
+  // (`input_audio` + `provider`); mapped formats use JSON, everything
+  // else (or other hosts / STT_ZDR=false) keeps the multipart form.
+  const routing = isOpenRouterHost(config.host)
+    ? openRouterRoutingForBaseUrl(config.baseUrl, 'STT_ZDR')
+    : undefined
+  const format = routing ? sttFormatForMime(mime) : null
 
   let res: Response
   try {
-    res = await fetch(sttEndpoint(baseUrl), {
-      method: 'POST',
-      // No Content-Type header: fetch sets the multipart boundary itself.
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-      signal,
-    })
+    if (routing && format) {
+      res = await fetch(sttEndpoint(config.baseUrl), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          input_audio: {
+            data: Buffer.from(bytes).toString('base64'),
+            format,
+          },
+          provider: routing,
+        }),
+        signal,
+      })
+    } else {
+      const form = new FormData()
+      const ext = extensionForMime(mime)
+      form.append(
+        'file',
+        new Blob([bytes as BlobPart], {
+          type: mime ?? 'application/octet-stream',
+        }),
+        `voice-note.${ext}`,
+      )
+      form.append('model', config.model)
+      res = await fetch(sttEndpoint(config.baseUrl), {
+        method: 'POST',
+        // No Content-Type header: fetch sets the multipart boundary itself.
+        headers: { Authorization: `Bearer ${config.apiKey}` },
+        body: form,
+        signal,
+      })
+    }
   } catch (err) {
     throw toSttNetworkError(err)
   }
@@ -312,5 +483,6 @@ async function sttHttpError(res: Response): Promise<TranscribeError> {
   return new TranscribeError(detail ? `${base}: ${detail}` : base, {
     code,
     status: code === 'stt_invalid_key' ? 401 : code === 'stt_rate_limited' ? 429 : 502,
+    upstreamStatus: status,
   })
 }

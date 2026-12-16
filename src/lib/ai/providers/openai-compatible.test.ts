@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/webhooks/pinned-fetch', () => ({
   pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
   isBlockedDestinationError: () => false,
+}))
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async () => [{ address: '104.18.11.2', family: 4 }]),
 }))
 import { generateOpenAiCompatible, normalizeOpenAiCompatibleBaseUrl } from './openai-compatible'
 
@@ -83,6 +86,11 @@ describe('normalizeOpenAiCompatibleBaseUrl', () => {
   })
 })
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
 describe('generateOpenAiCompatible', () => {
   it('blocks private addresses by default', async () => {
     const fetchMock = vi.fn()
@@ -158,5 +166,87 @@ describe('generateOpenAiCompatible', () => {
     ).rejects.toMatchObject({ code: 'provider_error' })
 
     expect(fetchMock.mock.calls[0][1].redirect).toBe('manual')
+  })
+
+  function okOpenAiResponse(data: unknown = { choices: [{ message: { content: 'ok' } }] }) {
+    return new Response(JSON.stringify(data), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  it('sends provider routing and OpenRouter attribution headers only to openrouter.ai', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okOpenAiResponse())
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('AI_PLATFORM_ATTRIBUTION_URL', 'https://app.example')
+    vi.stubEnv('AI_PLATFORM_ATTRIBUTION_TITLE', 'App Name')
+
+    await generateOpenAiCompatible({
+      apiKey: 'or-key',
+      model: 'deepseek/deepseek-v4-flash',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+      timeoutMs: 1000,
+      baseUrl: 'https://openrouter.ai/api/v1',
+      providerRouting: { zdr: true, data_collection: 'deny', only: ['cohere'] },
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer or-key',
+      'HTTP-Referer': 'https://app.example',
+      'X-OpenRouter-Title': 'App Name',
+      'X-Title': 'App Name',
+    })
+    expect(JSON.parse(init.body).provider).toEqual({
+      zdr: true,
+      data_collection: 'deny',
+      only: ['cohere'],
+    })
+  })
+
+  it('never sends OpenRouter provider routing or headers to non-OpenRouter hosts', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okOpenAiResponse())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await generateOpenAiCompatible({
+      apiKey: 'mistral-key',
+      model: 'mistral-small-latest',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+      timeoutMs: 1000,
+      baseUrl: 'https://api.mistral.ai/v1',
+      providerRouting: { zdr: true, data_collection: 'deny' },
+      attribution: { referer: 'https://app.example', title: 'App Name' },
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    // Body provider is host-gated too.
+    expect(JSON.parse(init.body)).not.toHaveProperty('provider')
+    expect(init.headers).not.toHaveProperty('HTTP-Referer')
+    expect(init.headers).not.toHaveProperty('X-OpenRouter-Title')
+    expect(init.headers).not.toHaveProperty('X-Title')
+  })
+
+  it('uses default attribution headers on OpenRouter and keeps legacy body without providerRouting', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okOpenAiResponse())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await generateOpenAiCompatible({
+      apiKey: 'byok-key',
+      model: 'deepseek/deepseek-v4-flash',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+      timeoutMs: 1000,
+      baseUrl: 'https://openrouter.ai/api/v1',
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers).toMatchObject({
+      'HTTP-Referer': 'https://chatteo.co',
+      'X-OpenRouter-Title': 'Chatteo',
+      'X-Title': 'Chatteo',
+    })
+    expect(JSON.parse(init.body)).not.toHaveProperty('provider')
   })
 })

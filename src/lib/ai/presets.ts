@@ -63,7 +63,8 @@ export interface ChatteoAiPreset {
    * OpenRouter key (routing lives in `generateReply` — the single place
    * that knows provider + model; see `vision.ts` for the resolution
    * order and the verified model facts: deepseek-v4-flash is text-only,
-   * google/gemini-3.5-flash takes images at $1.50/M prompt tokens).
+   * google/gemini-3.8-flash is the multimodal default, configurable via
+   * `AI_VISION_MODEL` e.g. qwen/qwen3.8-flash).
    */
   visionModel: string
   systemPrompt: string

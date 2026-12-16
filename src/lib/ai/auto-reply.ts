@@ -43,7 +43,7 @@ import {
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { hasModule } from '@/lib/billing/subscription'
 import { qualifyLead } from './qualification'
-import type { AiConfig, ChatMessage } from './types'
+import { AiError, type AiConfig, type ChatMessage } from './types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -379,22 +379,48 @@ export async function dispatchInboundToAiReply(
     const hasNewerInboundGuard = inboundMessageId
       ? () => hasNewerInbound(db, conversationId, inboundMessageId)
       : undefined
-    const turn = await runAgentTurn({
-      db,
-      accountId,
-      conversationId,
-      contactId,
-      mode: 'auto_reply',
-      config,
-      contextOverride: {
+    let turn: Awaited<ReturnType<typeof runAgentTurn>>
+    try {
+      turn = await runAgentTurn({
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        mode: 'auto_reply',
+        config,
+        contextOverride: {
+          messages,
+          summary: conversationSummary,
+          contactFacts,
+        },
+        configOwnerUserId,
+        inboundMessageId: inboundMessageId ?? null,
+        ...(hasNewerInboundGuard
+          ? { hasNewerInbound: hasNewerInboundGuard }
+          : {}),
+      })
+    } catch (err) {
+      // Controlled total failure (primary + fallback/breaker exhausted, or
+      // guardrail retry failure): release the claimed quota, log only ids
+      // and the error code/status (never message/content/PII/key), and
+      // hand the conversation to a human WITHOUT sending anything to the
+      // customer. The thread stays paused so the next inbound does not
+      // retry silently.
+      await releaseQuota()
+      const code = err instanceof AiError ? err.code : 'generation_error'
+      const status = err instanceof AiError ? ` status=${err.status}` : ''
+      console.error(
+        `[ai auto-reply] generation failed for account ${accountId} conversation ${conversationId} code=${code}${status} — handing off without outbound message.`,
+      )
+      await handoffConversation({
+        db,
+        config,
+        conversationId,
         messages,
-        summary: conversationSummary,
-        contactFacts,
-      },
-      configOwnerUserId,
-      inboundMessageId: inboundMessageId ?? null,
-      ...(hasNewerInboundGuard ? { hasNewerInbound: hasNewerInboundGuard } : {}),
-    })
+        replyCount: conv.ai_reply_count ?? 0,
+      })
+      return
+    }
     const { text, handoff, usage } = turn
 
     // Record token spend with the ACTUAL attribution of the turn
@@ -433,28 +459,13 @@ export async function dispatchInboundToAiReply(
       // and (c) leave a short internal note so whoever picks it up has
       // context. Assigning fires the `on_conversation_assigned` trigger,
       // which notifies the agent.
-      const summary = buildHandoffSummary({
+      await handoffConversation({
+        db,
+        config,
+        conversationId,
         messages,
         replyCount: conv.ai_reply_count ?? 0,
       })
-      await db
-        .from('conversations')
-        .update({
-          ai_autoreply_disabled: true,
-          ai_disable_reason: 'handoff',
-          ai_quota_paused_period: null,
-          ai_handoff_summary: summary,
-        })
-        .eq('id', conversationId)
-      // Only set the assignee when a target is configured AND the thread
-      // isn't already owned — never stomp an existing human assignment.
-      if (config.handoffAgentId) {
-        await db
-          .from('conversations')
-          .update({ assigned_agent_id: config.handoffAgentId })
-          .eq('id', conversationId)
-          .is('assigned_agent_id', null)
-      }
       return
     }
 
@@ -557,6 +568,35 @@ export async function dispatchInboundToAiReply(
   } catch (err) {
     await releaseQuota()
     console.error('[ai auto-reply] dispatch failed:', err)
+  }
+}
+
+async function handoffConversation(args: {
+  db: ReturnType<typeof supabaseAdmin>
+  config: AiConfig
+  conversationId: string
+  messages: ChatMessage[]
+  replyCount: number
+}): Promise<void> {
+  const { db, config, conversationId, messages, replyCount } = args
+  const summary = buildHandoffSummary({ messages, replyCount })
+  await db
+    .from('conversations')
+    .update({
+      ai_autoreply_disabled: true,
+      ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
+      ai_handoff_summary: summary,
+    })
+    .eq('id', conversationId)
+  // Only set the assignee when a target is configured AND the thread
+  // isn't already owned — never stomp an existing human assignment.
+  if (config.handoffAgentId) {
+    await db
+      .from('conversations')
+      .update({ assigned_agent_id: config.handoffAgentId })
+      .eq('id', conversationId)
+      .is('assigned_agent_id', null)
   }
 }
 
