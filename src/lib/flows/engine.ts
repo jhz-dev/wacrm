@@ -43,6 +43,7 @@ import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
 import { checkRunTimeout, markRunTimedOut, type RunTimeoutCheck } from "./timeout";
+import { ConversationQuotaExceededError } from "@/lib/billing/conversation-quota";
 import {
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
@@ -67,6 +68,17 @@ import {
 // Pure helpers — extracted so engine.test.ts can exercise them
 // without a Supabase / Meta mock.
 // ============================================================
+
+/**
+ * Send-node failures close the run without retrying. A conversation
+ * over-limit denial gets its own stable reason so the run history
+ * reflects the quota block instead of a generic Meta/send failure.
+ */
+function sendFailureReason(err: unknown, fallback: string): string {
+  return err instanceof ConversationQuotaExceededError
+    ? "conversation_quota_exceeded"
+    : fallback;
+}
 
 /**
  * Given a node + the customer's reply_id, return the next_node_key
@@ -670,11 +682,12 @@ async function advanceFromNodeKey(
           whatsapp_message_id,
         });
       } catch (err) {
+        const reason = sendFailureReason(err, "send_text_failed");
         await logEvent(db, run.id, "error", node.node_key, {
-          reason: "send_text_failed",
+          reason,
           detail: err instanceof Error ? err.message : String(err),
         });
-        await endRun(db, run.id, "failed", "send_text_failed");
+        await endRun(db, run.id, "failed", reason);
         return { outcome: "completed" };
       }
       currentKey = cfg.next_node_key;
@@ -701,11 +714,12 @@ async function advanceFromNodeKey(
           whatsapp_message_id,
         });
       } catch (err) {
+        const reason = sendFailureReason(err, "send_media_failed");
         await logEvent(db, run.id, "error", node.node_key, {
-          reason: "send_media_failed",
+          reason,
           detail: err instanceof Error ? err.message : String(err),
         });
-        await endRun(db, run.id, "failed", "send_media_failed");
+        await endRun(db, run.id, "failed", reason);
         return { outcome: "completed" };
       }
       currentKey = cfg.next_node_key;
@@ -739,11 +753,12 @@ async function advanceFromNodeKey(
           })
           .eq("id", run.id);
       } catch (err) {
+        const reason = sendFailureReason(err, "collect_input_prompt_failed");
         await logEvent(db, run.id, "error", node.node_key, {
-          reason: "collect_input_prompt_failed",
+          reason,
           detail: err instanceof Error ? err.message : String(err),
         });
-        await endRun(db, run.id, "failed", "collect_input_prompt_failed");
+        await endRun(db, run.id, "failed", reason);
         return { outcome: "completed" };
       }
       const advanced = await advanceCurrentNodeKey(
@@ -825,11 +840,12 @@ async function advanceFromNodeKey(
       try {
         await sendButtonsAndSuspend(db, run, node);
       } catch (err) {
+        const reason = sendFailureReason(err, "send_buttons_failed");
         await logEvent(db, run.id, "error", node.node_key, {
-          reason: "send_buttons_failed",
+          reason,
           detail: err instanceof Error ? err.message : String(err),
         });
-        await endRun(db, run.id, "failed", "send_buttons_failed");
+        await endRun(db, run.id, "failed", reason);
         return { outcome: "completed" };
       }
       // Persist the new current_node_key via optimistic UPDATE.
@@ -850,11 +866,12 @@ async function advanceFromNodeKey(
       try {
         await sendListAndSuspend(db, run, node);
       } catch (err) {
+        const reason = sendFailureReason(err, "send_list_failed");
         await logEvent(db, run.id, "error", node.node_key, {
-          reason: "send_list_failed",
+          reason,
           detail: err instanceof Error ? err.message : String(err),
         });
-        await endRun(db, run.id, "failed", "send_list_failed");
+        await endRun(db, run.id, "failed", reason);
         return { outcome: "completed" };
       }
       const advanced = await advanceCurrentNodeKey(
@@ -1190,7 +1207,7 @@ async function handleReplyForActiveRun(
       }
     } catch (err) {
       await logEvent(db, run.id, "error", currentNode.node_key, {
-        reason: "reprompt_send_failed",
+        reason: sendFailureReason(err, "reprompt_send_failed"),
         detail: err instanceof Error ? err.message : String(err),
       });
     }

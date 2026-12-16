@@ -94,7 +94,7 @@ describe('Spanish messages in their UI context', () => {
     };
     expect(notificationText(quotaNotification, {}, t)).toEqual({
       title: 'Límite de conversaciones alcanzado',
-      body: 'Alcanzaste el límite mensual de conversaciones de tu plan. Las conversaciones nuevas ya no recibirán respuestas automáticas de IA hasta el próximo mes; tu bandeja de entrada sigue funcionando normalmente. Revisá el uso en Facturación.',
+      body: 'Alcanzaste el límite mensual de conversaciones de WhatsApp de tu plan. Podés seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando.',
     });
   });
 

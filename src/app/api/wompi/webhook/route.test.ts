@@ -821,6 +821,7 @@ describe("POST /api/wompi/webhook — BYOA payment links (T3B.4)", () => {
     expect(h.sendCalls[0].params).toMatchObject({
       conversationId: "conv-1",
       messageType: "text",
+      bypassConversationQuota: true,
     });
     const text = String(h.sendCalls[0].params.contentText);
     expect(text).toContain("$1.500");

@@ -1295,6 +1295,21 @@ describe('dispatchInboundToAiReply — conversation quota gate (migration 093)',
     expect(h.generateReply).toHaveBeenCalled()
     expect(h.engineSendText).toHaveBeenCalled()
   })
+
+  it('defense in depth: a core quota rejection never throws and skips post-send work', async () => {
+    const { ConversationQuotaExceededError } = await import(
+      '@/lib/billing/conversation-quota'
+    )
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.engineSendText.mockRejectedValueOnce(new ConversationQuotaExceededError())
+
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
 })
 
 describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)', () => {

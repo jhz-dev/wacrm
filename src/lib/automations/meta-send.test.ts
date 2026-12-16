@@ -3,7 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   templateRows: [] as unknown[],
   insertedMessage: null as Record<string, unknown> | null,
+  quotaAssert: null as null | ((...args: unknown[]) => Promise<unknown>),
 }))
+
+vi.mock('@/lib/billing/conversation-quota', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/billing/conversation-quota')>()
+  return {
+    ...actual,
+    assertConversationSendAllowed: (...args: unknown[]) =>
+      state.quotaAssert ? state.quotaAssert(...args) : Promise.resolve({ allowed: true }),
+  }
+})
 
 vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: (v: string) => v,
@@ -45,6 +56,7 @@ vi.mock('./admin-client', () => ({
 }))
 
 import { engineSendTemplate } from './meta-send'
+import { ConversationQuotaExceededError } from '@/lib/billing/conversation-quota'
 
 type FetchResult = { ok: boolean; json: () => Promise<unknown> }
 
@@ -92,6 +104,8 @@ const BODY_COMPONENT = {
 beforeEach(() => {
   state.templateRows = []
   state.insertedMessage = null
+  state.quotaAssert = null
+  fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
 
@@ -189,5 +203,26 @@ describe('engineSendTemplate — templates without a header keep their payload',
       language: { code: 'en_US' },
       components: [BODY_COMPONENT],
     })
+  })
+})
+
+describe('engineSendTemplate — conversation over-limit gate', () => {
+  it('checks the entitlement and blocks before Meta/DB when over limit', async () => {
+    const seen: unknown[][] = []
+    state.quotaAssert = async (...args) => {
+      seen.push(args)
+      throw new ConversationQuotaExceededError()
+    }
+
+    await expect(engineSendTemplate(SEND_ARGS)).rejects.toMatchObject({
+      code: 'conversation_quota_exceeded',
+      status: 403,
+    })
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.[1]).toBe('acct-1')
+    expect(seen[0]?.[2]).toBe('cv-1')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(state.insertedMessage).toBeNull()
   })
 })

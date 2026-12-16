@@ -309,6 +309,7 @@ describe("processDueReminders — delivery and retries", () => {
       conversationId: CONV,
       messageType: "text",
       senderId: null,
+      bypassConversationQuota: true,
     });
     const text = (call?.[2] as { contentText: string }).contentText;
     expect(text).toContain("Corte de cabello");
@@ -383,6 +384,7 @@ describe("processDueReminders — delivery and retries", () => {
       templateName: "appointment_reminder",
       templateLanguage: "es",
       senderId: null,
+      bypassConversationQuota: true,
     });
     const params = (call?.[2] as { templateParams: string[] }).templateParams;
     expect(params[0]).toBe("Sofía Pérez");

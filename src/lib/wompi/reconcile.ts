@@ -454,6 +454,9 @@ async function notifyPayer(db: Db, link: ByoaLinkRow): Promise<string | null> {
       contentText: paymentConfirmationEs(link),
       // Sistema, no un agente: sender_id NULL (como el bot).
       senderId: null,
+      // Transactional post-payment confirmation: exempt from the
+      // conversation over-limit block (server-side allowlist).
+      bypassConversationQuota: true,
     });
     return conversationId;
   } catch (err) {

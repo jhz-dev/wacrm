@@ -127,6 +127,7 @@ import { GET as getAiUsage } from "@/app/api/ai/usage/route";
 import { claimAiReplyQuota } from "@/lib/ai/quota";
 import { GET as getSubscription } from "@/app/api/billing/subscription/route";
 import { GET as getUsage } from "@/app/api/billing/usage/route";
+import { GET as getConversationQuota } from "@/app/api/billing/conversation-quota/route";
 import { GET as getInvoices } from "@/app/api/billing/invoices/route";
 import { GET as getAddons } from "@/app/api/billing/addons/route";
 import { POST as postCheckout } from "@/app/api/billing/checkout/route";
@@ -669,6 +670,31 @@ describe.each(["A", "B"] as SessionKey[])(
       const invBody = invoices.body.invoices as Record<string, unknown>[];
       expect(invBody.map((i) => i.id)).toEqual([`inv-${s}`]);
       expectWireClean(JSON.stringify(invoices.body), other);
+
+      expectScopedQueries(s);
+      expect(rowsOf(other)).toEqual(otherBefore);
+    });
+
+    it("GET /api/billing/conversation-quota solo evalúa conversaciones propias", async () => {
+      h.session = s;
+      const otherBefore = rowsOf(other);
+
+      const own = (await getConversationQuota(
+        new Request(
+          `http://t/api/billing/conversation-quota?conversation_id=conv-${s}`,
+        ),
+      )) as unknown as Res;
+      expect(own.status).toBe(200);
+      expect(own.body.allowed).toBe(true);
+      expectWireClean(JSON.stringify(own.body), other);
+
+      const cross = (await getConversationQuota(
+        new Request(
+          `http://t/api/billing/conversation-quota?conversation_id=conv-${other}`,
+        ),
+      )) as unknown as Res;
+      expect(cross.status).toBe(404);
+      expectWireClean(JSON.stringify(cross.body), other);
 
       expectScopedQueries(s);
       expect(rowsOf(other)).toEqual(otherBefore);

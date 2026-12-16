@@ -108,3 +108,25 @@ describe("sendContactTemplate", () => {
     expect(result).toEqual({ ok: false, reason: "HTTP 502" });
   });
 });
+
+describe("sendContactTemplate — quota error code", () => {
+  it("surfaces the machine code from the send route", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(403, {
+        error: "Conversation limit reached",
+        code: "conversation_quota_exceeded",
+      }),
+    );
+    const result = await sendContactTemplate(
+      "contact-1",
+      TEMPLATE,
+      { body: [] },
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: "Conversation limit reached",
+      code: "conversation_quota_exceeded",
+    });
+  });
+});

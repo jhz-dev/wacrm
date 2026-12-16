@@ -37,7 +37,7 @@ export function BillingPlansGrid({
   const t = useTranslations("Billing");
 
   return (
-    <div>
+    <div id="plans">
       <h2 className="text-lg font-semibold text-foreground">
         {t("settings.plansTitle")}
       </h2>

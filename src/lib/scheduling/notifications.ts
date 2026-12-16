@@ -134,6 +134,12 @@ export interface SendSchedulingMessageArgs {
   /** Null/omitted for system-sent messages (reminders, portal actions). */
   senderUserId?: string | null;
   text: string;
+  /**
+   * Transactional scheduling confirmations bypass the monthly
+   * conversation over-limit send block by default. AI scheduling tool
+   * confirmations pass `false` so the core gate still applies to tools.
+   */
+  bypassConversationQuota?: boolean;
 }
 
 /**
@@ -151,6 +157,7 @@ export async function sendSchedulingMessage(
       messageType: "text",
       contentText: args.text,
       senderId: args.senderUserId ?? null,
+      bypassConversationQuota: args.bypassConversationQuota !== false,
     });
     return true;
   } catch (err) {

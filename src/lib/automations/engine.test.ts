@@ -1523,3 +1523,62 @@ describe("wait_for_reply", () => {
     });
   });
 });
+
+describe("conversation over-limit quota — automation step fails without retry", () => {
+  it("records conversation_quota_exceeded as the failed step detail and stops", async () => {
+    const { ConversationQuotaExceededError } = await import(
+      "@/lib/billing/conversation-quota"
+    );
+    h.state.owned = { id: "c1" };
+    h.state.ownedConversation = { id: "conv1" };
+    h.state.automations = [
+      {
+        id: "a1",
+        account_id: ACCOUNT,
+        user_id: "u1",
+        trigger_type: "new_message_received",
+        trigger_config: {},
+        is_active: true,
+      },
+    ];
+    h.state.steps = [
+      {
+        id: "s1",
+        automation_id: "a1",
+        step_type: "send_message",
+        position: 0,
+        parent_step_id: null,
+        branch: null,
+        step_config: { text: "Hello" },
+      },
+    ];
+    vi.mocked(engineSendText).mockRejectedValueOnce(
+      new ConversationQuotaExceededError(),
+    );
+
+    await runAutomationsForTrigger({
+      accountId: ACCOUNT,
+      triggerType: "new_message_received",
+      contactId: "c1",
+      context: { message_text: "hi", conversation_id: "conv1" },
+    });
+
+    expect(engineSendText).toHaveBeenCalledTimes(1);
+    expect(h.state.logUpdates).toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        error_message: "conversation_quota_exceeded",
+      }),
+    );
+    const failedLog = h.state.logUpdates.find(
+      (u) => u.status === "failed",
+    ) as { steps_executed?: Array<Record<string, unknown>> } | undefined;
+    expect(failedLog?.steps_executed).toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        detail: "conversation_quota_exceeded",
+      }),
+    );
+    expect(h.state.pending).toHaveLength(0);
+  });
+});

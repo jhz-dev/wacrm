@@ -1072,6 +1072,9 @@ async function handleBookAppointment(
       conversationId: deps.conversationId,
       senderUserId: deps.senderUserId,
       text: resumen,
+      // AI tool: schedule operations are not exempt from the over-limit
+      // send block (only system/portal scheduling messages bypass).
+      bypassConversationQuota: false,
     })
     sideEffects.set(idempotencyKey, confirmationSent)
     if (result.status === 'confirmed') {
@@ -1198,6 +1201,9 @@ async function handleRescheduleAppointment(
       conversationId: deps.conversationId,
       senderUserId: deps.senderUserId,
       text: resumen,
+      // AI tool: schedule operations are not exempt from the over-limit
+      // send block (only system/portal scheduling messages bypass).
+      bypassConversationQuota: false,
     })
     sideEffects.set(idempotencyKey, confirmationSent)
   }
@@ -1294,6 +1300,7 @@ async function handleCancelAppointment(
         conversationId: deps.conversationId,
         senderUserId: deps.senderUserId,
         text,
+        bypassConversationQuota: false,
       })
       sideEffects.set(idempotencyKey, confirmationSent)
     } else {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import {
@@ -9,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { CONVERSATION_QUOTA_UPGRADE_PATH } from "@/lib/billing/conversation-quota-shared";
 import { BILLING_METRICS, type BillingMetric } from "@/lib/billing/types";
 import type { UsagePayload } from "./types";
 
@@ -87,10 +89,23 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
                   />
                 </div>
               ) : null}
-              {exhausted ? (
-                <p role="status" className="text-xs text-destructive">
-                  {t("settings.conversationQuotaReached")}
+              {isConversations ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("settings.conversationQuotaWindowNote")}
                 </p>
+              ) : null}
+              {exhausted ? (
+                <div className="flex flex-col gap-1">
+                  <p role="status" className="text-xs text-destructive">
+                    {t("settings.conversationQuotaReached")}
+                  </p>
+                  <Link
+                    href={`${CONVERSATION_QUOTA_UPGRADE_PATH}#plans`}
+                    className="text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+                  >
+                    {t("settings.conversationQuotaCta")}
+                  </Link>
+                </div>
               ) : null}
             </div>
           );

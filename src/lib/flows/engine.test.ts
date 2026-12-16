@@ -94,6 +94,8 @@ import {
   isTerminal,
   evaluateConditionPredicate,
 } from "./engine";
+import { ConversationQuotaExceededError } from "@/lib/billing/conversation-quota";
+import { engineSendText } from "./meta-send";
 import type {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
@@ -621,6 +623,70 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
         row: expect.objectContaining({
           status: "failed",
           end_reason: "send_buttons_failed",
+        }),
+      }),
+    );
+  });
+});
+
+describe("flows — conversation over-limit send block", () => {
+  beforeEach(() => {
+    h.state.activeRuns = [{ ...RUN, vars: {} }];
+    h.state.flows = [FLOW];
+    h.state.events = [];
+    h.state.updates = [];
+  });
+
+  it("ends the run as failed with reason conversation_quota_exceeded and no retry", async () => {
+    h.state.nodes = [
+      {
+        id: "n1",
+        flow_id: "flow-1",
+        node_key: "ask_name",
+        node_type: "collect_input",
+        config: {
+          prompt_text: "What's your name?",
+          var_key: "name",
+          next_node_key: "greet",
+        },
+      },
+      {
+        id: "n2",
+        flow_id: "flow-1",
+        node_key: "greet",
+        node_type: "send_message",
+        config: { text: "Hi {{vars.name}}", next_node_key: "done" },
+      },
+      {
+        id: "n3",
+        flow_id: "flow-1",
+        node_key: "done",
+        node_type: "end",
+        config: {},
+      },
+    ];
+    vi.mocked(engineSendText).mockClear();
+    vi.mocked(engineSendText).mockRejectedValueOnce(
+      new ConversationQuotaExceededError(),
+    );
+
+    const result = await dispatch(text("Alice"));
+
+    expect(result).toMatchObject({ consumed: true, outcome: "completed" });
+    expect(engineSendText).toHaveBeenCalledTimes(1);
+    expect(h.state.events).toContainEqual(
+      expect.objectContaining({
+        event_type: "error",
+        node_key: "greet",
+        payload: expect.objectContaining({ reason: "conversation_quota_exceeded" }),
+      }),
+    );
+    expect(h.state.updates).toContainEqual(
+      expect.objectContaining({
+        table: "flow_runs",
+        row: expect.objectContaining({
+          status: "failed",
+          end_reason: "conversation_quota_exceeded",
         }),
       }),
     );

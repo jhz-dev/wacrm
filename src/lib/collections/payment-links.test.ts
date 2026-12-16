@@ -69,6 +69,7 @@ vi.mock("@/lib/whatsapp/send-message", () => ({
 }));
 
 import { WompiApiError } from "@/lib/wompi/client";
+import { sendMessageToConversation } from "@/lib/whatsapp/send-message";
 
 import { createCollectionLink } from "./payment-links";
 
@@ -124,6 +125,11 @@ beforeEach(() => {
   mocks.throwGateway = null;
   mocks.scheduleCalls = [];
   mocks.scheduleImpl = null;
+  vi.mocked(sendMessageToConversation).mockReset();
+  vi.mocked(sendMessageToConversation).mockResolvedValue({
+    messageId: "m-1",
+    whatsappMessageId: "wamid-1",
+  });
 });
 
 describe("createCollectionLink → scheduleCollectionReminders", () => {
@@ -274,5 +280,57 @@ describe("createCollectionLink → appointment deposits (S6)", () => {
       name: "Abono: Consulta",
     });
     expect(invalid).toEqual({ status: "invalid_request_id" });
+  });
+});
+
+describe("createCollectionLink — conversation over-limit send gate", () => {
+  it("chat send to the conversation does not pass a quota bypass", async () => {
+    const { db, tables } = setup();
+    tables.conversations.push({
+      id: "conv-1",
+      account_id: ACCOUNT,
+      contact_id: CONTACT,
+    });
+    const res = await createCollectionLink({
+      ...baseArgs,
+      db,
+      conversationId: "conv-1",
+      sendToChat: true,
+    });
+
+    expect(res.status).toBe("created");
+    expect(sendMessageToConversation).toHaveBeenCalledTimes(1);
+    const params = vi.mocked(sendMessageToConversation).mock.calls[0]?.[2] as
+      unknown as Record<string, unknown> | undefined;
+    expect(params).not.toHaveProperty("bypassConversationQuota");
+    expect((res as { sent?: boolean }).sent).toBe(true);
+  });
+
+  it("keeps the created link with sent=false when the send core blocks on quota", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db, tables } = setup();
+    tables.conversations.push({
+      id: "conv-1",
+      account_id: ACCOUNT,
+      contact_id: CONTACT,
+    });
+    vi.mocked(sendMessageToConversation).mockRejectedValueOnce(
+      Object.assign(new Error("conversation limit reached"), {
+        code: "conversation_quota_exceeded",
+      }),
+    );
+
+    const res = await createCollectionLink({
+      ...baseArgs,
+      db,
+      conversationId: "conv-1",
+      sendToChat: true,
+    });
+
+    expect(res.status).toBe("created");
+    expect((res as { sent?: boolean }).sent).toBe(false);
+    expect(rows(tables, "payment_links")).toHaveLength(1);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });

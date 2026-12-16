@@ -35,6 +35,7 @@ vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: mocks.dispatchWebhookEvent,
 }));
 
+import { SendMessageError } from '@/lib/whatsapp/send-message';
 import { POST } from './route';
 
 function sendRequest() {
@@ -89,5 +90,53 @@ describe('POST /api/v1/messages', () => {
     expect(res.status).toBe(201);
     expect(mocks.afterCallbacks).toHaveLength(0);
     expect(mocks.dispatchWebhookEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/v1/messages — conversation over-limit', () => {
+  it('maps the quota block to the 403 envelope with code conversation_quota_exceeded', async () => {
+    mocks.resolveConversationByPhone.mockResolvedValue({
+      conversationId: 'cv1',
+      contactId: 'c1',
+      contactCreated: false,
+      conversationCreated: false,
+    });
+    mocks.sendMessageToConversation.mockRejectedValueOnce(
+      new SendMessageError('conversation_quota_exceeded', 'Conversation limit reached', 403),
+    );
+
+    const res = await POST(sendRequest());
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as {
+      error?: { code?: string; message?: string };
+    };
+    expect(body.error?.code).toBe('conversation_quota_exceeded');
+    expect(body.error?.message).toContain('Conversation limit reached');
+  });
+
+  it('ignores a client-supplied bypass flag in the body', async () => {
+    mocks.resolveConversationByPhone.mockResolvedValue({
+      conversationId: 'cv1',
+      contactId: 'c1',
+      contactCreated: false,
+      conversationCreated: false,
+    });
+
+    const res = await POST(
+      new Request('https://x.test/api/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          to: '+14155550123',
+          text: 'Hi',
+          bypassConversationQuota: true,
+        }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(mocks.sendMessageToConversation).toHaveBeenCalledWith(
+      mocks.supabase,
+      'account-1',
+      expect.not.objectContaining({ bypassConversationQuota: true }),
+    );
   });
 });

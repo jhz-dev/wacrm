@@ -587,6 +587,7 @@ export async function deliverReminder(
         messageType: "text",
         contentText: text,
         senderId: null,
+        bypassConversationQuota: true,
       });
       return { kind: "sent", messageId: sentId(result) };
     }
@@ -624,6 +625,7 @@ export async function deliverReminder(
       templateLanguage: template.language || settings.reminder_template_language || undefined,
       templateParams,
       senderId: null,
+      bypassConversationQuota: true,
     });
     return { kind: "sent", messageId: sentId(result) };
   } catch (err) {
