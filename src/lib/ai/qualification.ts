@@ -2,6 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { generateReply } from './generate'
 import { logAiUsage } from './usage'
 import { incrementUsage } from '@/lib/billing/usage'
+import {
+  DEFAULT_PIPELINE_NAME,
+  DEFAULT_PIPELINE_SEED_KEY,
+  DEFAULT_PIPELINE_STAGES,
+  isQualifiedStageName,
+} from '@/lib/pipelines/defaults'
 import type { AiConfig } from './types'
 
 // ============================================================
@@ -405,23 +411,332 @@ function buildNotes(result: QualifyLeadResult): string {
   )
 }
 
+// ------------------------------------------------------------
+// Pipeline default server-side + historial estructurado (Phase 6)
+// ------------------------------------------------------------
+
+interface StageRow {
+  id: string
+  name: string
+  position: number
+}
+
+interface PipelineWithStages {
+  pipelineId: string
+  stages: StageRow[]
+}
+
+interface DealLookupRow {
+  id: string
+  stage_id: string
+  status: string
+  pipeline_id: string
+}
+
+function toDealLookupRow(data: unknown): DealLookupRow | null {
+  if (!data || typeof data !== 'object') return null
+  const row = data as Record<string, unknown>
+  if (typeof row.id !== 'string') return null
+  return {
+    id: row.id,
+    stage_id: typeof row.stage_id === 'string' ? row.stage_id : '',
+    status: typeof row.status === 'string' ? row.status : 'open',
+    pipeline_id: typeof row.pipeline_id === 'string' ? row.pipeline_id : '',
+  }
+}
+
+async function loadPipelineStages(
+  db: SupabaseClient,
+  pipelineId: string,
+): Promise<StageRow[]> {
+  try {
+    const { data, error } = await db
+      .from('pipeline_stages')
+      .select('id, name, position')
+      .eq('pipeline_id', pipelineId)
+      .order('position', { ascending: true })
+    if (error || !Array.isArray(data)) return []
+    return (data as { id: string; name?: string; position?: number }[])
+      .map((row) => ({
+        id: String(row.id),
+        name: String(row.name ?? ''),
+        position: Number(row.position ?? 0),
+      }))
+      .sort((a, b) => a.position - b.position)
+  } catch {
+    return []
+  }
+}
+
+async function findOldestPipelineId(
+  db: SupabaseClient,
+  accountId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await db
+      .from('pipelines')
+      .select('id, user_id')
+      .eq('account_id', accountId)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle()
+    if (error || !data) return null
+    const id = (data as { id?: unknown }).id
+    return typeof id === 'string' ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Garantiza el pipeline default + sus 5 stages sin depender de que la
+ * cuenta haya abierto `/pipelines`. Idempotente y race-safe: la
+ * migración 104 agrega `seed_key` + unique partial indexes en
+ * pipelines (account_id, seed_key) y pipeline_stages (pipeline_id,
+ * seed_key); si dos dispatches corren a la vez, el perdedor recibe
+ * 23505 y recarga la fila del ganador. Best-effort: nunca lanza.
+ */
+export async function ensureDefaultPipelineAndStages(
+  db: SupabaseClient,
+  args: { accountId: string; userId: string },
+): Promise<PipelineWithStages | null> {
+  const { accountId, userId } = args
+  try {
+    let pipelineId = await findOldestPipelineId(db, accountId)
+
+    if (!pipelineId) {
+      const { data: created, error: insErr } = await db
+        .from('pipelines')
+        .insert({
+          user_id: userId,
+          account_id: accountId,
+          name: DEFAULT_PIPELINE_NAME,
+          seed_key: DEFAULT_PIPELINE_SEED_KEY,
+        })
+        .select('id')
+        .maybeSingle()
+      const createdId = (created as { id?: unknown } | null)?.id
+      if (!insErr && typeof createdId === 'string') {
+        pipelineId = createdId
+      } else {
+        if (insErr && (insErr as { code?: string }).code !== '23505') {
+          console.warn('[ai qualification] no se pudo crear el pipeline default:', insErr)
+        }
+        pipelineId = await findOldestPipelineId(db, accountId)
+      }
+    }
+
+    if (!pipelineId) return null
+
+    let stages = await loadPipelineStages(db, pipelineId)
+    if (stages.length === 0) {
+      const payload = DEFAULT_PIPELINE_STAGES.map((stage) => ({
+        pipeline_id: pipelineId,
+        name: stage.name,
+        color: stage.color,
+        position: stage.position,
+        seed_key: stage.seedKey,
+      }))
+      const { error: stagesErr } = await db.from('pipeline_stages').insert(payload)
+      if (stagesErr && (stagesErr as { code?: string }).code !== '23505') {
+        console.warn(
+          '[ai qualification] no se pudieron crear los stages default:',
+          stagesErr,
+        )
+      }
+      stages = await loadPipelineStages(db, pipelineId)
+    }
+
+    if (stages.length === 0) return null
+    return { pipelineId, stages }
+  } catch (err) {
+    console.warn(
+      '[ai qualification] ensureDefaultPipelineAndStages falló (best-effort):',
+      err instanceof Error ? err.message : err,
+    )
+    return null
+  }
+}
+
+function structuredQualificationFields(
+  result: QualifyLeadResult,
+  qualifiedAt: string,
+): {
+  lead_score: number
+  lead_temperature: TemperatureTag
+  ai_qualified_at: string
+} {
+  return {
+    lead_score: result.score,
+    lead_temperature: temperatureOf(result.score),
+    ai_qualified_at: qualifiedAt,
+  }
+}
+
+async function recordQualificationHistory(
+  db: SupabaseClient,
+  args: {
+    accountId: string
+    contactId: string
+    conversationId: string
+    dealId: string | null
+    result: QualifyLeadResult
+  },
+): Promise<void> {
+  try {
+    const reasons = args.result.razones
+      .map(sanitizeLeadRazon)
+      .filter(Boolean)
+      .slice(0, 5)
+    const { error } = await db.from('lead_qualifications').insert({
+      account_id: args.accountId,
+      contact_id: args.contactId,
+      deal_id: args.dealId,
+      conversation_id: args.conversationId,
+      score: args.result.score,
+      temperature: temperatureOf(args.result.score),
+      reasons,
+      suggestion: args.result.sugerencia,
+    })
+    if (error) {
+      console.warn(
+        '[ai qualification] historial de calificación no guardado:',
+        (error as { message?: string }).message ?? 'error',
+      )
+    }
+  } catch (err) {
+    console.warn(
+      '[ai qualification] historial de calificación falló (best-effort):',
+      err instanceof Error ? err.message : err,
+    )
+  }
+}
+
+async function findLeadDeal(
+  db: SupabaseClient,
+  accountId: string,
+  contactId: string,
+): Promise<DealLookupRow | null> {
+  try {
+    const { data, error } = await db
+      .from('deals')
+      .select('id, stage_id, status, pipeline_id')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
+      .eq('title', LEAD_DEAL_TITLE)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle()
+    if (error) {
+      console.warn('[ai qualification] búsqueda de deal existente falló:', error)
+      return null
+    }
+    return toDealLookupRow(data)
+  } catch {
+    return null
+  }
+}
+
+async function findOpenDealForContact(
+  db: SupabaseClient,
+  accountId: string,
+  contactId: string,
+): Promise<DealLookupRow | null> {
+  try {
+    const { data, error } = await db
+      .from('deals')
+      .select('id, stage_id, status, pipeline_id')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
+      .eq('status', 'open')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (error) return null
+    return toDealLookupRow(data)
+  } catch {
+    return null
+  }
+}
+
+async function updateLeadDealWithQualification(
+  db: SupabaseClient,
+  args: {
+    deal: DealLookupRow
+    result: QualifyLeadResult
+    notes: string
+  },
+): Promise<boolean> {
+  const { deal, result, notes } = args
+  const hot = temperatureOf(result.score) === 'lead_caliente'
+  let nextStageId: string | null = null
+
+  // Auto-avance SOLO del deal de lead abierto que sigue en la primera
+  // etapa. Si un humano ya lo avanzó, o está ganado/perdido, no se toca.
+  if (hot && deal.status !== 'won' && deal.status !== 'lost' && deal.pipeline_id) {
+    const stages = await loadPipelineStages(db, deal.pipeline_id)
+    const firstStage = stages[0]
+    const qualifiedStage = stages.find((stage) => isQualifiedStageName(stage.name))
+    if (
+      firstStage &&
+      qualifiedStage &&
+      deal.stage_id === firstStage.id &&
+      qualifiedStage.id !== firstStage.id
+    ) {
+      nextStageId = qualifiedStage.id
+    }
+  }
+
+  const nowIso = new Date().toISOString()
+  const payload: Record<string, unknown> = {
+    notes,
+    ...structuredQualificationFields(result, nowIso),
+    updated_at: nowIso,
+  }
+  if (nextStageId) payload.stage_id = nextStageId
+
+  try {
+    const { error } = await db.from('deals').update(payload).eq('id', deal.id)
+    if (error) {
+      console.warn('[ai qualification] actualización de deal falló:', error)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.warn(
+      '[ai qualification] actualización de deal falló (best-effort):',
+      err instanceof Error ? err.message : err,
+    )
+    return false
+  }
+}
+
 /**
  * Aplica el efecto CRM de la calificación. SIEMPRE aplica la tag de
  * temperatura del contacto; el deal solo cuando la sugerencia lo pide.
  *
  * FIX 4 — respeta `result.sugerencia`:
- *   - 'tag'                        → solo tags, SIN deal (lead frío /
- *                                      informativo: no ensuciamos el
- *                                      pipeline con un deal que no amerita).
- *   - 'crear_deal'/'actualizar_deal'→ tags + deal.
+ *   - 'tag'                        → solo tags + historial, SIN deal.
+ *   - 'crear_deal'/'actualizar_deal'→ tags + historial + deal.
  *
- * El deal va al PIPELINE DEFAULT de la cuenta = el más antiguo
- * (created_at asc): no existe columna is_default en el schema y crear
- * pipelines acá excedería el mandato best-effort — sin pipeline, el deal
- * se saltea (las tags igual se aplican antes). Idempotencia por
- * (account_id, contact_id, title=LEAD_DEAL_TITLE) + unique partial index
- * (migración 070): segunda corrida actualiza notas, nunca duplica. value
- * SIEMPRE 0 (el valor real lo pone el equipo al calificar a mano). Nunca lanza.
+ * Persistencia estructurada (Phase 6):
+ *  - `deals.lead_score`, `deals.lead_temperature`, `deals.ai_qualified_at`
+ *    se actualizan en el deal (create/update) y `deals.notes` sigue
+ *    guardando el resumen legible por compatibilidad.
+ *  - Cada calificación inserta una fila en `lead_qualifications`
+ *    (best-effort, sin romper el flujo si falla).
+ *  - Default pipeline + stages se crean server-side si la cuenta aún no
+ *    abrió `/pipelines`.
+ *  - Lead caliente entra directo a la etapa "Calificado" (match
+ *    case/accent-insensitive) si existe; si no, a la primera. Un Lead
+ *    WhatsApp existente solo se mueve si sigue en la primera etapa y
+ *    está abierto (nunca retrocede ni toca ganados/perdidos).
+ *  - Si el contacto ya tiene un deal manual abierto, NO se crea otro
+ *    Lead WhatsApp: se actualizan los campos de calificación y el
+ *    historial sobre el deal manual más reciente, preservando su
+ *    título, notas y etapa humana.
+ *
+ * value SIEMPRE 0 en el deal de lead. Nunca lanza.
  */
 export async function createOrUpdateLeadDeal(
   db: SupabaseClient,
@@ -455,73 +770,117 @@ export async function createOrUpdateLeadDeal(
     })
 
     // FIX 4: respetar la sugerencia. 'tag' ⇒ el lead no amerita deal
-    // (frío / solo informativo): etiquetamos y cortamos acá. Solo
-    // 'crear_deal' / 'actualizar_deal' continúan al pipeline + deal.
+    // (frío / solo informativo): etiquetamos, registramos historial y
+    // cortamos acá. Solo 'crear_deal' / 'actualizar_deal' continúan al
+    // pipeline + deal.
     if (result.sugerencia === 'tag') {
-      return null
-    }
-
-    const { data: pipeline } = await db
-      .from('pipelines')
-      .select('id, user_id')
-      .eq('account_id', accountId)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle()
-    if (!pipeline) {
-      console.info(
-        `[ai qualification] la cuenta ${accountId} no tiene pipelines — deal omitido (tags aplicadas).`,
-      )
-      return null
-    }
-    const { data: stage } = await db
-      .from('pipeline_stages')
-      .select('id')
-      .eq('pipeline_id', pipeline.id)
-      .order('position', { ascending: true })
-      .limit(1)
-      .maybeSingle()
-    if (!stage) {
-      console.warn(
-        `[ai qualification] el pipeline ${pipeline.id} no tiene stages — deal omitido.`,
-      )
-      return null
-    }
-
-    const { data: existing, error: findErr } = await db
-      .from('deals')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('contact_id', contactId)
-      .eq('title', LEAD_DEAL_TITLE)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle()
-    if (findErr) {
-      console.warn('[ai qualification] búsqueda de deal existente falló:', findErr)
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: null,
+        result,
+      })
       return null
     }
 
     const notes = buildNotes(result)
+    const existing = await findLeadDeal(db, accountId, contactId)
     if (existing) {
-      const { error } = await db
-        .from('deals')
-        .update({ notes, updated_at: new Date().toISOString() })
-        .eq('id', existing.id)
-      if (error) {
-        console.warn('[ai qualification] actualización de deal falló:', error)
+      const ok = await updateLeadDealWithQualification(db, {
+        deal: existing,
+        result,
+        notes,
+      })
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: existing.id,
+        result,
+      })
+      return ok ? { dealId: existing.id, created: false } : null
+    }
+
+    // Dedupe con deals manuales abiertos: no duplicamos Lead WhatsApp.
+    const openDeal = await findOpenDealForContact(db, accountId, contactId)
+    if (openDeal) {
+      const nowIso = new Date().toISOString()
+      try {
+        const { error } = await db
+          .from('deals')
+          .update({
+            ...structuredQualificationFields(result, nowIso),
+            updated_at: nowIso,
+          })
+          .eq('id', openDeal.id)
+        if (error) {
+          console.warn('[ai qualification] actualización de deal manual falló:', error)
+          await recordQualificationHistory(db, {
+            accountId,
+            contactId,
+            conversationId,
+            dealId: openDeal.id,
+            result,
+          })
+          return null
+        }
+      } catch (err) {
+        console.warn(
+          '[ai qualification] actualización de deal manual falló (best-effort):',
+          err instanceof Error ? err.message : err,
+        )
+        await recordQualificationHistory(db, {
+          accountId,
+          contactId,
+          conversationId,
+          dealId: openDeal.id,
+          result,
+        })
         return null
       }
-      return { dealId: existing.id, created: false }
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: openDeal.id,
+        result,
+      })
+      return { dealId: openDeal.id, created: false }
     }
+
+    const pipelineSet = await ensureDefaultPipelineAndStages(db, {
+      accountId,
+      userId: acct.owner_user_id,
+    })
+    if (!pipelineSet || pipelineSet.stages.length === 0) {
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: null,
+        result,
+      })
+      return null
+    }
+
+    const firstStage = pipelineSet.stages[0]
+    const qualifiedStage = pipelineSet.stages.find((stage) =>
+      isQualifiedStageName(stage.name),
+    )
+    const targetStage =
+      temperature === 'lead_caliente' && qualifiedStage
+        ? qualifiedStage
+        : firstStage
+    const nowIso = new Date().toISOString()
 
     const { data: created, error: insErr } = await db
       .from('deals')
       .insert({
         account_id: accountId,
         user_id: acct.owner_user_id,
-        pipeline_id: pipeline.id,
-        stage_id: stage.id,
+        pipeline_id: pipelineSet.pipelineId,
+        stage_id: targetStage.id,
         contact_id: contactId,
         conversation_id: conversationId,
         title: LEAD_DEAL_TITLE,
@@ -529,36 +888,59 @@ export async function createOrUpdateLeadDeal(
         currency: acct.default_currency ?? 'USD',
         status: 'open',
         notes,
+        ...structuredQualificationFields(result, nowIso),
       })
       .select('id')
       .maybeSingle()
     if (insErr && (insErr as { code?: string }).code === '23505') {
       // Perdimos una carrera contra un dispatch concurrente
-      // (uq_deals_lead_whatsapp, migración 070): el deal ganador ya
+      // (uq_deals_lead_whatsapp, migración 082): el deal ganador ya
       // existe. Re-SELECT y lo actualizamos en vez de duplicar.
-      const { data: winner } = await db
-        .from('deals')
-        .select('id')
-        .eq('account_id', accountId)
-        .eq('contact_id', contactId)
-        .eq('title', LEAD_DEAL_TITLE)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle()
+      const winner = await findLeadDeal(db, accountId, contactId)
       if (winner) {
-        await db
-          .from('deals')
-          .update({ notes, updated_at: new Date().toISOString() })
-          .eq('id', winner.id)
+        await updateLeadDealWithQualification(db, {
+          deal: winner,
+          result,
+          notes,
+        })
+        await recordQualificationHistory(db, {
+          accountId,
+          contactId,
+          conversationId,
+          dealId: winner.id,
+          result,
+        })
         return { dealId: winner.id, created: false }
       }
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: null,
+        result,
+      })
       return null
     }
     if (insErr) {
       console.warn('[ai qualification] creación de deal falló:', insErr)
+      await recordQualificationHistory(db, {
+        accountId,
+        contactId,
+        conversationId,
+        dealId: null,
+        result,
+      })
       return null
     }
-    return { dealId: (created as { id?: string } | null)?.id ?? '', created: true }
+    const dealId = (created as { id?: string } | null)?.id ?? ''
+    await recordQualificationHistory(db, {
+      accountId,
+      contactId,
+      conversationId,
+      dealId: dealId || null,
+      result,
+    })
+    return { dealId, created: true }
   } catch (err) {
     console.warn(
       '[ai qualification] createOrUpdateLeadDeal falló (best-effort):',

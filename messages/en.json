@@ -986,6 +986,11 @@
       "won": "Won",
       "lost": "Lost"
     },
+    "temperature": {
+      "hot": "Hot",
+      "warm": "Warm",
+      "cold": "Cold"
+    },
     "form": {
       "editDeal": "Edit Deal",
       "newDeal": "New Deal",
@@ -1003,6 +1008,8 @@
       "unassigned": "Unassigned",
       "notes": "Notes",
       "notesPlaceholder": "Add notes...",
+      "aiQualification": "AI qualification",
+      "leadScore": "Score",
       "status": "Status",
       "markAsWon": "Mark as Won",
       "markAsLost": "Mark as Lost",

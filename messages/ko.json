@@ -986,6 +986,11 @@
       "won": "성사",
       "lost": "실패"
     },
+    "temperature": {
+      "hot": "관심 높음",
+      "warm": "관심 보통",
+      "cold": "관심 낮음"
+    },
     "form": {
       "editDeal": "딜 수정",
       "newDeal": "새 딜",
@@ -1003,6 +1008,8 @@
       "unassigned": "담당자 없음",
       "notes": "메모",
       "notesPlaceholder": "메모 추가...",
+      "aiQualification": "AI 자격 평가",
+      "leadScore": "점수",
       "status": "상태",
       "markAsWon": "성사로 표시",
       "markAsLost": "실패로 표시",

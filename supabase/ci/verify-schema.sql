@@ -1724,6 +1724,116 @@ BEGIN
     END LOOP;
   END;
 
+  -- 104: CRM qualification upgrades (structured fields + history).
+  DECLARE
+    v_crm_index text;
+  BEGIN
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'deals'
+        AND column_name IN ('lead_score', 'lead_temperature', 'ai_qualified_at')
+    ) <> 3 THEN
+      RAISE EXCEPTION 'deals qualification columns are missing — migration 104 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'deals_lead_score_range_check'
+        AND conrelid = 'public.deals'::regclass
+        AND pg_get_constraintdef(oid) ILIKE '%lead_score%'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'deals_lead_temperature_check'
+        AND conrelid = 'public.deals'::regclass
+        AND pg_get_constraintdef(oid) ILIKE '%lead_caliente%'
+    ) THEN
+      RAISE EXCEPTION 'deals qualification CHECK constraints are missing — migration 104 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND (
+        (table_name = 'pipelines' AND column_name = 'seed_key') OR
+        (table_name = 'pipeline_stages' AND column_name = 'seed_key')
+      )
+    ) <> 2 THEN
+      RAISE EXCEPTION 'default pipeline seed keys are missing — migration 104 did not apply';
+    END IF;
+
+    IF to_regclass('public.lead_qualifications') IS NULL THEN
+      RAISE EXCEPTION 'lead_qualifications table is missing — migration 104 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = 'lead_qualifications' AND c.relrowsecurity
+    ) THEN
+      RAISE EXCEPTION 'RLS is not enabled on lead_qualifications — migration 104 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'lead_qualifications'
+        AND cmd = 'SELECT' AND qual ILIKE '%is_account_member(account_id)%'
+    ) THEN
+      RAISE EXCEPTION 'lead_qualifications is missing its member SELECT policy — migration 104 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'lead_qualifications'
+        AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+    ) THEN
+      RAISE EXCEPTION 'lead_qualifications has a client write policy — migration 104 must keep writes service_role-only';
+    END IF;
+
+    IF has_table_privilege('anon', 'public.lead_qualifications', 'SELECT')
+       OR has_table_privilege('anon', 'public.lead_qualifications', 'INSERT')
+       OR has_table_privilege('anon', 'public.lead_qualifications', 'UPDATE')
+       OR has_table_privilege('anon', 'public.lead_qualifications', 'DELETE') THEN
+      RAISE EXCEPTION 'anon has privileges on lead_qualifications — migration 104 grants are wrong';
+    END IF;
+    IF NOT has_table_privilege('authenticated', 'public.lead_qualifications', 'SELECT')
+       OR has_table_privilege('authenticated', 'public.lead_qualifications', 'INSERT')
+       OR has_table_privilege('authenticated', 'public.lead_qualifications', 'UPDATE')
+       OR has_table_privilege('authenticated', 'public.lead_qualifications', 'DELETE') THEN
+      RAISE EXCEPTION 'authenticated privileges on lead_qualifications are wrong — migration 104 grants are wrong';
+    END IF;
+    IF NOT has_table_privilege('service_role', 'public.lead_qualifications', 'SELECT')
+       OR NOT has_table_privilege('service_role', 'public.lead_qualifications', 'INSERT')
+       OR NOT has_table_privilege('service_role', 'public.lead_qualifications', 'UPDATE')
+       OR NOT has_table_privilege('service_role', 'public.lead_qualifications', 'DELETE') THEN
+      RAISE EXCEPTION 'service_role lacks privileges on lead_qualifications — migration 104 grants are wrong';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'lead_qualifications_same_account'
+        AND tgrelid = 'public.lead_qualifications'::regclass
+    ) THEN
+      RAISE EXCEPTION 'lead_qualifications same-account trigger is missing — migration 104 did not apply';
+    END IF;
+
+    FOREACH v_crm_index IN ARRAY ARRAY[
+      'idx_deals_account_lead_temperature',
+      'idx_lead_qualifications_account_contact_created',
+      'idx_lead_qualifications_account_created',
+      'idx_lead_qualifications_deal',
+      'uq_pipelines_account_seed_key',
+      'uq_pipeline_stages_seed_key'
+    ] LOOP
+      IF to_regclass('public.' || v_crm_index) IS NULL THEN
+        RAISE EXCEPTION 'crm qualification index % is missing — migration 104 did not apply', v_crm_index;
+      END IF;
+    END LOOP;
+
+    IF lower(pg_get_functiondef('public.redeem_invitation(text)'::regprocedure))
+      NOT LIKE '%from lead_qualifications where account_id = v_old_account_id%' THEN
+      RAISE EXCEPTION 'redeem_invitation data-guard is missing lead_qualifications — migration 104 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
