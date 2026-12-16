@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { CalendarClock } from 'lucide-react';
 
+import { RequireModule } from '@/components/auth/require-module';
+import { RequireRole } from '@/components/auth/require-role';
 import { cn } from '@/lib/utils';
 import {
   RAIL_GROUPS,
@@ -32,6 +36,7 @@ export function SettingsRail({
   hints?: Partial<Record<SettingsSection, ReactNode>>;
 }) {
   const t = useTranslations('Settings');
+  const tScheduling = useTranslations('Scheduling.settings');
   const activeRef = useRef<HTMLButtonElement>(null);
 
   // When horizontal (mobile), keep the active chip in view. On desktop
@@ -103,6 +108,19 @@ export function SettingsRail({
                 </button>
               );
             })}
+            {group === 'workspace' ? (
+              <RequireModule module="scheduling">
+                <RequireRole min="admin">
+                  <Link
+                    href="/settings/scheduling"
+                    className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:w-full"
+                  >
+                    <CalendarClock className="size-4 shrink-0" />
+                    <span className="flex-1">{tScheduling('title')}</span>
+                  </Link>
+                </RequireRole>
+              </RequireModule>
+            ) : null}
           </div>
         );
       })}

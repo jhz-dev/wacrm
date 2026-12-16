@@ -112,6 +112,16 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
     expect(res.headers.get("location")).toBeNull();
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
   });
+
+  it("passes through for a signed-in user on /agenda", async () => {
+    mockUser = { id: "user-1" };
+
+    const res = await middleware(
+      new NextRequest("https://app.test/agenda"),
+    );
+
+    expect(res.headers.get("location")).toBeNull();
+  });
 });
 
 describe("middleware — every dashboard route requires a session", () => {
@@ -127,6 +137,7 @@ describe("middleware — every dashboard route requires a session", () => {
 
   it("finds the dashboard route group", () => {
     expect(dashboardRoutes).toContain("/dashboard");
+    expect(dashboardRoutes).toContain("/agenda");
   });
 
   it.each(dashboardRoutes)("redirects a signed-out visitor from %s to /login", async (route) => {
