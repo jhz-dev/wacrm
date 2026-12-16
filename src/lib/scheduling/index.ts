@@ -11,6 +11,7 @@ export * from "./services";
 export * from "./staff";
 export * from "./availability";
 export * from "./booking";
+export * from "./deposits";
 export * from "./gate";
 export * from "./reminders";
 export * from "./portal-token";

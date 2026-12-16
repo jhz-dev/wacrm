@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isValidTimeZone } from "./time";
 import {
+  DEFAULT_DEPOSIT_HOLD_MINUTES,
   DEFAULT_SCHEDULING_TIMEZONE,
   type SchedulingSettings,
   type SchedulingSettingsInput,
@@ -19,6 +20,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: ResolvedSettings = {
   min_notice_min: 60,
   max_future_days: 60,
   hold_ttl_min: 10,
+  deposit_hold_minutes: DEFAULT_DEPOSIT_HOLD_MINUTES,
   reminders_enabled: true,
   reminder_offsets_min: [1440, 120],
   reminder_template_name: null,
@@ -79,6 +81,13 @@ export function validateSchedulingSettings(
   }
   if (!isInt(merged.hold_ttl_min) || merged.hold_ttl_min < 1 || merged.hold_ttl_min > 30) {
     errors.push("El TTL de hold debe estar entre 1 y 30 minutos.");
+  }
+  if (
+    !isInt(merged.deposit_hold_minutes) ||
+    merged.deposit_hold_minutes < 5 ||
+    merged.deposit_hold_minutes > 1440
+  ) {
+    errors.push("El tiempo de espera del abono debe estar entre 5 y 1440 minutos.");
   }
   if (
     !Array.isArray(merged.reminder_offsets_min) ||

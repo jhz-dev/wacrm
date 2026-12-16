@@ -353,6 +353,7 @@ export function withAvailabilityDefaults(
     min_notice_min: settings.min_notice_min ?? 60,
     max_future_days: settings.max_future_days ?? 60,
     hold_ttl_min: settings.hold_ttl_min ?? 10,
+    deposit_hold_minutes: settings.deposit_hold_minutes ?? 30,
     reminders_enabled: settings.reminders_enabled ?? true,
     reminder_offsets_min: settings.reminder_offsets_min ?? [1440, 120],
     reminder_template_name: settings.reminder_template_name ?? null,

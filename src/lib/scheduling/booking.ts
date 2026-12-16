@@ -14,6 +14,13 @@ import {
   computeAvailability,
   AVAILABILITY_ERROR_MESSAGES,
 } from "./availability";
+import {
+  computeDepositAmountCents,
+  createDepositPaymentLink,
+  expirePendingDepositAppointment,
+  isDepositCheckoutAvailable,
+  type DepositDeps,
+} from "./deposits";
 import { getSchedulingSettings } from "./settings";
 import { listSchedulingStaff } from "./staff";
 import {
@@ -66,6 +73,10 @@ export const SCHEDULING_ERROR_MESSAGES: Record<BookingErrorCode, string> = {
   invalid_reason: "El motivo de cancelación es demasiado largo.",
   classes_not_supported:
     "Las citas con cupo para clases no están disponibles todavía.",
+  deposit_unavailable:
+    "Este servicio requiere un abono y el cobro en línea no está disponible en este momento; comunícate con el negocio.",
+  deposit_link_failed:
+    "No se pudo generar el enlace de pago del abono; la cita no quedó reservada. Intenta de nuevo o comunícate con el negocio.",
   calendar_unavailable:
     "La agenda externa del profesional no está disponible; intenta otro horario o profesional.",
   outside_availability: "El horario solicitado está fuera de la disponibilidad.",
@@ -197,11 +208,69 @@ export async function createHold(
   };
 }
 
+interface ServiceDepositLookup {
+  id: string;
+  name: string;
+  price_cents: number | null;
+  deposit_required?: boolean | null;
+  deposit_type?: string | null;
+  deposit_value?: number | null;
+}
+
+async function loadServiceDepositLookup(
+  db: SupabaseClient,
+  accountId: string,
+  serviceId: string,
+): Promise<
+  | { ok: true; service: ServiceDepositLookup | null }
+  | { ok: false }
+> {
+  const { data, error } = await db
+    .from("scheduling_services")
+    .select("id, name, price_cents, deposit_required, deposit_type, deposit_value")
+    .eq("account_id", accountId)
+    .eq("id", serviceId)
+    .maybeSingle();
+  if (error) {
+    console.error("[scheduling] service deposit lookup failed:", error.code);
+    return { ok: false };
+  }
+  return { ok: true, service: (data as ServiceDepositLookup | null) ?? null };
+}
+
+export interface BookAppointmentArgsWithDeposits extends BookAppointmentArgs {
+  depositDeps?: DepositDeps;
+}
+
 export async function bookAppointment(
   db: SupabaseClient,
-  args: BookAppointmentArgs,
+  args: BookAppointmentArgsWithDeposits,
 ): Promise<BookAppointmentResult> {
   const now = args.now ?? new Date();
+  const serviceLookup = await loadServiceDepositLookup(
+    db,
+    args.accountId,
+    args.serviceId,
+  );
+  if (!serviceLookup.ok) return failure("conflict");
+  const service = serviceLookup.service;
+
+  let depositChecked = false;
+  if (service?.deposit_required === true) {
+    const expectedDeposit = computeDepositAmountCents({
+      depositType: service.deposit_type,
+      depositValue: service.deposit_value,
+      priceCents: service.price_cents,
+    });
+    if (expectedDeposit === null) return failure("deposit_unavailable");
+    const available = await isDepositCheckoutAvailable(
+      args.accountId,
+      args.depositDeps,
+    );
+    if (!available) return failure("deposit_unavailable");
+    depositChecked = true;
+  }
+
   const { data, error } = await db.rpc("scheduling_book_appointment", {
     p_account_id: args.accountId,
     p_contact_id: args.contactId,
@@ -231,13 +300,20 @@ export async function bookAppointment(
     service_id: string | null;
     staff_id: string | null;
     price_cents: number | null;
+    deposit_amount_cents: number | null;
   }>(data);
   if (!row) return failure("conflict");
   if (!row.ok) return failure(row.error_code ?? "conflict");
   if (!row.appointment_id) return failure("conflict");
+  const status = (row.status ?? "confirmed") as AppointmentStatus;
+  if (status === "expired") return failure("hold_expired");
+  if (status !== "confirmed" && status !== "pending_payment") {
+    return failure("invalid_status");
+  }
+
   const booked: BookedAppointment = {
     appointmentId: row.appointment_id,
-    status: (row.status ?? "confirmed") as AppointmentStatus,
+    status,
     expiresAt: normalizeIso(row.expires_at),
     startsAt: row.starts_at ?? args.startsAt,
     endsAt: row.ends_at ?? "",
@@ -245,7 +321,63 @@ export async function bookAppointment(
     serviceId: row.service_id ?? args.serviceId,
     staffId: row.staff_id ?? args.staffId,
     priceCents: row.price_cents ?? null,
+    depositAmountCents: row.deposit_amount_cents ?? null,
+    depositPaymentLinkId: null,
   };
+  if (status !== "pending_payment") return { ok: true, ...booked };
+
+  // Deposit path: fail-closed gate (also covers a service edited to
+  // require a deposit between the lookup and the RPC), then create the
+  // Wompi link. Link failure frees the exact slot just reserved.
+  const depositAmount = booked.depositAmountCents ??
+    computeDepositAmountCents({
+      depositType: service?.deposit_type,
+      depositValue: service?.deposit_value,
+      priceCents: booked.priceCents,
+    });
+  if (depositAmount === null || depositAmount <= 0) {
+    await expirePendingDepositAppointment(db, {
+      accountId: args.accountId,
+      appointmentId: row.appointment_id,
+      now,
+    });
+    return failure("deposit_unavailable");
+  }
+  if (!depositChecked) {
+    const available = await isDepositCheckoutAvailable(
+      args.accountId,
+      args.depositDeps,
+    );
+    if (!available) {
+      await expirePendingDepositAppointment(db, {
+        accountId: args.accountId,
+        appointmentId: row.appointment_id,
+        now,
+      });
+      return failure("deposit_unavailable");
+    }
+  }
+  const linkResult = await createDepositPaymentLink(db, {
+    accountId: args.accountId,
+    appointmentId: row.appointment_id,
+    contactId: args.contactId,
+    conversationId: args.conversationId ?? null,
+    serviceName: service?.name ?? "",
+    amountCents: depositAmount,
+    source: args.source,
+    now,
+    deps: args.depositDeps,
+  });
+  if (!linkResult.ok) {
+    await expirePendingDepositAppointment(db, {
+      accountId: args.accountId,
+      appointmentId: row.appointment_id,
+      now,
+    });
+    return failure(linkResult.errorCode);
+  }
+  booked.depositPaymentLinkId = linkResult.linkId;
+  booked.depositAmountCents = depositAmount;
   return { ok: true, ...booked };
 }
 

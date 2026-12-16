@@ -3375,7 +3375,9 @@
         "range_too_long": "The date range is too long.",
         "query_failed": "Could not query availability.",
         "rule_not_found": "Availability rule not found.",
-        "time_off_not_found": "Time-off block not found."
+        "time_off_not_found": "Time-off block not found.",
+        "deposit_unavailable": "This service requires a deposit and online payment is unavailable right now; please contact the business.",
+        "deposit_link_failed": "The deposit payment link could not be generated, so the appointment was not booked. Try again or contact the business."
       },
       "portal": {
         "notConfigured": "The self-service portal is not configured.",
@@ -3648,7 +3650,8 @@
       "saveFailed": "We could not save the payment link. Please try again",
       "loadFailed": "We could not load the payment links",
       "linkDescription": "Payment for {name}",
-      "chatMessage": "Here is your payment link: {url}"
+      "chatMessage": "Here is your payment link: {url}",
+      "appointmentNotFound": "The appointment does not exist in this account."
     },
     "webhook": {
       "paidTitle": "Payment received",
@@ -3775,7 +3778,10 @@
       "toastRescheduled": "Appointment rescheduled",
       "toastCancelled": "Appointment cancelled",
       "toastCompleted": "Appointment marked as completed",
-      "toastNoShow": "Appointment marked as no-show"
+      "toastNoShow": "Appointment marked as no-show",
+      "depositLabel": "Deposit: {amount}",
+      "depositPaid": "Paid",
+      "depositPending": "Pending"
     },
     "appointment": {
       "newTitle": "New appointment",
@@ -3887,13 +3893,25 @@
         "activeLabel": "Active service",
         "staffLabel": "Staff who can take this service",
         "staffEmpty": "No staff members yet. Add staff under Team & schedules.",
+        "depositRequiredLabel": "Requires deposit",
+        "depositHint": "The customer pays a deposit through Wompi before the appointment is confirmed.",
+        "depositTypeLabel": "Deposit type",
+        "depositTypes": {
+          "fixed": "Fixed amount (COP)",
+          "percent": "Percentage of price"
+        },
+        "depositValueFixedLabel": "Fixed deposit (COP)",
+        "depositValuePercentLabel": "Price percentage (%)",
+        "depositValueFixedPlaceholder": "e.g. 20000",
+        "depositSummary": "Deposit: {value}",
         "validation": {
           "name": "Enter a name between 1 and 120 characters.",
           "description": "Description can be up to 1000 characters.",
           "duration": "Duration must be between 5 and 480 minutes.",
           "buffers": "Buffers must be whole numbers between 0 and 120 minutes.",
           "price": "Enter a valid COP amount.",
-          "locationText": "Location details can be up to 300 characters."
+          "locationText": "Location details can be up to 300 characters.",
+          "deposit": "Enter a valid deposit (fixed amount above 0 or percent between 1 and 100 with a service price)."
         },
         "inactiveLabel": "Inactive service"
       },
@@ -4005,6 +4023,8 @@
         "saving": "Saving…",
         "saved": "Policies saved",
         "errorGeneric": "We couldn't save policies.",
+        "depositHoldLabel": "Deposit hold (minutes)",
+        "depositHoldHint": "How long the slot is held while the customer pays the deposit (5 to 1440 minutes).",
         "validation": {
           "timezone": "Enter a valid IANA timezone (e.g. America/Bogota).",
           "slotInterval": "Slot interval must be between 5 and 60 minutes.",
@@ -4015,7 +4035,8 @@
           "templateName": "Template name can be up to 120 characters.",
           "cancellationWindow": "Cancellation window must be between 0 and 168 hours.",
           "rescheduleWindow": "Rescheduling window must be between 0 and 168 hours.",
-          "policyText": "Policy text can be up to 1000 characters."
+          "policyText": "Policy text can be up to 1000 characters.",
+          "depositHold": "Deposit hold must be between 5 and 1440 minutes."
         }
       },
       "calendars": {
@@ -4106,7 +4127,20 @@
       "unavailableBody": "Online self-service is not available right now. Please contact the business.",
       "disabledTitle": "Online self-service is turned off",
       "disabledBody": "This business is not accepting changes through the portal. Contact them directly.",
-      "errorGeneric": "We couldn't complete the action. Please try again or contact the business."
+      "errorGeneric": "We couldn't complete the action. Please try again or contact the business.",
+      "pendingPaymentTitle": "Your appointment is pending payment",
+      "pendingPaymentBody": "Pay the deposit using the link we sent you on WhatsApp to confirm your appointment.",
+      "pendingPaymentBodyAmount": "Pay the {amount} deposit using the link we sent you on WhatsApp to confirm your appointment.",
+      "depositLabel": "Deposit",
+      "depositPaid": "Paid",
+      "depositPending": "Pending"
+    },
+    "notifications": {
+      "defaultServiceName": "Service",
+      "depositPaidTitle": "Deposit received",
+      "depositPaidBody": "The {service} appointment was confirmed with a deposit of {amount}.",
+      "depositLateTitle": "Late deposit payment",
+      "depositLateBody": "A deposit payment of {amount} arrived for an expired or cancelled appointment. It was not confirmed automatically; check Wompi to decide whether to refund or reopen the appointment."
     }
   }
 }

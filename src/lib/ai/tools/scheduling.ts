@@ -525,6 +525,14 @@ function mapBookingFailure(code: string): SchedulingToolResult {
       return fail(
         `${base} Ofrece otro profesional u horario, o pide que una persona del equipo ayude.`,
       )
+    case 'deposit_unavailable':
+      return fail(
+        `${base} No afirmes que la cita quedó agendada; informa al cliente que el abono en línea no está disponible y ofrece que una persona del equipo ayude.`,
+      )
+    case 'deposit_link_failed':
+      return fail(
+        `${base} No afirmes que la cita quedó agendada; ofrece que una persona del equipo ayude o reintenta.`,
+      )
     case 'not_found':
       return fail(
         'La cita no existe o no está disponible para este contacto; no se realizó ningún cambio.',
@@ -764,7 +772,7 @@ async function handleListServices(
           : {}),
         modalidad: MODALITY_LABELS[service.location_mode] ?? 'otro',
         ...(location ? { ubicacion: location } : {}),
-        requiere_abono: false,
+        requiere_abono: service.deposit_required === true,
       }
     })
 
@@ -1012,6 +1020,7 @@ async function handleBookAppointment(
     notes,
     idempotencyKey,
     now,
+    ...(deps.env ? { depositDeps: { env: deps.env } } : {}),
   })
   if (!result.ok) return mapBookingFailure(result.errorCode)
 
@@ -1045,6 +1054,7 @@ async function handleBookAppointment(
     startsAt: resultStartsAt,
     timezone: resultTimezone,
     priceCents: result.priceCents,
+    depositAmountCents: result.depositAmountCents,
     policyText: settings.cancellation_policy_text,
     status: result.status,
     portalUrl,
@@ -1073,7 +1083,7 @@ async function handleBookAppointment(
   return {
     ok: true,
     appointment_id: result.appointmentId,
-    status: pending ? 'pending_payment' : 'confirmed',
+    status: result.status,
     servicio: serviceName,
     staff_name: staffName,
     starts_at: resultStartsAt,

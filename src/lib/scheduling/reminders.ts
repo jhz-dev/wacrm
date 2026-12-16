@@ -865,16 +865,21 @@ export async function processDueReminders(
 // Stale holds expiry for the cron (all accounts, bounded batch)
 // ------------------------------------------------------------
 
-export async function expireStaleHoldsForCron(
+export interface HoldExpiryCounters {
+  expired_holds: number;
+  deposits_expired: number;
+}
+
+export async function expireStaleHoldsForCronDetailed(
   db: SupabaseClient,
   options: { now?: Date; limit?: number } = {},
-): Promise<number> {
+): Promise<HoldExpiryCounters> {
   const now = options.now ?? new Date();
   const limit = Math.max(1, options.limit ?? 200);
   const nowIso = now.toISOString();
   const { data, error } = await db
     .from("appointments")
-    .select("id, account_id")
+    .select("id, account_id, status")
     .in("status", ["held", "pending_payment"])
     .lte("hold_expires_at", nowIso)
     .limit(limit);
@@ -883,11 +888,12 @@ export async function expireStaleHoldsForCron(
       "[scheduling] due holds lookup failed:",
       JSON.stringify({ code: error.code }),
     );
-    return 0;
+    return { expired_holds: 0, deposits_expired: 0 };
   }
   const rows = (Array.isArray(data) ? data : []) as Array<{
     id?: unknown;
     account_id?: unknown;
+    status?: unknown;
   }>;
   const dueIds = rows
     .map((row) => (typeof row.id === "string" ? row.id : null))
@@ -899,11 +905,27 @@ export async function expireStaleHoldsForCron(
         .filter((id): id is string => id !== null),
     ),
   ];
+  const depositDueByAccount = new Map<string, number>();
+  for (const row of rows) {
+    if (
+      typeof row.account_id === "string" &&
+      row.status === "pending_payment"
+    ) {
+      depositDueByAccount.set(
+        row.account_id,
+        (depositDueByAccount.get(row.account_id) ?? 0) + 1,
+      );
+    }
+  }
   let expired = 0;
+  let depositsExpired = 0;
   for (const accountId of accountIds) {
     const result = await expireStaleHolds(db, { accountId, now });
     if (result.ok) {
       expired += result.expired;
+      if (result.expired > 0) {
+        depositsExpired += depositDueByAccount.get(accountId) ?? 0;
+      }
     } else {
       console.error(
         "[scheduling] expire stale holds failed:",
@@ -924,7 +946,15 @@ export async function expireStaleHoldsForCron(
       );
     }
   }
-  return expired;
+  return { expired_holds: expired, deposits_expired: depositsExpired };
+}
+
+export async function expireStaleHoldsForCron(
+  db: SupabaseClient,
+  options: { now?: Date; limit?: number } = {},
+): Promise<number> {
+  const counters = await expireStaleHoldsForCronDetailed(db, options);
+  return counters.expired_holds;
 }
 
 export type { AppointmentReminder };

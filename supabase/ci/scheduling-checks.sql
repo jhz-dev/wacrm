@@ -592,4 +592,152 @@ BEGIN
 END;
 $$;
 
+-- 100: deposit booking (pending_payment), hold TTL, percent floor,
+-- exclusion still blocks pending_payment, timeout expiry frees slot.
+DO $$
+DECLARE
+  v_a UUID := current_setting('ci.account_a')::uuid;
+  v_contact UUID := 'c2000000-0000-4000-8000-00000000000a';
+  v_conv UUID := 'd2000000-0000-4000-8000-00000000000a';
+  v_service_fixed UUID := '51000000-0000-4000-8000-0000000000a3';
+  v_service_percent UUID := '51000000-0000-4000-8000-0000000000a4';
+  v_staff UUID := '52000000-0000-4000-8000-0000000000a1';
+  v_today DATE := (now() AT TIME ZONE 'America/Bogota')::date;
+  v_date DATE := v_today + 19;
+  v_start TIMESTAMPTZ;
+  v_start2 TIMESTAMPTZ;
+  v_ok BOOLEAN;
+  v_err TEXT;
+  v_appt_id UUID;
+  v_appt_id2 UUID;
+  v_status TEXT;
+  v_deposit INTEGER;
+  v_expires TIMESTAMPTZ;
+  v_count INTEGER;
+  v_reason TEXT;
+  v_cal_at TIMESTAMPTZ;
+BEGIN
+  v_start := (v_date::timestamp + time '09:00') AT TIME ZONE 'America/Bogota';
+  v_start2 := (v_date::timestamp + time '10:00') AT TIME ZONE 'America/Bogota';
+
+  UPDATE scheduling_settings SET deposit_hold_minutes = 45 WHERE account_id = v_a;
+
+  INSERT INTO scheduling_services (
+    id, account_id, name, duration_min, capacity, price_cents,
+    deposit_required, deposit_type, deposit_value
+  ) VALUES
+    (v_service_fixed, v_a, 'Consulta abono fijo', 60, 1, 5000000, true, 'fixed', 2000000),
+    (v_service_percent, v_a, 'Consulta abono %', 60, 1, 999999, true, 'percent', 15);
+
+  INSERT INTO scheduling_service_staff (account_id, service_id, staff_id)
+  VALUES (v_a, v_service_fixed, v_staff), (v_a, v_service_percent, v_staff);
+
+  -- Direct book with fixed deposit → pending_payment, no reminders,
+  -- booked event pre-marked calendar-processed, 45-min hold TTL.
+  SELECT ok, error_code, appointment_id, status, expires_at, deposit_amount_cents
+    INTO v_ok, v_err, v_appt_id, v_status, v_expires, v_deposit
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_service_fixed, v_staff, v_start, NULL, 'human',
+    NULL, '97000000-0000-4000-8000-000000000001', now()
+  );
+  IF NOT v_ok OR v_err IS NOT NULL OR v_status <> 'pending_payment'
+     OR v_deposit <> 2000000 OR v_expires IS NULL THEN
+    RAISE EXCEPTION 'deposit book failed: ok=% err=% status=% dep=% exp=%',
+      v_ok, v_err, v_status, v_deposit, v_expires;
+  END IF;
+  IF v_expires <= now() + interval '40 minutes'
+     OR v_expires > now() + interval '50 minutes' THEN
+    RAISE EXCEPTION 'deposit hold TTL did not honor deposit_hold_minutes=45 (%)', v_expires;
+  END IF;
+
+  SELECT count(*) INTO v_count FROM appointment_reminders WHERE appointment_id = v_appt_id;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'pending_payment deposit created % reminders (expected 0)', v_count;
+  END IF;
+  SELECT calendar_processed_at INTO v_cal_at FROM appointment_events
+  WHERE appointment_id = v_appt_id AND event_type = 'booked';
+  IF v_cal_at IS NULL THEN
+    RAISE EXCEPTION 'pending_payment booked event should not be in calendar outbox';
+  END IF;
+
+  -- pending_payment still blocks the slot via exclusion constraint.
+  SELECT ok, error_code INTO v_ok, v_err
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_service_fixed, v_staff, v_start, NULL, 'human',
+    NULL, '97000000-0000-4000-8000-000000000002', now()
+  );
+  IF v_ok OR v_err <> 'slot_taken' THEN
+    RAISE EXCEPTION 'pending_payment did not block slot (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  -- Idempotent replay returns the same pending appointment + deposit snapshot.
+  SELECT ok, error_code, appointment_id, status, deposit_amount_cents
+    INTO v_ok, v_err, v_appt_id2, v_status, v_deposit
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_service_fixed, v_staff, v_start, NULL, 'human',
+    NULL, '97000000-0000-4000-8000-000000000001', now()
+  );
+  IF NOT v_ok OR v_appt_id2 <> v_appt_id OR v_status <> 'pending_payment'
+     OR v_deposit <> 2000000 THEN
+    RAISE EXCEPTION 'deposit book replay failed';
+  END IF;
+
+  -- Percent floor: 999999 * 15 / 100 = 149999 (floor).
+  SELECT ok, error_code, appointment_id, status, deposit_amount_cents
+    INTO v_ok, v_err, v_appt_id2, v_status, v_deposit
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_service_percent, v_staff, v_start2, NULL, 'ai',
+    NULL, '97000000-0000-4000-8000-000000000003', now()
+  );
+  IF NOT v_ok OR v_status <> 'pending_payment' OR v_deposit <> 149999 THEN
+    RAISE EXCEPTION 'percent deposit failed (ok=%, err=%, dep=%)', v_ok, v_err, v_deposit;
+  END IF;
+
+  -- Expire pending_payment → deposit_timeout event + freed slot.
+  UPDATE appointments SET hold_expires_at = now() - interval '1 minute'
+  WHERE id = v_appt_id;
+  SELECT public.scheduling_expire_stale_holds(v_a, v_staff, now()) INTO v_count;
+  IF v_count < 1 THEN
+    RAISE EXCEPTION 'deposit expiry did not expire pending_payment';
+  END IF;
+  SELECT status, cancel_reason INTO v_status, v_reason
+  FROM appointments WHERE id = v_appt_id;
+  IF v_status <> 'expired' OR v_reason <> 'deposit_timeout' THEN
+    RAISE EXCEPTION 'expired deposit status/reason = %/%', v_status, v_reason;
+  END IF;
+  SELECT payload ->> 'reason' INTO v_reason FROM appointment_events
+  WHERE appointment_id = v_appt_id AND event_type = 'expired'
+  ORDER BY created_at DESC LIMIT 1;
+  IF v_reason <> 'deposit_timeout' THEN
+    RAISE EXCEPTION 'expired deposit event reason = %', v_reason;
+  END IF;
+
+  SELECT ok, error_code, appointment_id INTO v_ok, v_err, v_appt_id2
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_service_fixed, v_staff, v_start, NULL, 'human',
+    NULL, '97000000-0000-4000-8000-000000000004', now()
+  );
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'deposit expired slot was not freed: %', v_err;
+  END IF;
+
+  -- Deposit CHECK constraints reject inconsistent configurations.
+  BEGIN
+    INSERT INTO scheduling_services (account_id, name, duration_min, deposit_required)
+    VALUES (v_a, 'Abono inválido', 30, true);
+    RAISE EXCEPTION 'deposit_required without value was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO scheduling_services (
+      account_id, name, duration_min, deposit_required, deposit_type, deposit_value
+    ) VALUES (v_a, 'Abono % inválido', 30, true, 'percent', 150);
+    RAISE EXCEPTION 'percent deposit > 100 was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  RAISE NOTICE 'scheduling deposit functional checks passed';
+END;
+$$;
+
 ROLLBACK;

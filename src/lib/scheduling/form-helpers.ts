@@ -13,7 +13,7 @@ import {
   parseLocalTimeString,
   timeStringToMinutes,
 } from "./time";
-import type { LocationMode, TimeOffKind } from "./types";
+import type { DepositType, LocationMode, TimeOffKind } from "./types";
 
 export type ParsePriceResult =
   | { ok: true; cents: number | null }
@@ -93,6 +93,9 @@ export interface ServiceFormFields {
   price: string;
   locationMode: LocationMode;
   locationText: string;
+  depositRequired: boolean;
+  depositType: DepositType;
+  depositValue: string;
 }
 
 export type ServiceFieldError =
@@ -101,7 +104,8 @@ export type ServiceFieldError =
   | "duration"
   | "buffers"
   | "price"
-  | "locationText";
+  | "locationText"
+  | "deposit";
 
 function parseIntStrict(raw: string): number | null {
   const trimmed = raw.trim();
@@ -112,7 +116,15 @@ function parseIntStrict(raw: string): number | null {
 
 export function validateServiceFields(
   fields: ServiceFormFields,
-): { ok: true; priceCents: number | null } | { ok: false; errors: ServiceFieldError[] } {
+):
+  | {
+      ok: true;
+      priceCents: number | null;
+      depositRequired: boolean;
+      depositType: DepositType;
+      depositValue: number | null;
+    }
+  | { ok: false; errors: ServiceFieldError[] } {
   const errors: ServiceFieldError[] = [];
   const name = fields.name.trim();
   if (name.length < 1 || name.length > 120) errors.push("name");
@@ -134,8 +146,42 @@ export function validateServiceFields(
   const price = parsePriceInput(fields.price);
   if (!price.ok) errors.push("price");
   if (fields.locationText.length > 300) errors.push("locationText");
+
+  const depositType: DepositType = fields.depositType;
+  if (depositType !== "fixed" && depositType !== "percent") {
+    errors.push("deposit");
+  }
+  let depositValue: number | null = null;
+  if (fields.depositRequired) {
+    if (depositType === "fixed") {
+      const parsed = parsePriceInput(fields.depositValue);
+      if (!parsed.ok || parsed.cents === null || parsed.cents <= 0) {
+        errors.push("deposit");
+      } else {
+        depositValue = parsed.cents;
+      }
+    } else {
+      const pct = parseIntStrict(fields.depositValue);
+      if (pct === null || pct < 1 || pct > 100) {
+        errors.push("deposit");
+      } else if (!price.ok || price.cents === null || price.cents <= 0) {
+        errors.push("deposit");
+      } else if (Math.floor((price.cents * pct) / 100) <= 0) {
+        errors.push("deposit");
+      } else {
+        depositValue = pct;
+      }
+    }
+  }
+
   if (errors.length > 0 || !price.ok) return { ok: false, errors };
-  return { ok: true, priceCents: price.cents };
+  return {
+    ok: true,
+    priceCents: price.cents,
+    depositRequired: fields.depositRequired,
+    depositType,
+    depositValue: fields.depositRequired ? depositValue : null,
+  };
 }
 
 export interface StaffFormFields {
@@ -221,6 +267,7 @@ export interface PolicyFormFields {
   minNoticeMin: string;
   maxFutureDays: string;
   holdTtlMin: string;
+  depositHoldMin: string;
   reminderOffsets: string;
   reminderTemplateName: string;
   reminderTemplateLanguage: string;
@@ -235,6 +282,7 @@ export type PolicyFieldError =
   | "minNotice"
   | "maxFuture"
   | "holdTtl"
+  | "depositHold"
   | "offsets"
   | "templateName"
   | "cancellationWindow"
@@ -258,6 +306,10 @@ export function validatePolicyFields(
   }
   const holdTtl = parseIntStrict(fields.holdTtlMin);
   if (holdTtl === null || holdTtl < 1 || holdTtl > 30) errors.push("holdTtl");
+  const depositHold = parseIntStrict(fields.depositHoldMin);
+  if (depositHold === null || depositHold < 5 || depositHold > 1440) {
+    errors.push("depositHold");
+  }
   const offsets = parseReminderOffsets(fields.reminderOffsets);
   if (offsets === null) errors.push("offsets");
   if (fields.reminderTemplateName.trim().length > 120) errors.push("templateName");

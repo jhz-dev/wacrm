@@ -50,6 +50,7 @@ export interface AppointmentMessageDetails {
   startsAt: string;
   timezone: string;
   priceCents?: number | null;
+  depositAmountCents?: number | null;
   policyText?: string | null;
   status?: AppointmentStatus;
   /** Signed self-service portal URL (present only when portal is enabled + configured). */
@@ -91,6 +92,13 @@ export function buildBookingConfirmationMessage(
     ? "⏳ Tu cita quedó reservada pendiente de pago."
     : "✅ Tu cita quedó confirmada.";
   const lines = [header, ...summaryLines(details)];
+  if (
+    pending &&
+    details.depositAmountCents !== null &&
+    details.depositAmountCents !== undefined
+  ) {
+    lines.push(`Abono: ${formatCopFromCents(details.depositAmountCents)}`);
+  }
   if (pending) {
     lines.push("Para confirmar tu cita paga el abono.");
   }

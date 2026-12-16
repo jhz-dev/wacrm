@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type {
+  DepositType,
   LocationMode,
   SchedulingService,
   SchedulingServiceInput,
@@ -24,7 +25,12 @@ export interface NormalizedServiceFields {
   color: string | null;
   sort_order: number;
   capacity: number;
+  deposit_required: boolean;
+  deposit_type: DepositType;
+  deposit_value: number | null;
 }
+
+const DEPOSIT_TYPES: readonly DepositType[] = ["fixed", "percent"];
 
 const LOCATION_MODES: readonly LocationMode[] = [
   "in_person",
@@ -55,6 +61,9 @@ export function validateServiceInput(
   const locationText = input.location_text ?? null;
   const color = input.color ?? null;
   const sortOrder = input.sort_order ?? 0;
+  const depositRequired = input.deposit_required ?? false;
+  const depositType = input.deposit_type ?? "fixed";
+  const rawDepositValue = input.deposit_value ?? null;
   const errors: string[] = [];
 
   if (name.length < 1 || name.length > 120) {
@@ -94,6 +103,31 @@ export function validateServiceInput(
   if (!isInt(sortOrder)) {
     errors.push("El orden debe ser un número entero.");
   }
+  if (!DEPOSIT_TYPES.includes(depositType)) {
+    errors.push("El tipo de abono debe ser fijo o porcentual.");
+  }
+  let depositValue: number | null = null;
+  if (depositRequired) {
+    if (depositType === "fixed") {
+      if (!isInt(rawDepositValue) || rawDepositValue <= 0) {
+        errors.push("El abono fijo debe ser un entero positivo en centavos.");
+      } else {
+        depositValue = rawDepositValue;
+      }
+    } else if (depositType === "percent") {
+      if (!isInt(rawDepositValue) || rawDepositValue < 1 || rawDepositValue > 100) {
+        errors.push("El abono porcentual debe estar entre 1 y 100.");
+      } else if (!isInt(price) || price <= 0) {
+        errors.push("El servicio debe tener un precio mayor a 0 para usar abono porcentual.");
+      } else if (Math.floor((price * rawDepositValue) / 100) <= 0) {
+        errors.push("El abono porcentual debe resultar mayor a 0.");
+      } else {
+        depositValue = rawDepositValue;
+      }
+    }
+  } else if (rawDepositValue !== null && (!isInt(rawDepositValue) || rawDepositValue <= 0)) {
+    errors.push("El valor del abono debe ser un entero positivo.");
+  }
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -111,6 +145,9 @@ export function validateServiceInput(
       color,
       sort_order: sortOrder as number,
       capacity: capacity as number,
+      deposit_required: depositRequired,
+      deposit_type: depositType,
+      deposit_value: depositRequired ? depositValue : null,
     },
   };
 }

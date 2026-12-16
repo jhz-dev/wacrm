@@ -3375,7 +3375,9 @@
         "range_too_long": "날짜 범위가 너무 깁니다.",
         "query_failed": "가용 시간을 조회하지 못했습니다.",
         "rule_not_found": "가용 시간 규칙을 찾을 수 없습니다.",
-        "time_off_not_found": "차단 시간을 찾을 수 없습니다."
+        "time_off_not_found": "차단 시간을 찾을 수 없습니다.",
+        "deposit_unavailable": "이 서비스는 보증금이 필요하지만 현재 온라인 결제를 사용할 수 없습니다. 업체에 문의하세요.",
+        "deposit_link_failed": "보증금 결제 링크를 생성하지 못해 예약이 되지 않았습니다. 다시 시도하거나 업체에 문의하세요."
       },
       "portal": {
         "notConfigured": "셀프 서비스 포털이 설정되지 않았습니다.",
@@ -3648,7 +3650,8 @@
       "saveFailed": "결제 링크를 저장하지 못했습니다. 다시 시도하세요",
       "loadFailed": "결제 링크를 불러오지 못했습니다",
       "linkDescription": "{name} 결제",
-      "chatMessage": "결제 링크를 보내드립니다: {url}"
+      "chatMessage": "결제 링크를 보내드립니다: {url}",
+      "appointmentNotFound": "이 계정에 예약이 없습니다."
     },
     "webhook": {
       "paidTitle": "결제 수신",
@@ -3775,7 +3778,10 @@
       "toastRescheduled": "예약 일정이 변경되었습니다",
       "toastCancelled": "예약이 취소되었습니다",
       "toastCompleted": "예약이 완료로 표시되었습니다",
-      "toastNoShow": "예약이 노쇼로 표시되었습니다"
+      "toastNoShow": "예약이 노쇼로 표시되었습니다",
+      "depositLabel": "보증금: {amount}",
+      "depositPaid": "결제 완료",
+      "depositPending": "대기 중"
     },
     "appointment": {
       "newTitle": "새 예약",
@@ -3887,13 +3893,25 @@
         "activeLabel": "활성 서비스",
         "staffLabel": "이 서비스를 담당할 수 있는 직원",
         "staffEmpty": "직원이 없습니다. 팀 및 일정에서 추가하세요.",
+        "depositRequiredLabel": "보증금 필요",
+        "depositHint": "예약 확정 전에 고객이 Wompi로 보증금을 결제합니다.",
+        "depositTypeLabel": "보증금 유형",
+        "depositTypes": {
+          "fixed": "고정 금액 (COP)",
+          "percent": "가격 비율"
+        },
+        "depositValueFixedLabel": "고정 보증금 (COP)",
+        "depositValuePercentLabel": "가격 비율 (%)",
+        "depositValueFixedPlaceholder": "예: 20000",
+        "depositSummary": "보증금: {value}",
         "validation": {
           "name": "1~120자의 이름을 입력하세요.",
           "description": "설명은 최대 1000자까지 입력할 수 있습니다.",
           "duration": "소요 시간은 5~480분이어야 합니다.",
           "buffers": "버퍼는 0~120분 사이의 정수여야 합니다.",
           "price": "유효한 COP 금액을 입력하세요.",
-          "locationText": "장소 정보는 최대 300자까지 입력할 수 있습니다."
+          "locationText": "장소 정보는 최대 300자까지 입력할 수 있습니다.",
+          "deposit": "유효한 보증금을 입력하세요 (0보다 큰 고정 금액 또는 서비스 가격이 있는 경우 1~100 사이 비율)."
         },
         "inactiveLabel": "비활성 서비스"
       },
@@ -4005,6 +4023,8 @@
         "saving": "저장 중…",
         "saved": "정책이 저장되었습니다",
         "errorGeneric": "정책을 저장하지 못했습니다.",
+        "depositHoldLabel": "보증금 대기 시간(분)",
+        "depositHoldHint": "고객이 보증금을 결제하는 동안 시간대를 유지하는 시간입니다(5~1440분).",
         "validation": {
           "timezone": "유효한 IANA 시간대를 입력하세요(예: America/Bogota).",
           "slotInterval": "슬롯 간격은 5~60분이어야 합니다.",
@@ -4015,7 +4035,8 @@
           "templateName": "템플릿 이름은 최대 120자까지 입력할 수 있습니다.",
           "cancellationWindow": "취소 가능 기한은 0~168시간이어야 합니다.",
           "rescheduleWindow": "일정 변경 기한은 0~168시간이어야 합니다.",
-          "policyText": "정책 텍스트는 최대 1000자까지 입력할 수 있습니다."
+          "policyText": "정책 텍스트는 최대 1000자까지 입력할 수 있습니다.",
+          "depositHold": "보증금 대기 시간은 5~1440분이어야 합니다."
         }
       },
       "calendars": {
@@ -4106,7 +4127,20 @@
       "unavailableBody": "현재 온라인 셀프 서비스를 사용할 수 없습니다. 업체에 문의하세요.",
       "disabledTitle": "온라인 셀프 서비스가 꺼져 있습니다",
       "disabledBody": "이 업체는 포털을 통한 변경을 받지 않습니다. 직접 문의하세요.",
-      "errorGeneric": "작업을 완료하지 못했습니다. 다시 시도하거나 업체에 문의하세요."
+      "errorGeneric": "작업을 완료하지 못했습니다. 다시 시도하거나 업체에 문의하세요.",
+      "pendingPaymentTitle": "예약이 결제 대기 중입니다",
+      "pendingPaymentBody": "예약을 확정하려면 WhatsApp으로 보낸 링크에서 보증금을 결제하세요.",
+      "pendingPaymentBodyAmount": "예약을 확정하려면 WhatsApp으로 보낸 링크에서 {amount} 보증금을 결제하세요.",
+      "depositLabel": "보증금",
+      "depositPaid": "결제 완료",
+      "depositPending": "대기 중"
+    },
+    "notifications": {
+      "defaultServiceName": "서비스",
+      "depositPaidTitle": "보증금 입금",
+      "depositPaidBody": "{service} 예약이 {amount} 보증금으로 확정되었습니다.",
+      "depositLateTitle": "보증금 지연 결제",
+      "depositLateBody": "만료되었거나 취소된 예약에 {amount} 보증금 결제가 도착했습니다. 자동으로 확정하지 않았습니다. Wompi에서 환불 또는 예약 재개 여부를 확인하세요."
     }
   }
 }

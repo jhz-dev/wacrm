@@ -3375,7 +3375,9 @@
         "range_too_long": "El rango de fechas es demasiado largo.",
         "query_failed": "No se pudo consultar la disponibilidad.",
         "rule_not_found": "Horario no encontrado.",
-        "time_off_not_found": "Bloqueo no encontrado."
+        "time_off_not_found": "Bloqueo no encontrado.",
+        "deposit_unavailable": "Este servicio requiere un abono y el cobro en línea no está disponible en este momento; comunícate con el negocio.",
+        "deposit_link_failed": "No se pudo generar el enlace de pago del abono; la cita no quedó reservada. Intenta de nuevo o comunícate con el negocio."
       },
       "portal": {
         "notConfigured": "El portal de autogestión no está configurado.",
@@ -3648,7 +3650,8 @@
       "saveFailed": "No pudimos guardar el link de pago. Intentá de nuevo",
       "loadFailed": "No pudimos cargar los links de pago",
       "linkDescription": "Pago de {name}",
-      "chatMessage": "Te compartimos tu link de pago: {url}"
+      "chatMessage": "Te compartimos tu link de pago: {url}",
+      "appointmentNotFound": "La cita no existe en esta cuenta."
     },
     "webhook": {
       "paidTitle": "Pago recibido",
@@ -3775,7 +3778,10 @@
       "toastRescheduled": "Cita reagendada",
       "toastCancelled": "Cita cancelada",
       "toastCompleted": "Cita marcada como completada",
-      "toastNoShow": "Cita marcada como no asistió"
+      "toastNoShow": "Cita marcada como no asistió",
+      "depositLabel": "Abono: {amount}",
+      "depositPaid": "Pagado",
+      "depositPending": "Pendiente"
     },
     "appointment": {
       "newTitle": "Nueva cita",
@@ -3887,13 +3893,25 @@
         "activeLabel": "Servicio activo",
         "staffLabel": "Profesionales que pueden atender este servicio",
         "staffEmpty": "Todavía no hay profesionales. Agregalos en Equipo y horarios.",
+        "depositRequiredLabel": "Requiere abono",
+        "depositHint": "El cliente paga un abono por Wompi antes de confirmar la cita.",
+        "depositTypeLabel": "Tipo de abono",
+        "depositTypes": {
+          "fixed": "Monto fijo (COP)",
+          "percent": "Porcentaje del precio"
+        },
+        "depositValueFixedLabel": "Abono fijo (COP)",
+        "depositValuePercentLabel": "Porcentaje del precio (%)",
+        "depositValueFixedPlaceholder": "Ej.: 20000",
+        "depositSummary": "Abono: {value}",
         "validation": {
           "name": "Ingresá un nombre de 1 a 120 caracteres.",
           "description": "La descripción puede tener hasta 1000 caracteres.",
           "duration": "La duración debe estar entre 5 y 480 minutos.",
           "buffers": "Los buffers deben ser enteros entre 0 y 120 minutos.",
           "price": "Ingresá un monto válido en COP.",
-          "locationText": "Los detalles de ubicación pueden tener hasta 300 caracteres."
+          "locationText": "Los detalles de ubicación pueden tener hasta 300 caracteres.",
+          "deposit": "Ingresá un abono válido (monto fijo mayor a 0 o porcentaje entre 1 y 100 con precio del servicio)."
         },
         "inactiveLabel": "Servicio inactivo"
       },
@@ -4005,6 +4023,8 @@
         "saving": "Guardando…",
         "saved": "Políticas guardadas",
         "errorGeneric": "No pudimos guardar las políticas.",
+        "depositHoldLabel": "Espera del abono (minutos)",
+        "depositHoldHint": "Tiempo que se reserva el horario mientras el cliente paga el abono (5 a 1440 minutos).",
         "validation": {
           "timezone": "Ingresá una zona horaria IANA válida (ej. America/Bogota).",
           "slotInterval": "El intervalo de slots debe estar entre 5 y 60 minutos.",
@@ -4015,7 +4035,8 @@
           "templateName": "El nombre de la plantilla puede tener hasta 120 caracteres.",
           "cancellationWindow": "La ventana de cancelación debe estar entre 0 y 168 horas.",
           "rescheduleWindow": "La ventana de reagendamiento debe estar entre 0 y 168 horas.",
-          "policyText": "La política puede tener hasta 1000 caracteres."
+          "policyText": "La política puede tener hasta 1000 caracteres.",
+          "depositHold": "El tiempo de espera del abono debe estar entre 5 y 1440 minutos."
         }
       },
       "calendars": {
@@ -4106,7 +4127,20 @@
       "unavailableBody": "La autogestión en línea no está disponible en este momento. Comunicate con el negocio.",
       "disabledTitle": "La autogestión en línea está desactivada",
       "disabledBody": "Este negocio no acepta cambios por el portal. Contactalo directamente.",
-      "errorGeneric": "No pudimos completar la acción. Probá de nuevo o comunicate con el negocio."
+      "errorGeneric": "No pudimos completar la acción. Probá de nuevo o comunicate con el negocio.",
+      "pendingPaymentTitle": "Tu cita está pendiente de pago",
+      "pendingPaymentBody": "Paga el abono con el enlace que te enviamos por WhatsApp para confirmar tu cita.",
+      "pendingPaymentBodyAmount": "Paga el abono de {amount} con el enlace que te enviamos por WhatsApp para confirmar tu cita.",
+      "depositLabel": "Abono",
+      "depositPaid": "Pagado",
+      "depositPending": "Pendiente"
+    },
+    "notifications": {
+      "defaultServiceName": "Servicio",
+      "depositPaidTitle": "Abono recibido",
+      "depositPaidBody": "Se confirmó la cita de {service} con un abono de {amount}.",
+      "depositLateTitle": "Pago de abono fuera de tiempo",
+      "depositLateBody": "Llegó un pago de abono por {amount} para una cita ya expirada o cancelada. No se confirmó automáticamente; revisa en Wompi si corresponde reembolsar o reabrir la cita."
     }
   }
 }

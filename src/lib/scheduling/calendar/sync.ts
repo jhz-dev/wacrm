@@ -7,7 +7,7 @@
 //   - calendar_busy_blocks (ranges only, unique per external event)
 //
 // Outbox: appointment_events rows with event_type booked/rescheduled/
-// cancelled are claimed atomically (attempts bump + lease), processed
+// cancelled/deposit_paid are claimed atomically (attempts bump + lease), processed
 // in bounded batches, retried with bounded exponential backoff (max 5
 // attempts) and finally marked failed. Google auth failures mark the
 // integration needs_reauth (fail-closed availability + UI warning).
@@ -70,6 +70,7 @@ export const CALENDAR_OUTBOX_EVENT_TYPES = [
   "booked",
   "rescheduled",
   "cancelled",
+  "deposit_paid",
 ] as const;
 
 export interface CalendarIntegrationRow {
@@ -1117,7 +1118,7 @@ async function processSingleOutboxEvent(
     return "synced";
   }
 
-  // --- Booked / rescheduled: insert or patch mirror event ---
+  // --- Booked / rescheduled / deposit_paid: insert or patch mirror event ---
   if (appointment.status !== "confirmed" && appointment.status !== "pending_payment") {
     await markOutboxProcessed(db, event, nowIso, null);
     return "skipped";

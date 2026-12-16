@@ -1243,6 +1243,79 @@ BEGIN
     END IF;
   END;
 
+  -- 100: deposit configuration, appointment deposit fields, ledger link.
+  DECLARE
+    v_col record;
+    v_dep_checks int;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'scheduling_settings.deposit_hold_minutes',
+        'scheduling_services.deposit_required',
+        'scheduling_services.deposit_type',
+        'scheduling_services.deposit_value',
+        'appointments.deposit_amount_cents',
+        'appointments.deposit_payment_link_id',
+        'appointments.deposit_paid_at',
+        'payment_links.appointment_id'
+      ]) AS c(col)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.columns ic
+        WHERE ic.table_schema = 'public'
+          AND ic.table_name = split_part(c.col, '.', 1)
+          AND ic.column_name = split_part(c.col, '.', 2)
+      )
+    ) THEN
+      RAISE EXCEPTION 'a scheduling deposit column is missing — migration 100 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'scheduling_settings_deposit_hold_minutes_check'
+        AND conrelid = 'public.scheduling_settings'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'scheduling_services_deposit_config_check'
+        AND conrelid = 'public.scheduling_services'::regclass
+        AND pg_get_constraintdef(oid) ILIKE '%percent%'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'appointments_deposit_amount_positive_check'
+        AND conrelid = 'public.appointments'::regclass
+    ) THEN
+      RAISE EXCEPTION 'a scheduling deposit CHECK constraint is missing — migration 100 did not apply';
+    END IF;
+
+    IF to_regclass('public.idx_payment_links_account_appointment') IS NULL THEN
+      RAISE EXCEPTION 'idx_payment_links_account_appointment is missing — migration 100 did not apply';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'appointments_deposit_link_same_account')
+       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'payment_links_appointment_same_account') THEN
+      RAISE EXCEPTION 'scheduling deposit same-account triggers are missing — migration 100 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.scheduling_book_appointment(uuid,uuid,uuid,uuid,uuid,timestamptz,uuid,text,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%pending_payment%'
+       OR pg_get_functiondef('public.scheduling_book_appointment(uuid,uuid,uuid,uuid,uuid,timestamptz,uuid,text,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%deposit_amount_cents%'
+       OR pg_get_functiondef('public.scheduling_book_appointment(uuid,uuid,uuid,uuid,uuid,timestamptz,uuid,text,text,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%deposit_unavailable%'
+       OR pg_get_functiondef('public.scheduling_expire_stale_holds(uuid,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%deposit_timeout%' THEN
+      RAISE EXCEPTION 'scheduling deposit RPC logic is missing — migration 100 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'notifications_type_check'
+        AND conrelid = 'public.notifications'::regclass
+        AND pg_get_constraintdef(oid) ILIKE '%scheduling_deposit_paid%'
+        AND pg_get_constraintdef(oid) ILIKE '%scheduling_deposit_late%'
+    ) THEN
+      RAISE EXCEPTION 'notifications type check lacks scheduling deposit types — migration 100 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

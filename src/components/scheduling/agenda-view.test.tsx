@@ -41,6 +41,9 @@ const service: SchedulingService = {
   color: null,
   sort_order: 0,
   capacity: 1,
+  deposit_required: false,
+  deposit_type: "fixed" as const,
+  deposit_value: null,
   created_by: null,
 };
 
@@ -76,6 +79,9 @@ function makeAppointment(
     notes: null,
     price_cents: 9000000,
     hold_expires_at: null,
+    deposit_amount_cents: null,
+    deposit_payment_link_id: null,
+    deposit_paid_at: null,
     idempotency_key: null,
     reschedule_count: 0,
     cancelled_at: null,

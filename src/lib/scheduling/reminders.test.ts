@@ -21,6 +21,7 @@ import {
   computeReminderSchedule,
   deliverReminder,
   expireStaleHoldsForCron,
+  expireStaleHoldsForCronDetailed,
   hasOpenServiceWindow,
   processDueReminders,
   reminderRetryDelayMs,
@@ -48,6 +49,7 @@ const SETTINGS = {
   min_notice_min: 60,
   max_future_days: 60,
   hold_ttl_min: 10,
+  deposit_hold_minutes: 30,
   reminders_enabled: true,
   reminder_offsets_min: [1440, 120],
   reminder_template_name: null as string | null,
@@ -589,5 +591,33 @@ describe("deliverReminder + expireStaleHoldsForCron", () => {
     );
     // The unrelated confirmed appointment's reminder was not touched.
     expect(reminders.find((r) => r.id === REMINDER)?.status).toBe("pending");
+  });
+
+  it("detailed cron expiry separates deposits_expired from held holds", async () => {
+    const tables = baseTables();
+    tables.appointments.push(
+      {
+        id: "88888888-8888-4888-8888-888888888888",
+        account_id: ACCOUNT,
+        status: "held",
+        hold_expires_at: new Date(NOW.getTime() - 60_000).toISOString(),
+      },
+      {
+        id: "99999999-9999-4999-8999-999999999999",
+        account_id: ACCOUNT,
+        status: "pending_payment",
+        hold_expires_at: new Date(NOW.getTime() - 60_000).toISOString(),
+      },
+    );
+    const db = createFakeDb(tables);
+    (db as unknown as { rpc: unknown }).rpc = vi.fn(async () => ({
+      data: 2,
+      error: null,
+    }));
+    await expect(
+      expireStaleHoldsForCronDetailed(db as unknown as SupabaseClient, {
+        now: NOW,
+      }),
+    ).resolves.toEqual({ expired_holds: 2, deposits_expired: 1 });
   });
 });

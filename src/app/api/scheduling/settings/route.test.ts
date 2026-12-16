@@ -117,6 +117,7 @@ describe("PATCH /api/scheduling/settings", () => {
       slotIntervalMin: 20,
       reminder_offsets_min: [1440, 60],
       portalEnabled: false,
+      depositHoldMinutes: 45,
     });
     expect(res.status).toBe(200);
     expect(h.upsertCalls[0]).toEqual({
@@ -126,6 +127,7 @@ describe("PATCH /api/scheduling/settings", () => {
         slot_interval_min: 20,
         reminder_offsets_min: [1440, 60],
         portal_enabled: false,
+        deposit_hold_minutes: 45,
       },
     });
   });

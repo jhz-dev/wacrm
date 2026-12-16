@@ -136,6 +136,27 @@ describe("GET /api/scheduling/services/[id]", () => {
   });
 });
 
+describe("PATCH /api/scheduling/services/[id] — deposit fields", () => {
+  it("parses deposit patch fields", async () => {
+    const res = await patch({
+      deposit_required: true,
+      deposit_type: "fixed",
+      deposit_value: 2000000,
+    });
+    expect(res.status).toBe(200);
+    expect(h.updateCalls[0]).toMatchObject({
+      patch: {
+        deposit_required: true,
+        deposit_type: "fixed",
+        deposit_value: 2000000,
+      },
+    });
+    expect(
+      (await patch({ deposit_value: "mucho" })).status,
+    ).toBe(400);
+  });
+});
+
 describe("PATCH /api/scheduling/services/[id]", () => {
   it("fails closed without session, role, module or kill switch", async () => {
     await expectSchedulingGateDenials(h, () => patch({ name: "X" }), "admin");

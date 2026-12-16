@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { hasMinRole } from "@/lib/auth/roles";
 import { getDateLocale } from "@/i18n/date-locale";
 import {
+  formatCopFromCents,
   getAgendaRange,
   getAgendaRangeInstants,
   groupAppointmentsByDate,
@@ -156,6 +157,21 @@ export function AgendaDayGroups({
                             timezone: appointmentTimezone,
                           })}
                         </p>
+                        {appointment.deposit_amount_cents !== null &&
+                        appointment.deposit_amount_cents !== undefined ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {t("agenda.depositLabel", {
+                              amount:
+                                formatCopFromCents(
+                                  appointment.deposit_amount_cents,
+                                ) ?? "",
+                            })}{" "}
+                            ·{" "}
+                            {appointment.deposit_paid_at
+                              ? t("agenda.depositPaid")
+                              : t("agenda.depositPending")}
+                          </p>
+                        ) : null}
                       </div>
                       {canManage ? (
                         <div

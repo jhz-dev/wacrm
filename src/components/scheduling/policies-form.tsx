@@ -34,6 +34,7 @@ export function PoliciesForm({ settings, onSaved }: PoliciesFormProps) {
     minNoticeMin: String(settings.min_notice_min),
     maxFutureDays: String(settings.max_future_days),
     holdTtlMin: String(settings.hold_ttl_min),
+    depositHoldMin: String(settings.deposit_hold_minutes),
     reminderOffsets: settings.reminder_offsets_min.join(", "),
     reminderTemplateName: settings.reminder_template_name ?? "",
     reminderTemplateLanguage: settings.reminder_template_language ?? "",
@@ -80,6 +81,7 @@ export function PoliciesForm({ settings, onSaved }: PoliciesFormProps) {
         min_notice_min: Number(fields.minNoticeMin),
         max_future_days: Number(fields.maxFutureDays),
         hold_ttl_min: Number(fields.holdTtlMin),
+        deposit_hold_minutes: Number(fields.depositHoldMin),
         reminders_enabled: remindersEnabled,
         reminder_offsets_min: validation.offsets,
         reminder_template_name: fields.reminderTemplateName.trim() || null,
@@ -178,6 +180,24 @@ export function PoliciesForm({ settings, onSaved }: PoliciesFormProps) {
               value={fields.holdTtlMin}
               onChange={(event) => update("holdTtlMin", event.target.value)}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-deposit-hold">
+              {t("policies.depositHoldLabel")}
+            </Label>
+            <Input
+              id="policy-deposit-hold"
+              type="number"
+              min={5}
+              max={1440}
+              value={fields.depositHoldMin}
+              onChange={(event) =>
+                update("depositHoldMin", event.target.value)
+              }
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("policies.depositHoldHint")}
+            </p>
           </div>
         </div>
       </section>

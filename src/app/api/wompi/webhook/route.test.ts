@@ -42,6 +42,14 @@ const h = vi.hoisted(() => ({
   conversations: [] as Record<string, unknown>[],
   accounts: [] as Record<string, unknown>[],
   notifications: [] as Record<string, unknown>[],
+  // ---- rama depósitos de agendamiento (S6) ----
+  appointments: [] as Record<string, unknown>[],
+  appointmentEvents: [] as Record<string, unknown>[],
+  appointmentReminders: [] as Record<string, unknown>[],
+  schedulingSettings: [] as Record<string, unknown>[],
+  schedulingServices: [] as Record<string, unknown>[],
+  schedulingStaff: [] as Record<string, unknown>[],
+  calendarIntegrations: [] as Record<string, unknown>[],
   // ---- rama add-on packs (migración 094) ----
   addonPurchases: [] as Record<string, unknown>[],
   addonUpdates: [] as { id: unknown; patch: Record<string, unknown> }[],
@@ -123,17 +131,21 @@ vi.mock("@/lib/billing/admin-client", () => ({
         const filters: [string, unknown][] = [];
         let op: "select" | "update" | "insert" = "select";
         let patch: Record<string, unknown> = {};
-        let insertRow: Record<string, unknown> | null = null;
+        let insertRows: Record<string, unknown>[] = [];
         const matches = () =>
           rows.filter((r) => filters.every(([c, v]) => r[c] === v));
         const execute = () => {
           if (op === "insert") {
-            const row = {
-              id: `gen-${rows.length + 1}`,
-              ...insertRow,
-            } as Record<string, unknown>;
-            rows.push(row);
-            return { data: [{ ...row }], error: null };
+            let first: Record<string, unknown> | null = null;
+            for (const insertRow of insertRows) {
+              const row = {
+                id: `gen-${rows.length + 1}`,
+                ...insertRow,
+              } as Record<string, unknown>;
+              rows.push(row);
+              if (!first) first = { ...row };
+            }
+            return { data: first ? [first] : [], error: null };
           }
           if (op === "update") {
             if (table === "payment_links" && h.failLinkUpdate) {
@@ -159,9 +171,14 @@ vi.mock("@/lib/billing/admin-client", () => ({
             patch = p;
             return builder;
           },
-          insert: (r: Record<string, unknown>) => {
+          insert: (r: Record<string, unknown> | Record<string, unknown>[]) => {
             op = "insert";
-            insertRow = r;
+            insertRows = Array.isArray(r) ? r : [r];
+            return builder;
+          },
+          upsert: (r: Record<string, unknown> | Record<string, unknown>[]) => {
+            op = "insert";
+            insertRows = Array.isArray(r) ? r : [r];
             return builder;
           },
           maybeSingle: async () => {
@@ -193,6 +210,27 @@ vi.mock("@/lib/billing/admin-client", () => ({
       if (table === "conversations") return tracked(table, h.conversations, []);
       if (table === "accounts") return tracked(table, h.accounts, []);
       if (table === "notifications") return tracked(table, h.notifications, []);
+      if (table === "appointments") {
+        return tracked(table, h.appointments, []);
+      }
+      if (table === "appointment_events") {
+        return tracked(table, h.appointmentEvents, []);
+      }
+      if (table === "appointment_reminders") {
+        return tracked(table, h.appointmentReminders, []);
+      }
+      if (table === "scheduling_settings") {
+        return tracked(table, h.schedulingSettings, []);
+      }
+      if (table === "scheduling_services") {
+        return tracked(table, h.schedulingServices, []);
+      }
+      if (table === "scheduling_staff") {
+        return tracked(table, h.schedulingStaff, []);
+      }
+      if (table === "calendar_integrations") {
+        return tracked(table, h.calendarIntegrations, []);
+      }
       if (table === "ai_addon_purchases") {
         return tracked(table, h.addonPurchases, h.addonUpdates);
       }
@@ -424,6 +462,13 @@ beforeEach(() => {
   h.failLinkUpdate = false;
   h.throwLinkSelect = null;
   h.notifications = [];
+  h.appointments = [];
+  h.appointmentEvents = [];
+  h.appointmentReminders = [];
+  h.schedulingSettings = [];
+  h.schedulingServices = [];
+  h.schedulingStaff = [];
+  h.calendarIntegrations = [];
   h.addonPurchases = [];
   h.addonUpdates = [];
   h.rpcCalls = [];
@@ -1424,5 +1469,241 @@ describe("POST /api/wompi/webhook — SIN rate limit (T6.2)", () => {
       "utf8",
     );
     expect(source).not.toMatch(/checkRateLimit|rateLimitResponse|RATE_LIMITS/);
+  });
+});
+
+describe("POST /api/wompi/webhook — depósitos de agendamiento (S6)", () => {
+  const APPT_ID = "a0000000-0000-4000-8000-000000000001";
+  const APPT_B_ID = "a0000000-0000-4000-8000-000000000002";
+
+  function setupDeposit(overrides: Record<string, unknown> = {}) {
+    h.paymentLinks[0] = {
+      ...h.paymentLinks[0],
+      deal_id: null,
+      appointment_id: APPT_ID,
+      name: "Abono: Consulta",
+      amount_cents: 2_000_000,
+    };
+    h.appointments = [
+      {
+        id: APPT_ID,
+        account_id: "acc-byoa-a",
+        contact_id: "c-1",
+        conversation_id: "conv-1",
+        service_id: "svc-1",
+        staff_id: "st-1",
+        starts_at: "2030-01-04T15:00:00Z",
+        ends_at: "2030-01-04T16:00:00Z",
+        timezone: "America/Bogota",
+        status: "pending_payment",
+        price_cents: 5_000_000,
+        deposit_amount_cents: 2_000_000,
+        deposit_payment_link_id: null,
+        deposit_paid_at: null,
+        hold_expires_at: "2026-12-18T12:30:00Z",
+        ...overrides,
+      },
+    ];
+    h.appointmentEvents = [];
+    h.appointmentReminders = [];
+    h.schedulingSettings = [
+      {
+        account_id: "acc-byoa-a",
+        timezone: "America/Bogota",
+        reminders_enabled: true,
+        reminder_offsets_min: [1440, 120],
+        reminder_template_name: null,
+        reminder_template_language: null,
+        cancellation_policy_text: null,
+        portal_enabled: true,
+      },
+    ];
+    h.schedulingServices = [
+      { id: "svc-1", account_id: "acc-byoa-a", name: "Consulta" },
+    ];
+    h.schedulingStaff = [
+      { id: "st-1", account_id: "acc-byoa-a", name: "Ana" },
+    ];
+    h.calendarIntegrations = [];
+  }
+
+  function depositEvent(
+    overrides: Record<string, unknown> = {},
+    secret = SECRET_BYOA_A,
+  ) {
+    return signedEvent(
+      byoaTxn({
+        id: "txn-dep-1",
+        payment_link_id: "gwlink-A",
+        amount_in_cents: 2_000_000,
+        ...overrides,
+      }),
+      "transaction.updated",
+      secret,
+    );
+  }
+
+  it("APPROVED confirma la cita, audita, programa recordatorios, avisa y NO toca deals", async () => {
+    setupDeposit();
+    const res = await postEvent(depositEvent());
+    expect(res.status).toBe(200);
+
+    expect(h.paymentLinks[0].status).toBe("paid");
+    expect(h.appointments[0]).toMatchObject({
+      status: "confirmed",
+      hold_expires_at: null,
+      deposit_payment_link_id: "pl-1",
+      calendar_sync_status: "not_applicable",
+    });
+    expect(h.appointments[0].deposit_paid_at).toBeTruthy();
+
+    // No corre la rama genérica de cobranza.
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.deals.find((d) => d.id === "d-1")?.status).toBe("open");
+    expect(h.usageCalls).toEqual([["acc-byoa-a", "appointments"]]);
+    expect(h.sendCalls).toHaveLength(1);
+    const text = String(h.sendCalls[0].params.contentText);
+    expect(text).toContain("Tu cita quedó confirmada");
+    expect(text).toContain("Consulta");
+    expect(text).not.toMatch(/Confirmamos tu pago/);
+
+    const types = h.appointmentEvents.map((e) => e.event_type);
+    expect(types).toContain("deposit_paid");
+    expect(h.appointmentReminders).toHaveLength(2);
+    expect(h.appointmentReminders.every((r) => r.status === "pending")).toBe(
+      true,
+    );
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      account_id: "acc-byoa-a",
+      user_id: "owner-a",
+      type: "scheduling_deposit_paid",
+    });
+  });
+
+  it("APPROVED con calendario conectado deja el outbox pendiente", async () => {
+    setupDeposit();
+    h.calendarIntegrations = [
+      {
+        id: "cal-1",
+        account_id: "acc-byoa-a",
+        staff_id: "st-1",
+        status: "connected",
+      },
+    ];
+    const res = await postEvent(depositEvent({ id: "txn-dep-cal" }));
+    expect(res.status).toBe(200);
+    expect(h.appointments[0].status).toBe("confirmed");
+    expect(h.appointments[0].calendar_sync_status).toBe("pending");
+    const depositPaid = h.appointmentEvents.find(
+      (e) => e.event_type === "deposit_paid",
+    );
+    expect(depositPaid).toBeTruthy();
+    // El evento deposit_paid no queda marcado como procesado de calendario.
+    expect(depositPaid?.calendar_processed_at ?? null).toBeNull();
+  });
+
+  it("webhook APPROVED duplicado → un solo conjunto de efectos", async () => {
+    setupDeposit();
+    const ev = depositEvent();
+    await postEvent(ev);
+    await postEvent(ev);
+    expect(h.appointmentEvents.filter((e) => e.event_type === "deposit_paid")).toHaveLength(1);
+    expect(h.usageCalls).toEqual([["acc-byoa-a", "appointments"]]);
+    expect(h.sendCalls).toHaveLength(1);
+    expect(h.notifications).toHaveLength(1);
+  });
+
+  it("DECLINED mantiene la cita en pending_payment y el link open", async () => {
+    setupDeposit();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await postEvent(
+      depositEvent({ id: "txn-dep-2", status: "DECLINED" }),
+    );
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("open");
+    expect(h.appointments[0].status).toBe("pending_payment");
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    expect(h.appointmentEvents).toHaveLength(0);
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it("pago tardío sobre cita expirada → CRÍTICO SCHEDULING_DEPOSIT_LATE + owner, sin confirmar ni reembolsar", async () => {
+    setupDeposit({
+      status: "expired",
+      hold_expires_at: null,
+      cancel_reason: "deposit_timeout",
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await postEvent(depositEvent({ id: "txn-dep-3" }));
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("paid");
+    expect(h.appointments[0].status).toBe("expired");
+    expect(h.appointments[0].deposit_paid_at).toBeNull();
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+    expect(
+      h.appointmentEvents.some((e) => e.event_type === "deposit_late_paid"),
+    ).toBe(true);
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      type: "scheduling_deposit_late",
+      account_id: "acc-byoa-a",
+      user_id: "owner-a",
+    });
+    const critical = errSpy.mock.calls.some((c) => {
+      const joined = c.map(String).join(" ");
+      return (
+        joined.includes("SCHEDULING_DEPOSIT_LATE") && joined.includes(APPT_ID)
+      );
+    });
+    expect(critical).toBe(true);
+  });
+
+  it("pago tardío sobre cita cancelada tampoco reactiva", async () => {
+    setupDeposit({ status: "cancelled", hold_expires_at: null });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await postEvent(depositEvent({ id: "txn-dep-cancel" }));
+    expect(res.status).toBe(200);
+    expect(h.appointments[0].status).toBe("cancelled");
+    expect(h.sendCalls).toHaveLength(0);
+    expect(
+      errSpy.mock.calls.some((c) =>
+        c.some((arg) => String(arg).includes("SCHEDULING_DEPOSIT_LATE")),
+      ),
+    ).toBe(true);
+  });
+
+  it("cross-tenant: link de A con appointment_id de B no confirma la cita de B", async () => {
+    setupDeposit();
+    h.appointments = [
+      {
+        id: APPT_B_ID,
+        account_id: "acc-byoa-b",
+        contact_id: "c-2",
+        conversation_id: null,
+        service_id: "svc-b",
+        staff_id: "st-b",
+        starts_at: "2030-01-04T15:00:00Z",
+        ends_at: "2030-01-04T16:00:00Z",
+        timezone: "America/Bogota",
+        status: "pending_payment",
+        price_cents: 5_000_000,
+        deposit_amount_cents: 2_000_000,
+        hold_expires_at: "2026-12-18T12:30:00Z",
+      },
+    ];
+    h.paymentLinks[0].appointment_id = APPT_B_ID;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await postEvent(depositEvent({ id: "txn-dep-4" }));
+    expect(res.status).toBe(200);
+    expect(h.appointments[0].status).toBe("pending_payment");
+    expect(h.sendCalls).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some((arg) => String(arg).includes("SCHEDULING_DEPOSIT_LATE")),
+    );
+    expect(critical).toBe(true);
   });
 });

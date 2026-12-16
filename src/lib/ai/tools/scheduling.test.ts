@@ -76,6 +76,7 @@ const SETTINGS = {
   min_notice_min: 60,
   max_future_days: 60,
   hold_ttl_min: 10,
+  deposit_hold_minutes: 30,
   reminders_enabled: true,
   reminder_offsets_min: [1440, 120],
   reminder_template_name: null,
@@ -102,6 +103,9 @@ const SERVICE_ROW = {
   color: null,
   sort_order: 0,
   capacity: 1,
+  deposit_required: false,
+  deposit_type: "fixed" as const,
+  deposit_value: null,
   created_by: null,
 };
 
@@ -181,6 +185,8 @@ const BOOK_OK = {
   serviceId: SERVICE,
   staffId: STAFF,
   priceCents: 5_000_000,
+  depositAmountCents: null,
+  depositPaymentLinkId: null,
 };
 
 const OWNED_APPT = {
@@ -523,6 +529,22 @@ describe("list_services", () => {
     });
     expect(servicios[0].precio_label).toBeUndefined();
     expect(servicios[0].ubicacion).toBeUndefined();
+  });
+
+  it("marca requiere_abono cuando el servicio exige depósito", async () => {
+    h.listSchedulingServices.mockResolvedValue([
+      {
+        ...SERVICE_ROW,
+        deposit_required: true,
+        deposit_type: "percent",
+        deposit_value: 20,
+      },
+    ]);
+    const res = await executeSchedulingTool(makeDeps(), "list_services", {});
+    const servicios = (
+      res as unknown as { servicios: Array<Record<string, unknown>> }
+    ).servicios;
+    expect(servicios[0]?.requiere_abono).toBe(true);
   });
 
   it("error de DB en assignments → {ok:false} ES sin throw", async () => {
@@ -944,6 +966,53 @@ describe("book_appointment", () => {
     expect(calls[0].idempotencyKey).toBe(calls[1].idempotencyKey);
     expect(h.sendMessageToConversation).toHaveBeenCalledTimes(1);
     expect(h.incrementUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it("pending_payment: devuelve payment_required/expiración, envía confirmación de abono y no mide appointments", async () => {
+    h.bookAppointment.mockResolvedValue({
+      ...BOOK_OK,
+      status: "pending_payment",
+      expiresAt: "2026-12-18T20:00:00.000Z",
+      depositAmountCents: 2_000_000,
+      depositPaymentLinkId: "99999999-9999-4999-8999-999999999999",
+    });
+    const deps = makeDeps();
+    const res = await executeSchedulingTool(deps, "book_appointment", validArgs);
+    expect(res).toMatchObject({
+      ok: true,
+      appointment_id: APPT,
+      status: "pending_payment",
+      payment_required: true,
+      expira_pago_en: "2026-12-18T20:00:00.000Z",
+      confirmation_sent: true,
+    });
+    const sendArgs = h.sendMessageToConversation.mock.calls[0][2] as {
+      contentText: string;
+    };
+    expect(sendArgs.contentText).toContain("pendiente de pago");
+    expect(sendArgs.contentText).toContain("Para confirmar tu cita paga el abono.");
+    expect(sendArgs.contentText).toContain("20.000");
+    expect(h.incrementUsage).not.toHaveBeenCalled();
+  });
+
+  it("deposit_unavailable / deposit_link_failed → error ES sin afirmar cita", async () => {
+    for (const code of ["deposit_unavailable", "deposit_link_failed"] as const) {
+      h.bookAppointment.mockResolvedValue({
+        ok: false,
+        errorCode: code,
+        error: "x",
+      });
+      const res = await executeSchedulingTool(
+        makeDeps(),
+        "book_appointment",
+        validArgs,
+      );
+      expect(res).toMatchObject({ ok: false });
+      expect(String((res as { error: string }).error)).toMatch(
+        /No afirmes que la cita quedó agendada/,
+      );
+    }
+    expect(h.sendMessageToConversation).not.toHaveBeenCalled();
   });
 
   it("error del RPC hold_expired/slot_taken → ES accionable sin confirmación", async () => {

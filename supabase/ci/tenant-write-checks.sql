@@ -584,6 +584,56 @@ BEGIN
     RAISE EXCEPTION 'cross-tenant calendar busy block was inserted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+
+  -- 100: deposit CHECK constraints + same-account triggers on
+  -- payment_links.appointment_id / appointments.deposit_payment_link_id.
+  BEGIN
+    INSERT INTO scheduling_services (account_id, name, duration_min, deposit_required)
+    VALUES (current_setting('ci.account_a')::uuid, 'Abono inválido', 30, true);
+    RAISE EXCEPTION 'deposit_required without value was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO payment_links (
+      account_id, contact_id, appointment_id, gateway_link_id, name, amount_cents
+    ) VALUES (
+      current_setting('ci.account_a')::uuid,
+      'c0000000-0000-4000-8000-00000000000a',
+      '53000000-0000-4000-8000-00000000000b',
+      'gw-cross-appt', 'Abono cruzado', 100000
+    );
+    RAISE EXCEPTION 'payment link with cross-tenant appointment was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  INSERT INTO payment_links (
+    id, account_id, contact_id, gateway_link_id, name, amount_cents
+  ) VALUES (
+    '55000000-0000-4000-8000-0000000000b1',
+    current_setting('ci.account_b')::uuid,
+    'c0000000-0000-4000-8000-00000000000b',
+    'gw-b-deposit', 'Abono B', 100000
+  );
+
+  BEGIN
+    INSERT INTO appointments (
+      account_id, contact_id, service_id, staff_id,
+      starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone,
+      status, source, deposit_payment_link_id
+    ) VALUES (
+      current_setting('ci.account_a')::uuid,
+      'c0000000-0000-4000-8000-00000000000a',
+      '51000000-0000-4000-8000-00000000000a',
+      '52000000-0000-4000-8000-0000000000a1',
+      '2030-02-01T15:00:00Z', '2030-02-01T16:00:00Z',
+      '2030-02-01T15:00:00Z', '2030-02-01T16:00:00Z',
+      'America/Bogota', 'confirmed', 'human',
+      '55000000-0000-4000-8000-0000000000b1'
+    );
+    RAISE EXCEPTION 'appointment with cross-tenant deposit link was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END;
 $$;
 

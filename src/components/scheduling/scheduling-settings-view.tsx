@@ -510,6 +510,18 @@ export function SchedulingSettingsView() {
                             {service.buffer_after_min}
                             {price ? ` · ${price}` : ""}
                           </p>
+                          {service.deposit_required ? (
+                            <p className="text-xs text-muted-foreground">
+                              {t("services.depositSummary", {
+                                value:
+                                  service.deposit_type === "percent"
+                                    ? `${service.deposit_value ?? 0}%`
+                                    : (formatCopFromCents(
+                                        service.deposit_value,
+                                      ) ?? ""),
+                              })}
+                            </p>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           <Button

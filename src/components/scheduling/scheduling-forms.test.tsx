@@ -9,6 +9,25 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  DialogContent: ({ children }: { children?: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  DialogHeader: ({ children }: { children?: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  DialogTitle: ({ children }: { children?: React.ReactNode }) => (
+    <h2>{children}</h2>
+  ),
+  DialogDescription: ({ children }: { children?: React.ReactNode }) => (
+    <p>{children}</p>
+  ),
+  DialogFooter: ({ children }: { children?: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}));
+
 const h = vi.hoisted(() => ({
   auth: {
     accountId: "acc-1",
@@ -22,11 +41,13 @@ vi.mock("@/hooks/use-auth", () => ({
 }));
 
 import { PoliciesForm } from "./policies-form";
+import { ServiceForm } from "./service-form";
 import { StaffScheduleEditor } from "./staff-schedule-editor";
 import { TimeOffEditor } from "./time-off-editor";
 import { SchedulingSettingsView } from "./scheduling-settings-view";
 import { SchedulingAdminFallback } from "./scheduling-gate";
 import type {
+  SchedulingService,
   SchedulingSettings,
   SchedulingStaff,
   SchedulingTimeOff,
@@ -47,6 +68,7 @@ const settings: SchedulingSettings = {
   min_notice_min: 60,
   max_future_days: 60,
   hold_ttl_min: 10,
+  deposit_hold_minutes: 30,
   reminders_enabled: true,
   reminder_offsets_min: [1440, 120],
   reminder_template_name: null,
@@ -89,7 +111,54 @@ describe("PoliciesForm — copy ES y valores iniciales", () => {
     expect(html).toContain("America/Bogota");
     expect(html).toContain(esMessages.Scheduling.settings.policies.offsetsPreview.replace("{offsets}", "1440, 120"));
     expect(html).toContain(esMessages.Scheduling.settings.policies.save);
+    expect(html).toContain(esMessages.Scheduling.settings.policies.depositHoldLabel);
+    expect(html).toContain(esMessages.Scheduling.settings.policies.depositHoldHint);
     expect(html).not.toContain("Scheduling.settings.");
+  });
+});
+
+describe("ServiceForm — depósito", () => {
+  const service: SchedulingService = {
+    id: "svc-1",
+    account_id: "acc-1",
+    name: "Consulta",
+    description: null,
+    duration_min: 30,
+    buffer_before_min: 0,
+    buffer_after_min: 0,
+    price_cents: 5_000_000,
+    active: true,
+    location_mode: "in_person",
+    location_text: null,
+    color: null,
+    sort_order: 0,
+    capacity: 1,
+    deposit_required: true,
+    deposit_type: "percent",
+    deposit_value: 20,
+    created_by: null,
+  };
+
+  it("renderiza los campos de abono y valores actuales", () => {
+    const html = render(
+      <ServiceForm
+        service={service}
+        staffIds={[]}
+        staff={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(html).toContain(
+      esMessages.Scheduling.settings.services.depositRequiredLabel,
+    );
+    expect(html).toContain(
+      esMessages.Scheduling.settings.services.depositTypeLabel,
+    );
+    expect(html).toContain(
+      esMessages.Scheduling.settings.services.depositValuePercentLabel,
+    );
+    expect(html).toContain('value="20"');
   });
 });
 

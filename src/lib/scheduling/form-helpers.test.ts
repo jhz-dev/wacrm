@@ -58,12 +58,18 @@ describe("form validation", () => {
     price: "90000",
     locationMode: "in_person",
     locationText: "",
+    depositRequired: false,
+    depositType: "fixed",
+    depositValue: "",
   };
 
   it("validates service fields", () => {
     expect(validateServiceFields(validService)).toEqual({
       ok: true,
       priceCents: 9000000,
+      depositRequired: false,
+      depositType: "fixed",
+      depositValue: null,
     });
     const invalid = validateServiceFields({
       ...validService,
@@ -139,6 +145,7 @@ describe("form validation", () => {
       minNoticeMin: "60",
       maxFutureDays: "60",
       holdTtlMin: "10",
+      depositHoldMin: "30",
       reminderOffsets: "1440, 120",
       reminderTemplateName: "",
       reminderTemplateLanguage: "",
@@ -157,6 +164,7 @@ describe("form validation", () => {
       minNoticeMin: "-1",
       maxFutureDays: "0",
       holdTtlMin: "99",
+      depositHoldMin: "2",
       reminderOffsets: "abc",
       cancellationWindowHours: "200",
       rescheduleWindowHours: "-1",
@@ -166,6 +174,58 @@ describe("form validation", () => {
       expect(bad.errors).toContain("timezone");
       expect(bad.errors).toContain("offsets");
       expect(bad.errors).toContain("slotInterval");
+      expect(bad.errors).toContain("depositHold");
     }
+  });
+
+  it("validates fixed and percent service deposits", () => {
+    const fixed = validateServiceFields({
+      ...validService,
+      depositRequired: true,
+      depositType: "fixed",
+      depositValue: "20000",
+    });
+    expect(fixed).toMatchObject({
+      ok: true,
+      depositRequired: true,
+      depositType: "fixed",
+      depositValue: 2000000,
+    });
+    const percent = validateServiceFields({
+      ...validService,
+      depositRequired: true,
+      depositType: "percent",
+      depositValue: "20",
+    });
+    expect(percent).toMatchObject({
+      ok: true,
+      depositRequired: true,
+      depositType: "percent",
+      depositValue: 20,
+    });
+    const badPercent = validateServiceFields({
+      ...validService,
+      depositRequired: true,
+      depositType: "percent",
+      depositValue: "150",
+    });
+    expect(badPercent.ok).toBe(false);
+    if (!badPercent.ok) expect(badPercent.errors).toContain("deposit");
+    const noPrice = validateServiceFields({
+      ...validService,
+      price: "",
+      depositRequired: true,
+      depositType: "percent",
+      depositValue: "10",
+    });
+    expect(noPrice.ok).toBe(false);
+    if (!noPrice.ok) expect(noPrice.errors).toContain("deposit");
+    const badFixed = validateServiceFields({
+      ...validService,
+      depositRequired: true,
+      depositType: "fixed",
+      depositValue: "0",
+    });
+    expect(badFixed.ok).toBe(false);
   });
 });

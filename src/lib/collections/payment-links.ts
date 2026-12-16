@@ -115,6 +115,10 @@ export interface CreateCollectionLinkArgs {
   contactId: string;
   /** Opcional: el deal debe pertenecer a la cuenta Y al contacto. */
   dealId?: string | null;
+  /** Opcional (S6): cita de agendamiento dueña del abono. Debe
+   *  pertenecer a la cuenta y al contacto; se persiste en
+   *  `payment_links.appointment_id` para reconciliar el depósito. */
+  appointmentId?: string | null;
   /** Opcional: conversación explícita (debe ser de la cuenta y del
     * contacto). Sin ella se resuelve el hilo del contacto; si el
     * contacto no tiene conversación, el link se crea igual (sent:false)
@@ -157,6 +161,7 @@ export type CollectionLinkFailure =
   | { status: "not_configured" }
   | { status: "contact_not_found" }
   | { status: "deal_not_found" }
+  | { status: "appointment_not_found" }
   | { status: "conversation_not_found" }
   | { status: "gateway_error" }
   | { status: "save_failed" };
@@ -218,6 +223,7 @@ export async function createCollectionLink(
     accountId,
     contactId,
     dealId = null,
+    appointmentId = null,
     conversationId = null,
     amountCents,
     name,
@@ -244,6 +250,9 @@ export async function createCollectionLink(
     return { status: "invalid_name" };
   }
   if (requestId !== null && !UUID_RE.test(requestId)) {
+    return { status: "invalid_request_id" };
+  }
+  if (appointmentId !== null && !UUID_RE.test(appointmentId)) {
     return { status: "invalid_request_id" };
   }
   // J2 FIX 3: cota dura del concepto — trim + slice seco. TODO lo que
@@ -291,6 +300,21 @@ export async function createCollectionLink(
       return { status: "deal_not_found" };
     }
     dealDueDate = (deal.expected_close_date as string | null) ?? null;
+  }
+
+  if (appointmentId) {
+    // El abono debe pertenecer a la cuenta Y al mismo contacto del link
+    // (misma regla que deal/conversation: nunca cobrar a un tercero).
+    const { data: appointment } = await db
+      .from("appointments")
+      .select("id, contact_id")
+      .eq("id", appointmentId)
+      .eq("account_id", accountId)
+      .eq("contact_id", contactId)
+      .maybeSingle();
+    if (!appointment) {
+      return { status: "appointment_not_found" };
+    }
   }
 
   let conversation: string | null = null;
@@ -368,6 +392,7 @@ export async function createCollectionLink(
       account_id: accountId,
       contact_id: contactId,
       deal_id: dealId,
+      appointment_id: appointmentId,
       request_id: requestId,
       gateway_link_id: gatewayLinkId,
       name: safeName,

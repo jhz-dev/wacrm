@@ -44,6 +44,8 @@ const SUMMARY: PortalAppointmentSummary = {
   location_mode: "in_person",
   location_text: "Calle 10 #20-30",
   price_cents: 5_000_000,
+  deposit_amount_cents: null,
+  deposit_paid: false,
   policy_text: "Cancela con 2 horas de anticipación.",
   can_cancel: true,
   can_reschedule: true,
@@ -160,6 +162,25 @@ describe("PortalBookingView — estados y acciones", () => {
     expect(html).toContain("Motivo de cancelación (opcional)");
     expect(html).toContain("Me enfermé");
     expect(html).toContain("Sí, cancelar la cita");
+  });
+
+  it("shows pending payment copy and deposit amount for pending_payment appointments", () => {
+    const html = render(
+      view({
+        summary: {
+          ...SUMMARY,
+          status: "pending_payment",
+          deposit_amount_cents: 2_000_000,
+          deposit_paid: false,
+          can_reschedule: false,
+          can_cancel: true,
+        },
+      }),
+    );
+    expect(html).toContain(esMessages.Scheduling.portal.pendingPaymentTitle);
+    expect(html).toContain("20.000");
+    expect(html).toContain(esMessages.Scheduling.portal.depositPending);
+    expect(html).not.toContain(esMessages.Scheduling.portal.reschedule);
   });
 
   it("renders success banners and action errors", () => {
