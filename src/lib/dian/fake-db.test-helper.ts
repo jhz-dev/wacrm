@@ -14,10 +14,11 @@ import type {
 type Row = Record<string, unknown>;
 
 interface Filter {
-  kind: "eq" | "neq" | "in";
+  kind: "eq" | "neq" | "in" | "is" | "lt" | "lte" | "gte" | "or";
   column: string;
   value: unknown;
   values?: unknown[];
+  raw?: string;
 }
 
 interface OrderSpec {
@@ -30,16 +31,20 @@ export interface FakeDianDbOptions {
   deals?: readonly unknown[];
   conversations?: readonly unknown[];
   payment_links?: readonly unknown[];
+  accounts?: readonly unknown[];
+  profiles?: readonly unknown[];
   dian_configs?: readonly unknown[];
   dian_contact_profiles?: readonly unknown[];
   dian_invoices?: readonly unknown[];
   dian_invoice_items?: readonly unknown[];
   dian_events?: readonly unknown[];
   dian_outbox?: readonly unknown[];
+  notifications?: readonly unknown[];
   insertError?: { code?: string; message: string } | null;
   itemsInsertError?: { code?: string; message: string } | null;
   updateError?: { message: string } | null;
   rpcResult?: { data: unknown; error: unknown };
+  rpcHandler?: (name: string, args: Record<string, unknown>) => unknown;
 }
 
 const TABLE_DEFAULTS: Record<string, () => Row> = {
@@ -221,6 +226,7 @@ export class FakeQuery implements PromiseLike<{
   private filters: Filter[] = [];
   private orderSpec: OrderSpec | null = null;
   private limitCount: number | null = null;
+  private rangeSpec: { from: number; to: number } | null = null;
   private mode: "many" | "maybeSingle" | "single" = "many";
   private payload: unknown = undefined;
   private conflictColumn = "account_id";
@@ -275,6 +281,41 @@ export class FakeQuery implements PromiseLike<{
     return this;
   }
 
+  is(column: string, value: unknown): this {
+    this.filters.push({ kind: "is", column, value });
+    return this;
+  }
+
+  lt(column: string, value: unknown): this {
+    this.filters.push({ kind: "lt", column, value });
+    return this;
+  }
+
+  lte(column: string, value: unknown): this {
+    this.filters.push({ kind: "lte", column, value });
+    return this;
+  }
+
+  gte(column: string, value: unknown): this {
+    this.filters.push({ kind: "gte", column, value });
+    return this;
+  }
+
+  or(expression: string): this {
+    this.filters.push({
+      kind: "or",
+      column: "",
+      value: null,
+      raw: expression,
+    });
+    return this;
+  }
+
+  range(from: number, to: number): this {
+    this.rangeSpec = { from, to };
+    return this;
+  }
+
   order(column: string, options?: { ascending?: boolean }): this {
     this.orderSpec = { column, ascending: options?.ascending !== false };
     return this;
@@ -306,12 +347,31 @@ export class FakeQuery implements PromiseLike<{
 
   private matches(row: Row): boolean {
     for (const filter of this.filters) {
+      const current = row[filter.column];
       if (filter.kind === "eq") {
-        if (row[filter.column] !== filter.value) return false;
+        if (current !== filter.value) return false;
       } else if (filter.kind === "neq") {
-        if (row[filter.column] === filter.value) return false;
+        if (current === filter.value) return false;
       } else if (filter.kind === "in") {
-        if (!(filter.values ?? []).includes(row[filter.column])) return false;
+        if (!(filter.values ?? []).includes(current)) return false;
+      } else if (filter.kind === "is") {
+        if ((current ?? null) !== (filter.value ?? null)) return false;
+      } else if (filter.kind === "lt") {
+        if (!(String(current ?? "") < String(filter.value ?? ""))) return false;
+      } else if (filter.kind === "lte") {
+        if (!(String(current ?? "") <= String(filter.value ?? ""))) return false;
+      } else if (filter.kind === "gte") {
+        if (!(String(current ?? "") >= String(filter.value ?? ""))) return false;
+      } else if (filter.kind === "or") {
+        const raw = filter.raw ?? "";
+        const clauses = raw.split(",").map((clause) => clause.trim());
+        const matched = clauses.some((clause) => {
+          const match = /^([A-Za-z0-9_]+)\.ilike\.%?(.*?)%?$/.exec(clause);
+          if (!match) return false;
+          const value = String(row[match[1]] ?? "").toLowerCase();
+          return value.includes(match[2].toLowerCase());
+        });
+        if (!matched) return false;
       }
     }
     return true;
@@ -341,8 +401,14 @@ export class FakeQuery implements PromiseLike<{
           return ascending ? cmp : -cmp;
         });
       }
-      const limited =
+      let limited =
         this.limitCount !== null ? rows.slice(0, this.limitCount) : rows;
+      if (this.rangeSpec) {
+        limited = limited.slice(
+          this.rangeSpec.from,
+          this.rangeSpec.to + 1,
+        );
+      }
       if (this.mode === "single") {
         if (limited.length === 0) {
           return { data: null, error: { code: "PGRST116", message: "0 rows" } };
@@ -457,12 +523,15 @@ class FakeDianDbHelper {
       deals: toRows(options.deals),
       conversations: toRows(options.conversations),
       payment_links: toRows(options.payment_links),
+      accounts: toRows(options.accounts),
+      profiles: toRows(options.profiles),
       dian_configs: toRows(options.dian_configs),
       dian_contact_profiles: toRows(options.dian_contact_profiles),
       dian_invoices: toRows(options.dian_invoices),
       dian_invoice_items: toRows(options.dian_invoice_items),
       dian_events: toRows(options.dian_events),
       dian_outbox: toRows(options.dian_outbox),
+      notifications: toRows(options.notifications),
     };
   }
 
@@ -485,9 +554,22 @@ class FakeDianDbHelper {
     from: (table: string) => new FakeQuery(this, table),
     rpc: async (name: string, args?: unknown) => {
       this.rpcCalls.push({ name, args });
-      return (
-        this.options.rpcResult ?? { data: null, error: null }
-      );
+      if (this.options.rpcHandler) {
+        const result = this.options.rpcHandler(
+          name,
+          (args ?? {}) as Record<string, unknown>,
+        );
+        if (
+          result &&
+          typeof result === "object" &&
+          "data" in result &&
+          "error" in result
+        ) {
+          return result;
+        }
+        return { data: result, error: null };
+      }
+      return this.options.rpcResult ?? { data: null, error: null };
     },
   } as unknown as SupabaseClient;
 

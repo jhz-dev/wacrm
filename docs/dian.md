@@ -1,0 +1,228 @@
+# Facturación electrónica DIAN (M2)
+
+Módulo `dian` del plan Business/add-on: configuración fiscal y
+credenciales cifradas, borradores de factura con totales calculados en
+servidor, confirmación humana explícita, outbox con reintentos,
+reconciliación, webhook HMAC del proveedor y almacenamiento privado de
+XML/PDF propios.
+
+> Chatteo actúa como **casa de software / software propio**: el NIT del
+> cliente es el habilitado ante DIAN; Chatteo nunca es Proveedor
+> Tecnológico. `DIAN_ENABLED` arranca **OFF** (fail-closed).
+
+## Migraciones
+
+- `supabase/migrations/102_dian_core.sql` — tablas `dian_configs`,
+  `dian_contact_profiles`, `dian_invoices`, `dian_invoice_items`,
+  `dian_events`, `dian_outbox`; RLS member SELECT y escritura
+  service-role; grants column-level en `dian_configs` (excluye
+  columnas `*_enc`); bucket privado `dian-documents`; RPCs
+  `dian_claim_outbox_job`, `dian_reap_expired_outbox`,
+  `dian_confirm_invoice`; trigger de metering `invoices_dian` (solo
+  transición a `accepted` de `invoice`, no notas crédito);
+  `redeem_invitation` con data-guard de las 6 tablas.
+- `supabase/migrations/103_dian_notification_types.sql` — expand-only
+  del `CHECK notifications_type_check` agregando
+  `dian_invoice_accepted`, `dian_invoice_rejected`,
+  `dian_invoice_failed`, `dian_invoice_uncertain` (notificaciones
+  in-app best-effort owner/admin). Se agregó porque el CHECK vigente
+  (100) sólo permitía tipos de billing/scheduling.
+
+Verificación SQL local/CI:
+
+```bash
+supabase db reset --local --no-seed
+supabase db query --local --file supabase/ci/verify-schema.sql
+docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/dian-checks.sql
+```
+
+## Feature flag y gating
+
+- `DIAN_ENABLED=true` (trim/case-insensitive, default OFF) es el kill
+  switch global. Toda API dashboard y el worker de emisión fallan
+  cerrado si está apagado.
+- `hasModule(accountId, 'dian')` es la autoridad de plan; cualquier
+  error/throw resuelve `false`.
+- Roles: `GET`/lectura `viewer+`; borradores/perfiles/confirm/retry
+  `agent+`; configuración/credenciales/ready/suspend/delete/reconcile
+  `admin+`. `retry` de `submission_uncertain` exige `admin+`.
+- Rate limits por usuario: `dianRead` 120/min, `dianWrite` 30/min,
+  `dianIssue` 20/min (confirm). Webhook y cron no tienen rate limit de
+  usuario (se autentican por firma / `x-cron-secret`).
+
+## Variables de entorno
+
+Todas con placeholder vacío en `.env.example`; valores reales sólo en
+`.env`/`.env.local` o Render.
+
+- `DIAN_ENABLED` — kill switch global (default OFF).
+- `DIAN_PROVIDER` — `matias` (default).
+- `MATIAS_API_BASE_URL`, `MATIAS_API_TEST_BASE_URL`,
+  `MATIAS_COMPANY_UUID`.
+- `DIAN_CRON_SECRET` (fallback `AUTOMATION_CRON_SECRET`).
+- `DIAN_BATCH_SIZE` (default 5, 1..20), `DIAN_MAX_ATTEMPTS` (5, 1..10),
+  `DIAN_LEASE_SECONDS` (120, 30..600), `DIAN_REQUEST_TIMEOUT_MS`.
+- `DIAN_EMAIL_ENABLED`, `DIAN_EMAIL_FROM` (solo entrega email, D5).
+- Reusa `ENCRYPTION_KEY` (AES-256-GCM) y `RESEND_API_KEY`.
+
+## APIs dashboard
+
+Todas usan el `accountId`/rol de la sesión, nunca del body, y devuelven
+errores con `{ error, code, issues? }` localizado (`Api.dian.*`); los
+recursos de otra cuenta devuelven 404 genérico. Nunca devuelven
+secretos, ciphertext ni certificado.
+
+- `GET /api/dian/config` (admin+) — vista enmascarada con booleanos
+  `has*`.
+- `PATCH /api/dian/config` (admin+) — patch parcial; campo ausente
+  preserva, `null`/vacío limpia; cambios sensibles degradan estado y
+  limpian verificación/ready.
+- `POST /api/dian/config/certificate` (admin+) — `.p12` vía multipart
+  (`file`/`certificate` + `password`) o JSON base64; límite 256 KiB,
+  tipo `.p12/.pfx`; cifra en `setConfigCertificate`.
+- `POST /api/dian/config/test-connection` (admin+) — sólo
+  `validated|ready`; `draft/suspended` → 409 sin llamar al adapter;
+  éxito guarda `provider_verified_at`/ref/cert expiry; errores
+  redactados.
+- `POST /api/dian/config/ready` (admin+) — exige `validated`,
+  verificación previa, ambiente `prod`, certificado vigente y set de
+  pruebas (`markTestSetCompleted: true` o timestamp existente).
+- `POST /api/dian/config/suspend` (admin+) — suspende y bloquea
+  emisión.
+- `GET/POST /api/dian/contact-profiles` y
+  `GET/PUT/PATCH/DELETE /api/dian/contact-profiles/[contactId]` —
+  perfiles fiscales account-scoped; valida NIT/DV y campos.
+- `GET/POST /api/dian/invoices` — listado con filtros
+  `status,document_type,contact_id,deal_id,from,to,q,limit,offset` y
+  creación de borrador (totales 100% servidor, idempotency key →
+  replay 200).
+- `GET/PATCH/DELETE /api/dian/invoices/[id]` — detalle con
+  items/events; edición sólo `draft` recalculando totales; delete sólo
+  `draft` admin+.
+- `POST /api/dian/invoices/[id]/confirm` (agent+, body
+  `{ confirmed: true }`) — valida config/ambiente/cert/perfil/items/
+  totales y llama la RPC atómica `dian_confirm_invoice`
+  (`draft→queued` + job `issue:*`). Replay sobre
+  `queued/submitted/accepted` responde 200 sin duplicar job. **Nunca
+  llama al proveedor dentro de la request.**
+- `POST /api/dian/invoices/[id]/retry` — fallo reintentable `agent+`;
+  `submission_uncertain` exige `admin+` y encola `reconcile_uncertain`
+  con `relaunch:true` (nunca reintento ciego).
+- `POST /api/dian/invoices/[id]/reconcile` (admin+) — encola lookup
+  `reconcile_uncertain` para `submitted` o `failed/submission_uncertain`.
+- `POST /api/dian/invoices/[id]/cancel` (agent+) — sólo `draft`.
+- `GET /api/dian/invoices/[id]/file?kind=xml|pdf` (viewer+) — proxy
+  del bucket privado con `Content-Disposition: attachment`,
+  `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; valida
+  que el path pertenezca a la cuenta.
+
+## Outbox worker y cron
+
+- Endpoint: `GET` o `POST /api/dian/cron`, protegido por header
+  `x-cron-secret` comparado timing-safe contra `DIAN_CRON_SECRET`
+  (fallback `AUTOMATION_CRON_SECRET`). Sin secreto configurado → 503;
+  mismatch → 401. `maxDuration = 120`.
+- Cada ejecución:
+  1. `reapExpiredOutbox` (leases vencidos con intentos agotados →
+     `failed/lease_expired`).
+  2. `drainDianOutbox` reclama hasta `DIAN_BATCH_SIZE` jobs vía RPC
+     `dian_claim_outbox_job` (`FOR UPDATE SKIP LOCKED` + lease) y los
+     procesa aislados.
+  3. `reconcileDianOutbox` procesa eventos de proveedor no procesados
+     (firma ya verificada), reencola facturas `queued` sin job activo,
+     crea jobs `reconcile_uncertain` para `submission_uncertain` sin
+     job activo y agenda `refresh_status` acotado para `submitted`
+     antiguos.
+- Contadores seguros: `processed, jobs_ok, jobs_retried, jobs_failed,
+  reaped, reconciled, events_processed`.
+- `drainDianOutbox` con `DIAN_ENABLED` apagado no reclama jobs (no
+  llama al proveedor; los pendientes quedan en cola). Cada job de
+  emisión re-verifica flag/módulo/config/ambiente/perfil/totales antes
+  de llamar al adapter; config degradada/suspendida → `failed
+  config_not_ready` sin llamada.
+- Resultado del proveedor:
+  - `accepted` → persiste refs/prefijo/número/CUFE, evento, notifica
+    owner/admin, encola `fetch_documents` (`docs:<invoiceId>`).
+  - `rejected` formal → `rejected`, motivo sanitizado
+    (`error_code=provider_rejected`), notifica.
+  - error transitorio no ambiguo (408/429/red pre-envío) → job
+    `pending` con backoff exponencial
+    `30s/2m/10m/1h/6h` hasta `max_attempts`; luego `failed`.
+  - error permanente (4xx validación/credenciales) → `failed` +
+    notificación, retry manual.
+  - **timeout/5xx ambiguo tras envío** → factura `failed
+    error_code=submission_uncertain`, `next_attempt_at=null`, job de
+    issue `failed`, **sin auto-reintento**, y job `reconcile_uncertain`
+    (`relaunch:false`) que hace `getInvoiceStatus` por `external_id`.
+    Vos podés disparar `reconcile` o `retry` admin; si el lookup
+    confirma `not_found` con `relaunch:true`, recién ahí se reencola
+    `issue:*` y la factura vuelve a `queued`.
+- `fetch_documents` descarga XML/PDF, valida tamaños (5/10 MiB) y
+  estructura básica (XML `<...>` sin DOCTYPE/ENTITY, PDF `%PDF-`),
+  calcula SHA-256, sube a `dian-documents` con paths
+  `account-<accountId>/invoices/<invoiceId>/document.xml|pdf` y guarda
+  paths/hashes/`documents_stored_at` + evento `docs_stored`. Fallos
+  transitorios reintentan con backoff; no se borran documentos
+  aceptados (retención ≥5 años).
+- `applyProviderStatus` es la única transición usada por
+  worker/webhook/reconcile: monotónica e idempotente (`accepted` y
+  `rejected` no retroceden; `draft/cancelled` ignoradas; CUFE
+  obligatorio para `accepted`; evento interno sólo en transición).
+
+## Webhook del proveedor
+
+`POST /api/dian/webhook` (público, `maxDuration = 60`):
+
+1. Lee bytes crudos con tope 1 MiB → 413; JSON inválido → 400.
+2. Usa el envelope **sólo** para obtener `provider_account_ref`
+   (no confiable) y busca la config global de esa subcuenta. Sin ref o
+   subcuenta desconocida → 200 `{ received: true }` sin efectos.
+3. Sin secreto guardado o error de decrypt → 401 genérico
+   fail-closed.
+4. `DianProvider.parseWebhook` verifica HMAC-SHA256 sobre los bytes
+   crudos en tiempo constante (header `x-matias-signature`); firma
+   inválida/ausente → 401 con idéntico body genérico.
+5. Dedupe por `provider_event_id` único por cuenta
+   (`dian_events.uq_dian_events_provider_event`, fallback 23505);
+   replay responde 200 sin reprocesar.
+6. Inserta evento sanitizado (`signature_verified=true`,
+   `processed_at=null`, sin body crudo/secretos/PII innecesaria) y
+   responde 200 rápido; `after()` aplica
+   `applyProviderStatus`/docs/notificaciones y marca `processed_at`.
+7. Errores de procesamiento quedan en `processing_error` y el cron los
+   reconcilia.
+
+## Metring y retención
+
+- Trigger DB `dian_invoices_meter_accepted` incrementa
+  `billing_metric.invoices_dian` exactamente una vez al pasar una
+  factura (no nota crédito) a `accepted`; excepciones no bloquean la
+  aceptación.
+- XML/PDF propios en bucket privado, sin policies de storage para
+  clientes, `retention_until` default +5 años; no existe endpoint para
+  borrar documentos aceptados.
+
+## Límites del MVP (fuera de D3)
+
+- UI `/settings/dian`, `/facturacion` y navegación/i18n quedan para D4.
+- Entrega WhatsApp/email, nota crédito y diálogos de envío quedan para
+  D5 (`send_whatsapp`/`send_email` en el worker devuelven
+  `delivery_unavailable` hasta esa slice).
+- RADIAN (030–034), POS, nómina, documento soporte, tool IA, API
+  pública, auto-envío y enforcement de cupo quedan para D6.
+
+## Runbook operativo (resumen)
+
+- Activar sólo tras PoC sandbox MATIAS y contrato/anexo: setear
+  `DIAN_ENABLED=true`, `DIAN_PROVIDER=matias`, URLs/PAT/secretos,
+  `DIAN_CRON_SECRET`, cron Render cada minuto con `x-cron-secret`.
+- Incidente `submission_uncertain`: NO reintentar a ciegas; revisar
+  timeline/outbox, dejar que cron/`reconcile` consulte el proveedor y
+  recién lanzar `retry` admin si el lookup confirma inexistencia.
+- Credencial filtrada: suspender config (`POST .../suspend`), rotar
+  credencial/certificado en proveedor y en la config cifrada, revisar
+  `dian_events`/`dian_outbox` y conciliar manualmente.
+- Rollback: `DIAN_ENABLED=false` bloquea UI/APIs de emisión y el
+  worker no reclama jobs; webhook/cron siguen pudiendo registrar y
+  reconciliar sin nuevas llamadas de emisión. Las migraciones son
+  expand-only; no hay down migration ni borrado de datos fiscales.
