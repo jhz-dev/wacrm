@@ -1,4 +1,4 @@
--- Functional checks for migration 094 (AI add-on packs).
+-- Functional checks for migrations 094 + 110 (AI add-on packs, 1-month term).
 -- Runs inside a transaction and rolls back: no fixture persists.
 -- Invoke with:
 --   docker exec -i "$(docker ps --filter name=supabase_db_ --format '{{.Names}}' | head -n1)" \
@@ -31,7 +31,10 @@ DECLARE
   v_a UUID := current_setting('ci.addon_a')::uuid;
   v_b UUID := current_setting('ci.addon_b')::uuid;
   v_period DATE := date_trunc('month', now())::date;
+  v_prev DATE := (date_trunc('month', now()) - interval '1 month')::date;
   v_next TIMESTAMPTZ := date_trunc('month', now()) + interval '1 month';
+  v_paid TIMESTAMPTZ;
+  v_exp TIMESTAMPTZ;
   c_user_a UUID := 'a0000000-0000-4000-8000-0000000000a1';
   c_user_b UUID := 'b0000000-0000-4000-8000-0000000000b1';
   c_pur1 UUID := 'e0000000-0000-4000-8000-0000000000a1';
@@ -84,16 +87,27 @@ BEGIN
     ('d0000000-0000-4000-8000-0000000000b2', c_user_b, v_b, 'c0000000-0000-4000-8000-0000000000b2'),
     ('d0000000-0000-4000-8000-0000000000b3', c_user_b, v_b, 'c0000000-0000-4000-8000-0000000000b3');
 
-  -- 1) grant idempotente pending → paid.
+  -- 1) grant idempotente pending → paid: starts 1-month term from
+  --    payment time, ignoring a stale/expired pending placeholder
+  --    (simulates delayed 3DS/PSE across a month boundary). Purchased in
+  --    the previous month to verify claim next month consumes it.
   INSERT INTO ai_addon_purchases (
     id, account_id, pack_id, quantity, amount_cop, period, expires_at,
     status, remaining, gateway_reference, session_expires_at
   ) VALUES (
-    c_pur1, v_a, 'ai_conv_10', 10, 30000, v_period, v_next,
+    c_pur1, v_a, 'ai_conv_10', 10, 30000, v_prev, now() - interval '1 day',
     'pending', 0, 'ADD-' || c_pur1::text, now() + interval '1 hour'
   );
   IF public.grant_ai_addon_purchase(c_pur1, v_a, 'txn-p1') IS NOT TRUE THEN
     RAISE EXCEPTION 'grant_ai_addon_purchase did not grant pending purchase';
+  END IF;
+  SELECT paid_at, expires_at INTO v_paid, v_exp
+  FROM ai_addon_purchases WHERE id = c_pur1;
+  IF v_paid IS NULL OR v_exp <> v_paid + interval '1 month' THEN
+    RAISE EXCEPTION 'grant expiry must be paid_at + 1 month (paid %, exp %)', v_paid, v_exp;
+  END IF;
+  IF v_exp <= now() THEN
+    RAISE EXCEPTION 'grant expiry must be in the future: %', v_exp;
   END IF;
   IF public.grant_ai_addon_purchase(c_pur1, v_a, 'txn-p1') IS NOT FALSE THEN
     RAISE EXCEPTION 'grant_ai_addon_purchase was not idempotent on replay';
@@ -101,9 +115,10 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM ai_addon_purchases
     WHERE id = c_pur1 AND status = 'paid' AND remaining = 10
-      AND paid_at IS NOT NULL AND gateway_transaction_id = 'txn-p1'
+      AND paid_at = v_paid AND expires_at = v_exp
+      AND gateway_transaction_id = 'txn-p1'
   ) THEN
-    RAISE EXCEPTION 'grant did not persist paid/remaining/paid_at';
+    RAISE EXCEPTION 'grant did not persist paid/remaining/paid_at/expires_at or replay changed them';
   END IF;
 
   -- Cross-tenant grant: cuenta ajena no puede grantear; el dueño sí.
@@ -199,7 +214,9 @@ BEGIN
     RAISE EXCEPTION 'double release must not refund twice';
   END IF;
 
-  -- 5) FIFO: pack vencido se ignora; entre vigentes gana el más antiguo.
+  -- 5) FEFO/FIFO: expired pack is skipped; among valid packs (including
+  --    one bought in a previous calendar period) the earliest expires_at
+  --    wins, tie-broken by paid_at then id.
   INSERT INTO ai_addon_purchases (
     id, account_id, pack_id, quantity, amount_cop, period, expires_at,
     status, remaining, gateway_reference, paid_at
@@ -211,11 +228,11 @@ BEGIN
     id, account_id, pack_id, quantity, amount_cop, period, expires_at,
     status, remaining, gateway_reference, paid_at
   ) VALUES (
-    c_pur2, v_a, 'ai_conv_10', 10, 30000, v_period, v_next,
+    c_pur2, v_a, 'ai_conv_10', 10, 30000, v_period, now() + interval '30 days',
     'paid', 5, 'ADD-' || c_pur2::text, now() - interval '1 hour'
   );
   UPDATE ai_addon_purchases
-  SET expires_at = v_next, paid_at = now() - interval '2 hours'
+  SET expires_at = now() + interval '25 days', paid_at = now() - interval '2 hours'
   WHERE id = c_pur1;
 
   SELECT * INTO v_result FROM public.claim_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a4');
@@ -229,6 +246,9 @@ BEGIN
   END IF;
   IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur_expired) <> 5 THEN
     RAISE EXCEPTION 'expired pack must not be consumed';
+  END IF;
+  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur1) <> 0 THEN
+    RAISE EXCEPTION 'previous-period valid pack should be consumed first (FEFO)';
   END IF;
 
   SELECT * INTO v_result FROM public.claim_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a5');
@@ -297,14 +317,43 @@ BEGIN
     RAISE EXCEPTION 'cross-tenant release must not delete B usage row';
   END IF;
 
+  -- Expired pack release: row is deleted but no refund is granted.
+  SELECT * INTO v_result FROM public.claim_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a6');
+  IF NOT v_result.allowed THEN
+    RAISE EXCEPTION 'claim a6 should consume c_pur2 before expiry test: %', row_to_json(v_result);
+  END IF;
+  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur2) <> 3 THEN
+    RAISE EXCEPTION 'c_pur2 should decrement 4 -> 3 on a6 claim';
+  END IF;
+  UPDATE ai_addon_purchases
+  SET expires_at = now() - interval '1 hour'
+  WHERE id = c_pur2;
+  IF public.release_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a6', true) IS NOT TRUE THEN
+    RAISE EXCEPTION 'release of expired-pack conversation should still return true';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM ai_conversation_usage
+    WHERE account_id = v_a AND conversation_id = 'd0000000-0000-4000-8000-0000000000a6'
+  ) THEN
+    RAISE EXCEPTION 'release should delete a6 period usage row';
+  END IF;
+  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur2) <> 3 THEN
+    RAISE EXCEPTION 'expired pack must not be refunded on release';
+  END IF;
+  IF public.release_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a6', true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'double release of a6 should be a no-op (false)';
+  END IF;
+  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur2) <> 3 THEN
+    RAISE EXCEPTION 'double release must not refund expired pack';
+  END IF;
+
   -- Release de conversación plan no toca el remaining de packs.
   IF public.release_ai_reply_quota(v_a, 'd0000000-0000-4000-8000-0000000000a1', true) IS NOT TRUE THEN
     RAISE EXCEPTION 'release of plan conversation should return true';
   END IF;
-  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur2) <> 4 THEN
+  IF (SELECT remaining FROM ai_addon_purchases WHERE id = c_pur2) <> 3 THEN
     RAISE EXCEPTION 'plan release must not refund any pack';
   END IF;
-
   -- RLS de ai_addon_purchases: A ve sus 3 compras y jamás la de B.
   IF (SELECT count(*) FROM ai_addon_purchases WHERE account_id = v_a) <> 3 THEN
     RAISE EXCEPTION 'expected 3 purchases for A';

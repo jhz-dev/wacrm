@@ -3756,7 +3756,7 @@
     },
     "addons": {
       "title": "AI 패키지",
-      "desc": "요금제 변경 없이 이번 달 AI 대화를 추가로 충전하세요. 패키지는 해당 월 말에 만료됩니다.",
+      "desc": "요금제 변경 없이 AI 대화를 추가로 충전하세요. 패키지는 구매일로부터 1개월 후 만료됩니다.",
       "empty": "현재 사용 가능한 패키지가 없습니다.",
       "buy": "패키지 구매",
       "quantityLabel": "AI 대화 {quantity}개",
@@ -3764,7 +3764,7 @@
       "buyDisabledBusiness": "Business 요금제는 이미 무제한 AI 대화를 포함합니다.",
       "buyDisabledNoPlan": "패키지를 구매하려면 AI가 포함된 활성 구독이 필요합니다.",
       "activePacks": "내 활성 패키지",
-      "noActivePacks": "이번 달 활성 패키지가 없습니다.",
+      "noActivePacks": "활성 패키지가 없습니다.",
       "remaining": "{quantity}개 중 {remaining}개 남음",
       "expiresOn": "{date} 만료",
       "history": "패키지 구매는 청구 내역에 표시됩니다.",

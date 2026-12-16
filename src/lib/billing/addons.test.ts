@@ -247,7 +247,7 @@ describe("checkAddonEligibility", () => {
 });
 
 describe("listRemainingAddonPacks / getAddonsStatus", () => {
-  it("lists only paid, current-period, unexpired, remaining > 0 packs FIFO scoped to account", async () => {
+  it("lists only paid, unexpired, remaining > 0 packs FIFO scoped to account regardless of purchase period", async () => {
     const tables = baseTables();
     tables.ai_addon_purchases.push(
       {
@@ -307,7 +307,7 @@ describe("listRemainingAddonPacks / getAddonsStatus", () => {
       },
     );
     const db = createFakeDb(tables);
-    const packs = await listRemainingAddonPacks(db as never, "acc-1", PERIOD, NOW);
+    const packs = await listRemainingAddonPacks(db as never, "acc-1", NOW);
     expect(packs).toEqual([
       {
         purchase_id: "pur-1",
@@ -322,6 +322,57 @@ describe("listRemainingAddonPacks / getAddonsStatus", () => {
         quantity: 10,
         remaining: 4,
         expires_at: "2027-01-01T00:00:00Z",
+      },
+      {
+        purchase_id: "pur-old-period",
+        pack_id: "ai_conv_10",
+        quantity: 10,
+        remaining: 5,
+        expires_at: "2027-02-01T00:00:00Z",
+      },
+    ]);
+  });
+
+  it("keeps a pack bought late in the previous month valid into the next month until +1 month expiry", async () => {
+    const tables = baseTables({
+      ai_addon_purchases: [
+        {
+          id: "pur-late-jan",
+          account_id: "acc-1",
+          pack_id: "ai_conv_10",
+          quantity: 10,
+          remaining: 6,
+          status: "paid",
+          period: "2026-12-01",
+          expires_at: "2027-01-31T12:00:00Z",
+          paid_at: "2026-12-31T12:00:00Z",
+        },
+        {
+          id: "pur-expired-dec",
+          account_id: "acc-1",
+          pack_id: "ai_conv_10",
+          quantity: 10,
+          remaining: 8,
+          status: "paid",
+          period: "2026-12-01",
+          expires_at: "2027-01-01T00:00:00Z",
+          paid_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+    });
+    const db = createFakeDb(tables);
+    const packs = await listRemainingAddonPacks(
+      db as never,
+      "acc-1",
+      new Date("2027-01-15T12:00:00Z"),
+    );
+    expect(packs).toEqual([
+      {
+        purchase_id: "pur-late-jan",
+        pack_id: "ai_conv_10",
+        quantity: 10,
+        remaining: 6,
+        expires_at: "2027-01-31T12:00:00Z",
       },
     ]);
   });

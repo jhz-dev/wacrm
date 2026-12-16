@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import enMessages from "../../../messages/en.json";
 import { CheckoutError } from "./checkout";
-import { runAddonCheckout } from "./addon-checkout";
+import { addOneMonthUtc, runAddonCheckout } from "./addon-checkout";
 import type { PaymentGateway } from "./gateway";
 import { WompiApiError } from "@/lib/wompi/client";
 
@@ -27,7 +27,7 @@ const BASE_ARGS = {
   now: NOW,
 };
 
-function makeDb(overrides: Partial<FakeTables> = {}) {
+function makeDb(overrides: Partial<FakeTables> = {}, paymentNow: Date = NOW) {
   const tables: FakeTables = {
     subscriptions: [
       {
@@ -211,7 +211,8 @@ function makeDb(overrides: Partial<FakeTables> = {}) {
         if (purchase && purchase.status === "pending") {
           purchase.status = "paid";
           purchase.remaining = purchase.quantity;
-          purchase.paid_at = NOW.toISOString();
+          purchase.paid_at = paymentNow.toISOString();
+          purchase.expires_at = addOneMonthUtc(paymentNow).toISOString();
           purchase.gateway_transaction_id = params.p_gateway_transaction_id;
           return { data: true, error: null };
         }
@@ -310,7 +311,7 @@ describe("runAddonCheckout — compra aprobada", () => {
       quantity: 10,
       amount_cop: 30000,
       period: "2026-12-01",
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2027-01-11T12:00:00.000Z",
       status: "paid",
       remaining: 10,
       gateway_transaction_id: "txn-add-1",
@@ -332,7 +333,7 @@ describe("runAddonCheckout — compra aprobada", () => {
       quantity: 10,
       amount_cop: 30000,
       period: "2026-12-01",
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2027-01-11T12:00:00.000Z",
       gateway_reference: `ADD-${purchase.id}`,
     });
 
@@ -532,6 +533,83 @@ describe("runAddonCheckout — elegibilidad", () => {
   });
 });
 
+describe("addOneMonthUtc — Postgres interval '1 month' semantics", () => {
+  it("clamps end-of-month dates instead of rolling into the next month", () => {
+    expect(addOneMonthUtc(new Date("2026-01-31T12:30:45.123Z")).toISOString()).toBe(
+      "2026-02-28T12:30:45.123Z",
+    );
+    expect(addOneMonthUtc(new Date("2028-01-31T00:00:00.000Z")).toISOString()).toBe(
+      "2028-02-29T00:00:00.000Z",
+    );
+    expect(addOneMonthUtc(new Date("2026-03-31T23:59:59.000Z")).toISOString()).toBe(
+      "2026-04-30T23:59:59.000Z",
+    );
+    expect(addOneMonthUtc(new Date("2026-12-31T10:00:00.000Z")).toISOString()).toBe(
+      "2027-01-31T10:00:00.000Z",
+    );
+  });
+
+  it("purchase on Jan 31 gets a Feb 28 expiry placeholder and approved snapshot", async () => {
+    const jan31 = new Date("2026-01-31T12:00:00Z");
+    const { db, tables } = makeDb({}, jan31);
+    const { gateway } = makeGateway();
+    const res = await runAddonCheckout({
+      ...BASE_ARGS,
+      now: jan31,
+      db: db as never,
+      gateway,
+    });
+    expect(res.status).toBe("approved");
+    if (res.status !== "approved") return;
+    expect(tables.ai_addon_purchases[0]).toMatchObject({
+      period: "2026-01-01",
+      expires_at: "2026-02-28T12:00:00.000Z",
+    });
+    expect(res.purchase.expires_at).toBe("2026-02-28T12:00:00.000Z");
+  });
+
+  it("delayed payment across the pending placeholder resets expiry from paid time", async () => {
+    const { db, tables } = makeDb({
+      ai_addon_purchases: [
+        {
+          id: "pur-delayed",
+          account_id: "acc-1",
+          pack_id: "ai_conv_10",
+          quantity: 10,
+          amount_cop: 30000,
+          period: "2026-11-01",
+          expires_at: "2026-12-01T00:00:00Z",
+          status: "pending",
+          remaining: 0,
+          payment_source_id: "src-delayed",
+          gateway_reference: "ADD-pur-delayed",
+          invoice_id: null,
+          session_expires_at: "2026-12-11T13:00:00Z",
+        },
+      ],
+    });
+    const { gateway } = makeGateway();
+    const res = await runAddonCheckout({
+      accountId: "acc-1",
+      purchaseId: "pur-delayed",
+      customerEmail: "owner@example.com",
+      acceptanceToken: "tok-terms",
+      acceptPersonalAuth: "tok-habeas",
+      now: NOW,
+      db: db as never,
+      gateway,
+    });
+    expect(res.status).toBe("approved");
+    if (res.status !== "approved") return;
+    expect(tables.ai_addon_purchases[0]).toMatchObject({
+      status: "paid",
+      paid_at: NOW.toISOString(),
+      expires_at: "2027-01-11T12:00:00.000Z",
+    });
+    expect(res.purchase.expires_at).toBe("2027-01-11T12:00:00.000Z");
+  });
+});
+
 describe("runAddonCheckout — pending único / 3DS / resume", () => {
   it("pending vigente para el mismo pack → 409 purchaseInProgress sin gateway", async () => {
     const { db } = makeDb({
@@ -607,7 +685,7 @@ describe("runAddonCheckout — pending único / 3DS / resume", () => {
           quantity: 10,
           amount_cop: 30000,
           period: "2026-12-01",
-          expires_at: "2027-01-01T00:00:00Z",
+          expires_at: "2026-12-31T00:00:00Z",
           status: "pending",
           remaining: 0,
           payment_source_id: "src-3ds",
@@ -630,6 +708,7 @@ describe("runAddonCheckout — pending único / 3DS / resume", () => {
       gateway,
     });
     expect(res.status).toBe("approved");
+    if (res.status !== "approved") return;
     expect(calls.some((c) => c.name === "createSource")).toBe(false);
     expect(calls.find((c) => c.name === "getSource")).toBeTruthy();
     const charge = calls.find((c) => c.name === "charge")!.args as Record<string, unknown>;
@@ -642,8 +721,10 @@ describe("runAddonCheckout — pending único / 3DS / resume", () => {
     expect(tables.ai_addon_purchases[0]).toMatchObject({
       status: "paid",
       remaining: 10,
+      expires_at: "2027-01-11T12:00:00.000Z",
       gateway_transaction_id: "txn-add-1",
     });
+    expect(res.purchase?.expires_at).toBe("2027-01-11T12:00:00.000Z");
     expect(tables.billing_invoices[0]).toMatchObject({
       number: "ADD-pur-3ds",
       status: "paid",

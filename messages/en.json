@@ -3756,7 +3756,7 @@
     },
     "addons": {
       "title": "AI packs",
-      "desc": "Add extra AI conversations this month without changing your plan. Packs expire at the end of the calendar month.",
+      "desc": "Add extra AI conversations without changing your plan. Packs expire 1 month after purchase.",
       "empty": "No packs available right now.",
       "buy": "Buy pack",
       "quantityLabel": "{quantity} AI conversations",
@@ -3764,7 +3764,7 @@
       "buyDisabledBusiness": "Your Business plan already includes unlimited AI conversations.",
       "buyDisabledNoPlan": "You need an active subscription with AI to buy packs.",
       "activePacks": "Your active packs",
-      "noActivePacks": "You have no active packs this month.",
+      "noActivePacks": "You have no active packs.",
       "remaining": "{remaining} of {quantity} remaining",
       "expiresOn": "Expires on {date}",
       "history": "Pack purchases appear in your invoice history.",

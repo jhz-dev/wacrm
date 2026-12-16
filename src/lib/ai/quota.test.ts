@@ -530,7 +530,7 @@ describe('getAiQuotaSnapshot', () => {
     expect(snap.remaining.ai_conversations).toBe(0)
   })
 
-  it('sums paid current-period AI add-on packs into remaining and clears conversations_exhausted', async () => {
+  it('sums paid unexpired AI add-on packs from any purchase period into remaining and clears conversations_exhausted', async () => {
     const period = currentPeriodKey(now)
     const db = createFakeDb({
       subscriptions: [
@@ -561,7 +561,7 @@ describe('getAiQuotaSnapshot', () => {
           quantity: 10,
           remaining: 7,
           status: 'paid',
-          period,
+          period: '2026-11-01',
           expires_at: '2027-01-01T00:00:00Z',
           paid_at: '2026-12-02T00:00:00Z',
         },

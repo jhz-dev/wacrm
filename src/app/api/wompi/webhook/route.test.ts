@@ -343,15 +343,11 @@ vi.mock("@/lib/billing/admin-client", () => ({
         const purchase = h.addonPurchases.find(
           (p) => p.id === params.p_purchase_id && p.account_id === params.p_account_id,
         );
-        if (
-          purchase &&
-          purchase.status === "pending" &&
-          new Date(String(purchase.expires_at ?? "2999-01-01T00:00:00Z")).getTime() >
-            Date.now()
-        ) {
+        if (purchase && purchase.status === "pending") {
           purchase.status = "paid";
           purchase.remaining = purchase.quantity;
           purchase.paid_at = "2026-12-11T10:05:00Z";
+          purchase.expires_at = "2027-01-11T10:05:00Z";
           purchase.gateway_transaction_id = params.p_gateway_transaction_id;
           return { data: true, error: null };
         }
@@ -1499,6 +1495,18 @@ describe("POST /api/wompi/webhook — add-on purchases (migración 094)", () => 
     expect(h.invoiceUpdates).toHaveLength(invoiceAfterFirst);
     expect(h.addonPurchases[0].remaining).toBe(10);
     expect(h.subscriptionUpdates).toHaveLength(0);
+  });
+
+  it("APPROVED con expires_at placeholder vencido (PSE/3DS demorado) → grant igual y expiry = pago + 1 mes", async () => {
+    seedAddon({ expires_at: "2020-01-01T00:00:00Z" });
+    const res = await postEvent(signedEvent(addonTxn()));
+    expect(res.status).toBe(200);
+    expect(h.rpcCalls).toHaveLength(1);
+    expect(h.addonPurchases[0]).toMatchObject({
+      status: "paid",
+      remaining: 10,
+      expires_at: "2027-01-11T10:05:00Z",
+    });
   });
 
   it("DECLINED pending → purchase failed e invoice failed con failure_code, sin tocar suscripción", async () => {

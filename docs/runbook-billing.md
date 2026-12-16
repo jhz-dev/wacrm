@@ -551,6 +551,13 @@ el test. No es un arreglo de soporte: es un cambio de código con PR.
   para un tenant: es catálogo global.
 - Packs IA: solo Starter/Pro (`allow_ai_packs = true`). Free/Business reciben
   409; no se venden packs en Free para evitar arbitraje.
+- Vigencia de packs IA (110): 1 mes desde el **pago** (`expires_at = paid_at +
+  interval '1 month'`, p. ej. 31 ene → 28/29 feb). El webhook/checkout que
+  concede un pending demorado (3DS/PSE) fija `paid_at`/`expires_at` en ese
+  momento; un replay de grant devuelve false sin tocar la fila. `claim` y
+  `release` no filtran por `period`: consumen cualquier pack `paid` con
+  `expires_at > now()` y `remaining > 0` (FIFO por vencimiento), y un pack
+  vencido no se consume ni se reembolsa al liberar.
 - Para desactivar Free operativamente: `UPDATE plans SET is_active = false
   WHERE id = 'free';` (documentar en el ticket y revisar suscripciones Free
   activas). La reversión completa del catálogo es un `UPDATE plans` explícito;

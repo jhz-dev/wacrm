@@ -833,17 +833,44 @@ como texto: si tocás una migración de billing, corré esto antes de commitear.
   off). UI hides BYOK controls and shows the included-AI note for non-Business.
 - **AI packs**: `plans.allow_ai_packs` gates `GET /api/billing/addons` and
   add-on checkout. Starter/Pro are eligible; Free and Business are blocked
-  (`packs_not_allowed` / `business_unlimited`). Pack expiry semantics are
-  unchanged in this slice (1-month-from-purchase term lands in `ai-pack-term`).
+  (`packs_not_allowed` / `business_unlimited`). The 1-month pack term lives in
+  migration 110 (below).
 - **Out of scope here** (follow-up changes): `subscriptions.seats` and seat
   purchase UI (`seat-management` 107), paid→Free downgrade member removal,
   single-session (108), conversation over-limit send blocking (109), pack
-  expiry semantics (110).
+  expiry semantics (110, now implemented below).
 - **Rollback**: migration is expand-only. App rollback is safe (older code
   ignores the new columns). To disable Free operationally:
   `UPDATE plans SET is_active = false WHERE id = 'free';` and review any active
   Free subscriptions or pending invoices carrying `plan_id`. Restoring previous
   tier limits is an explicit `UPDATE plans` (never silently drop columns).
+
+## AI pack 1-month term (migration 110)
+
+Purchased AI conversation packs (+10 conv / $30.000 COP; eligible only on
+Starter/Pro via `plans.allow_ai_packs`) now expire **one month after
+payment**, not at the end of the calendar month:
+
+- `grant_ai_addon_purchase` (`pending -> paid`) sets `paid_at = now()` and
+  `expires_at = now() + interval '1 month'` (Postgres month semantics: Jan 31
+  -> Feb 28/29, same time). The old `expires_at > now()` guard on pending rows
+  is dropped so delayed 3DS/PSE payments crossing a month boundary still grant;
+  replay stays idempotent (`paid` rows untouched).
+- Backfill: existing `paid` rows set `expires_at = COALESCE(paid_at,
+  created_at) + interval '1 month'`. Pending default expiry is also 1 month
+  from creation (placeholder; grant overwrites at payment time).
+- `claim_ai_reply_quota` pack eligibility is `status = 'paid' AND expires_at >
+  now() AND remaining > 0` — no longer tied to `period = v_period`. Plan quota
+  is still consumed first; eligible packs are chosen FIFO by `expires_at`,
+  `paid_at`, `id`. Usage rows remain keyed per UTC calendar period.
+- `release_ai_reply_quota` refunds +1 only if the pack is still `paid` and
+  `expires_at > now()` (regardless of purchase period); expired packs are
+  never refunded and double release remains a no-op.
+- App: `addOneMonthUtc` mirrors Postgres clamping for pending placeholders;
+  approved checkout responses return the DB-authoritative `expires_at`;
+  `listRemainingAddonPacks` lists paid unexpired packs from any purchase
+  period; UI copy (`messages/{es,en,pt,ko}.json` + `ai_addon_packs.description`)
+  says packs expire 1 month after purchase.
 
 ## Relacionado
 

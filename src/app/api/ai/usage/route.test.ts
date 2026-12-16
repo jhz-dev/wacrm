@@ -392,7 +392,7 @@ describe('GET /api/ai/usage', () => {
     expect(res.body.quota.remaining.ai_conversations).toBeNull()
   })
 
-  it('includes paid current-period AI add-on packs in quota.addons and sums them into remaining', async () => {
+  it('includes paid unexpired AI add-on packs from any purchase period in quota.addons and sums them into remaining', async () => {
     const period = currentPeriodKey()
     h.admin = seedAdmin({
       ai_addon_purchases: [
@@ -403,7 +403,7 @@ describe('GET /api/ai/usage', () => {
           quantity: 10,
           remaining: 7,
           status: 'paid',
-          period,
+          period: '2026-04-01',
           expires_at: '2099-01-01T00:00:00.000Z',
           paid_at: '2026-05-01T00:00:00.000Z',
         },

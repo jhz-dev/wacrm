@@ -188,9 +188,9 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
           quantity: 10,
           remaining: 10,
           status: 'paid',
-          period,
+          period: '2026-11-01',
           expires_at: '2099-01-01T00:00:00.000Z',
-          paid_at: '2026-01-01T00:00:00.000Z',
+          paid_at: '2026-12-01T00:00:00.000Z',
         },
       ],
     })
