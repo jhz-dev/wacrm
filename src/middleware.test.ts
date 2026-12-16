@@ -122,6 +122,32 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
 
     expect(res.headers.get("location")).toBeNull();
   });
+
+  it("passes through public scheduling portal routes without a session", async () => {
+    mockUser = null;
+
+    const page = await middleware(
+      new NextRequest("https://app.test/b/signed.token.value"),
+    );
+    expect(page.headers.get("location")).toBeNull();
+
+    const apiSummary = await middleware(
+      new NextRequest("https://app.test/api/portal/appointments/signed.token"),
+    );
+    expect(apiSummary.headers.get("location")).toBeNull();
+
+    const apiAction = await middleware(
+      new NextRequest(
+        "https://app.test/api/portal/appointments/signed.token/cancel",
+      ),
+    );
+    expect(apiAction.headers.get("location")).toBeNull();
+
+    const schedulingCron = await middleware(
+      new NextRequest("https://app.test/api/scheduling/cron"),
+    );
+    expect(schedulingCron.headers.get("location")).toBeNull();
+  });
 });
 
 describe("middleware — every dashboard route requires a session", () => {

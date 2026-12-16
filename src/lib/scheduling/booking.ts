@@ -758,6 +758,17 @@ async function transitionAppointment(
   }
   if (!updated) return failure("invalid_status");
 
+  // Completed/no-show appointments must not fire pending reminders.
+  const { error: reminderError } = await db
+    .from("appointment_reminders")
+    .update({ status: "cancelled" })
+    .eq("account_id", args.accountId)
+    .eq("appointment_id", args.appointmentId)
+    .in("status", ["pending", "sending"]);
+  if (reminderError) {
+    console.error("[scheduling] transition cancel reminders failed:", reminderError.code);
+  }
+
   const { error: eventError } = await db.from("appointment_events").insert({
     account_id: args.accountId,
     appointment_id: args.appointmentId,

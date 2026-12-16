@@ -41,6 +41,7 @@ import {
   formatCopFromCents,
   sendSchedulingMessage,
 } from '@/lib/scheduling/notifications'
+import { buildPortalUrlForAppointment } from '@/lib/scheduling/portal-token'
 import { getSchedulingService, listSchedulingServices } from '@/lib/scheduling/services'
 import { getSchedulingSettings } from '@/lib/scheduling/settings'
 import { getSchedulingStaff, listSchedulingStaff } from '@/lib/scheduling/staff'
@@ -1030,6 +1031,14 @@ async function handleBookAppointment(
     result.priceCents !== null && result.priceCents !== undefined
       ? formatCopFromCents(result.priceCents)
       : null
+  const portalUrl = buildPortalUrlForAppointment({
+    accountId: deps.accountId,
+    appointmentId: result.appointmentId,
+    startsAt: resultStartsAt,
+    portalEnabled: settings.portal_enabled,
+    now,
+    env: deps.env,
+  })
   const resumen = buildBookingConfirmationMessage({
     serviceName,
     staffName,
@@ -1038,6 +1047,7 @@ async function handleBookAppointment(
     priceCents: result.priceCents,
     policyText: settings.cancellation_policy_text,
     status: result.status,
+    portalUrl,
   })
 
   const sideEffects = sideEffectsFor(deps)
@@ -1072,6 +1082,7 @@ async function handleBookAppointment(
     duracion_min: durationMin,
     ...(priceLabel ? { precio_label: priceLabel } : {}),
     confirmation_sent: confirmationSent,
+    ...(portalUrl && confirmationSent ? { portal_url: portalUrl } : {}),
     ...(pending
       ? {
           payment_required: true,
@@ -1146,6 +1157,14 @@ async function handleRescheduleAppointment(
   const newStartsAt = result.startsAt || newStartsAtIso
   const serviceName = service?.name ?? ''
   const staffName = staff?.name ?? ''
+  const portalUrl = buildPortalUrlForAppointment({
+    accountId: deps.accountId,
+    appointmentId: result.appointmentId,
+    startsAt: newStartsAt,
+    portalEnabled: settings.portal_enabled,
+    now,
+    env: deps.env,
+  })
   const resumen = buildRescheduleConfirmationMessage({
     serviceName,
     staffName,
@@ -1154,6 +1173,7 @@ async function handleRescheduleAppointment(
     timezone: resultTimezone,
     priceCents: appointment.price_cents,
     policyText: settings.cancellation_policy_text,
+    portalUrl,
   })
 
   const sideEffects = sideEffectsFor(deps)

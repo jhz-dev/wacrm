@@ -459,6 +459,16 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
+  -- 098: terminal failed status is allowed; unknown statuses are rejected.
+  INSERT INTO appointment_reminders (account_id, appointment_id, offset_minutes, run_at, status)
+  VALUES (v_a, v_id, 5, now() + interval '1 day', 'failed');
+  BEGIN
+    INSERT INTO appointment_reminders (account_id, appointment_id, offset_minutes, run_at, status)
+    VALUES (v_a, v_id, 6, now() + interval '1 day', 'bogus');
+    RAISE EXCEPTION 'unknown appointment reminder status was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
   RAISE NOTICE 'scheduling functional checks passed';
 END;
 $$;

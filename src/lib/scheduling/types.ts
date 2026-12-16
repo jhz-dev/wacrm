@@ -20,7 +20,13 @@ export type AppointmentSource = "ai" | "human" | "portal";
 export type SchedulingActorType = AppointmentSource | "system";
 export type EventActorType = "ai" | "user" | "portal" | "system";
 export type CalendarSyncStatus = "not_applicable" | "pending" | "synced" | "failed";
-export type ReminderStatus = "pending" | "sending" | "sent" | "skipped" | "cancelled";
+export type ReminderStatus =
+  | "pending"
+  | "sending"
+  | "sent"
+  | "skipped"
+  | "failed"
+  | "cancelled";
 export type TimeOffKind = "block" | "extra";
 export type LocationMode = "in_person" | "virtual" | "phone" | "other";
 
@@ -461,3 +467,31 @@ export interface MyAppointmentItem {
 export type ListMyAppointmentsResult =
   | { ok: true; appointments: MyAppointmentItem[] }
   | { ok: false; errorCode: BookingErrorCode; error: string };
+
+// ------------------------------------------------------------
+// Self-service portal DTOs (safe for the public tokenized API:
+// never includes notes, contact data, phone numbers or other
+// appointments).
+// ------------------------------------------------------------
+
+export interface PortalAppointmentSummary {
+  id: string;
+  status: AppointmentStatus;
+  starts_at: string;
+  ends_at: string;
+  start_local: string;
+  timezone: string;
+  business_name: string;
+  service_name: string;
+  service_description: string | null;
+  staff_name: string;
+  staff_title: string | null;
+  location_mode: LocationMode | null;
+  location_text: string | null;
+  price_cents: number | null;
+  policy_text: string | null;
+  can_cancel: boolean;
+  can_reschedule: boolean;
+  cancellation_window_hours: number;
+  reschedule_window_hours: number;
+}

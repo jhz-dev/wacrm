@@ -837,6 +837,49 @@ describe("book_appointment", () => {
     expect(h.incrementUsage).toHaveBeenCalledWith(deps.db, ACCOUNT, "appointments");
   });
 
+  it("incluye link firmado al portal en la confirmación cuando está habilitado y configurado", async () => {
+    const deps = makeDeps({
+      env: {
+        SCHEDULING_ENABLED: "true",
+        SCHEDULING_PORTAL_SECRET:
+          "test-portal-secret-0123456789abcdef0123456789abcdef",
+        NEXT_PUBLIC_SITE_URL: "https://chatteo.test",
+      } as unknown as NodeJS.ProcessEnv,
+    });
+    const res = await executeSchedulingTool(deps, "book_appointment", {
+      ...validArgs,
+    });
+    expect(res).toMatchObject({ ok: true });
+    const sendArgs = h.sendMessageToConversation.mock.calls[0][2] as {
+      contentText: string;
+    };
+    expect(sendArgs.contentText).toMatch(
+      /Gestiona tu cita: https:\/\/chatteo\.test\/b\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/,
+    );
+    expect((res as unknown as { portal_url?: string }).portal_url).toBe(
+      sendArgs.contentText
+        .split("Gestiona tu cita: ")[1]
+        ?.split("\n")[0],
+    );
+  });
+
+  it("no incluye link al portal si falta el secret (fail-closed)", async () => {
+    const deps = makeDeps({
+      env: {
+        SCHEDULING_ENABLED: "true",
+        NEXT_PUBLIC_SITE_URL: "https://chatteo.test",
+      } as unknown as NodeJS.ProcessEnv,
+    });
+    const res = await executeSchedulingTool(deps, "book_appointment", {
+      ...validArgs,
+    });
+    const sendArgs = h.sendMessageToConversation.mock.calls[0][2] as {
+      contentText: string;
+    };
+    expect(sendArgs.contentText).not.toContain("Gestiona tu cita");
+    expect((res as unknown as { portal_url?: string }).portal_url).toBeUndefined();
+  });
+
   it("PHI: notas nunca salen en resultado, confirmación ni logs", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnLog = vi.spyOn(console, "warn").mockImplementation(() => {});

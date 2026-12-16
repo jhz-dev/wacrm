@@ -14,6 +14,7 @@ import type {
   AppointmentStatus,
   AvailabilityErrorCode,
   BookingErrorCode,
+  PortalAppointmentSummary,
   SchedulingAvailabilityRule,
   SchedulingAvailabilityRuleInput,
   SchedulingService,
@@ -459,4 +460,76 @@ export async function deleteTimeOff(id: string): Promise<void> {
     `/api/scheduling/time-off/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
+}
+
+// ------------------------------------------------------------
+// Public self-service portal (token-authenticated, no session)
+// ------------------------------------------------------------
+function portalBase(token: string): string {
+  return `/api/portal/appointments/${encodeURIComponent(token)}`;
+}
+
+export async function fetchPortalAppointment(
+  token: string,
+): Promise<PortalAppointmentSummary> {
+  const data = await requestJson<{ appointment: PortalAppointmentSummary }>(
+    portalBase(token),
+  );
+  return data.appointment;
+}
+
+export async function fetchPortalAvailability(
+  token: string,
+): Promise<AvailabilityResponse> {
+  return requestJson<AvailabilityResponse>(`${portalBase(token)}/availability`);
+}
+
+export interface PortalRescheduleInput {
+  starts_at: string;
+  staff_id?: string | null;
+  request_id?: string;
+}
+
+export interface PortalRescheduleResult {
+  id: string;
+  status: AppointmentStatus;
+  starts_at: string;
+  ends_at: string;
+  staff_id: string;
+  timezone: string;
+  reschedule_count: number;
+}
+
+export async function reschedulePortalAppointment(
+  token: string,
+  input: PortalRescheduleInput,
+): Promise<PortalRescheduleResult> {
+  const data = await requestJson<{ appointment: PortalRescheduleResult }>(
+    `${portalBase(token)}/reschedule`,
+    { method: "POST", body: jsonBody(input) },
+  );
+  return data.appointment;
+}
+
+export interface PortalCancelInput {
+  reason?: string | null;
+  request_id?: string;
+}
+
+export interface PortalCancelResult {
+  id: string;
+  status: AppointmentStatus;
+  already_cancelled: boolean;
+  cancelled_at: string | null;
+}
+
+export async function cancelPortalAppointment(
+  token: string,
+  input: PortalCancelInput = {},
+): Promise<PortalCancelResult> {
+  const data = await requestJson<{ appointment: PortalCancelResult }>(
+    `${portalBase(token)}/cancel`,
+    { method: "POST", body: jsonBody(input) },
+  );
+  return data.appointment;
 }

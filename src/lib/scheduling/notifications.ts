@@ -52,6 +52,19 @@ export interface AppointmentMessageDetails {
   priceCents?: number | null;
   policyText?: string | null;
   status?: AppointmentStatus;
+  /** Signed self-service portal URL (present only when portal is enabled + configured). */
+  portalUrl?: string | null;
+}
+
+function appendPortalLink(
+  lines: string[],
+  portalUrl?: string | null,
+): string[] {
+  const url = portalUrl?.trim();
+  if (url) {
+    lines.push(`Gestiona tu cita: ${url}`);
+  }
+  return lines;
 }
 
 function summaryLines(details: AppointmentMessageDetails): string[] {
@@ -81,6 +94,7 @@ export function buildBookingConfirmationMessage(
   if (pending) {
     lines.push("Para confirmar tu cita paga el abono.");
   }
+  appendPortalLink(lines, details.portalUrl);
   return lines.join("\n");
 }
 
@@ -95,6 +109,7 @@ export function buildRescheduleConfirmationMessage(
     );
     lines.push(`Horario anterior: ${previous}`);
   }
+  appendPortalLink(lines, details.portalUrl);
   return lines.join("\n");
 }
 
@@ -108,7 +123,8 @@ export interface SendSchedulingMessageArgs {
   db: SupabaseClient;
   accountId: string;
   conversationId: string;
-  senderUserId: string;
+  /** Null/omitted for system-sent messages (reminders, portal actions). */
+  senderUserId?: string | null;
   text: string;
 }
 
@@ -126,7 +142,7 @@ export async function sendSchedulingMessage(
       conversationId: args.conversationId,
       messageType: "text",
       contentText: args.text,
-      senderId: args.senderUserId,
+      senderId: args.senderUserId ?? null,
     });
     return true;
   } catch (err) {
