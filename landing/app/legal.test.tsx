@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import enMessages from '@app-messages';
 
 vi.mock('next-intl/server', () => ({
@@ -68,12 +71,39 @@ describe('páginas legales públicas', () => {
     expect(html).toContain('href="/terminos"');
   });
 
+  it('lista proveedores de infraestructura, IA y modo BYOK en privacidad', async () => {
+    const html = renderToStaticMarkup(await PrivacidadPage());
+    const items = enMessages.Legal.privacy.sections.processors.items;
+    for (const key of [
+      'supabase',
+      'render',
+      'cloudflare',
+      'resend',
+      'wompi',
+      'meta',
+      'openrouter',
+      'mistral',
+      'openai',
+      'ai',
+    ] as const) {
+      expect(html, `privacy processor ${key}`).toContain(items[key]);
+    }
+    expect(html).toContain('zero data retention (ZDR)');
+    expect(html).toContain('processed outside Colombia');
+    expect(html).toContain(enMessages.Legal.privacy.sections.rights.title);
+  });
+
   it('renderiza los términos del servicio con los enlaces cruzados', async () => {
     const html = renderToStaticMarkup(await TerminosPage());
     expect(html).toContain('<h1');
     expect(html).toContain(enMessages.Legal.terms.title);
     expect(html).toContain(enMessages.Legal.common.updated);
     expect(html).toContain(enMessages.Legal.terms.sections.payments.title);
+    expect(html).toContain(enMessages.Legal.terms.sections.ai.title);
+    expect(html).toContain(
+      'currently including OpenRouter, Mistral AI and OpenAI',
+    );
+    expect(html).toContain('not guaranteed');
     expect(html).toContain('href="/privacidad"');
     expect(html).toContain('href="/eliminacion-datos"');
   });
@@ -87,5 +117,37 @@ describe('páginas legales públicas', () => {
     expect(html).toContain('WhatsApp');
     expect(html).toContain('href="/privacidad"');
     expect(html).toContain('href="/terminos"');
+  });
+
+  it('mantiene paridad exacta de claves Legal en es/en/pt/ko', () => {
+    const locales = ['es', 'en', 'pt', 'ko'] as const;
+    const loadLegalKeys = (locale: string): string[] => {
+      const catalogue = JSON.parse(
+        readFileSync(
+          join(process.cwd(), 'messages', `${locale}.json`),
+          'utf8',
+        ),
+      ) as { Legal: unknown };
+      const keys: string[] = [];
+      const walk = (node: unknown, path: string) => {
+        if (node && typeof node === 'object' && !Array.isArray(node)) {
+          for (const [key, value] of Object.entries(node)) {
+            walk(value, path ? `${path}.${key}` : key);
+          }
+          return;
+        }
+        keys.push(path);
+        expect(typeof node, `${locale} ${path}`).toBe('string');
+        expect((node as string).trim().length, `${locale} ${path}`).toBeGreaterThan(0);
+      };
+      walk(catalogue.Legal, 'Legal');
+      return keys.sort();
+    };
+    const sourceKeys = loadLegalKeys('en');
+    for (const locale of locales.filter((l) => l !== 'en')) {
+      expect(loadLegalKeys(locale), `${locale}.json Legal keys`).toEqual(
+        sourceKeys,
+      );
+    }
   });
 });

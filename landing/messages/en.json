@@ -175,12 +175,17 @@
           "intro": "We use providers that process data on our behalf to operate Chatteo:",
           "items": {
             "supabase": "Supabase: database, authentication and file storage.",
-            "render": "Render: hosting and infrastructure for the landing page and the application.",
+            "render": "Render: hosting and compute infrastructure for the landing page and the application.",
+            "cloudflare": "Cloudflare: DNS, content delivery network (CDN), email forwarding and security/anti-abuse protection for the site and service.",
             "resend": "Resend: transactional email delivery.",
             "wompi": "Wompi: payment processing in Colombian pesos. The business may also connect its own Wompi account.",
             "meta": "Meta / WhatsApp: messaging channel through the WhatsApp Cloud API. The business connects its own WhatsApp Business account (WABA) and number.",
-            "ai": "AI provider configured by the account owner (for example, the owner's own key for an OpenAI-compatible provider or OpenRouter): receives the content needed to generate automatic replies."
-          }
+            "ai": "Own provider key (BYOK, optional advanced mode): if the account owner configures their own API key, requests are sent directly to the provider chosen by the owner under their own account and agreement, instead of using the included AI providers. Chatteo does not use platform keys as fallback for this mode.",
+            "openrouter": "OpenRouter: primary AI inference gateway for chat replies, image understanding, audio transcription (Whisper models) and, optionally, embeddings. It receives the messages, business knowledge and media needed for each task, and may route requests to its own AI subproviders. It operates from the United States, so data may be processed outside Colombia.",
+            "mistral": "Mistral AI: backup AI inference provider and optional audio transcription fallback. It receives the same content categories as the primary provider when it handles a request, and may process data in France/European Union or globally depending on the configured endpoint.",
+            "openai": "OpenAI: generates embeddings (text-embedding-3-small) for the business knowledge base. It receives the knowledge-base text chunks used to index and search that content, and may process data outside Colombia through its global API."
+          },
+          "transfers": "Some of these providers may process data outside Colombia, including the United States and the European Union. Retention and whether data is used for training depend on each provider's current configuration and terms. Where the provider supports it, we request zero data retention (ZDR) and data collection denial for AI inference; these controls depend on the account configuration and remain subject to the provider's legal or security exceptions."
         },
         "retention": {
           "title": "Retention",
@@ -241,7 +246,11 @@
         },
         "availability": {
           "title": "Availability",
-          "body": "We work to keep the service available, but we do not guarantee it will be free of interruptions, errors or maintenance. The service depends on third parties such as Meta, Wompi, Supabase, Render and the AI provider you configure, whose failures or changes may affect its operation."
+          "body": "We work to keep the service available, but we do not guarantee it will be free of interruptions, errors or maintenance. The service depends on third parties such as Meta, Wompi, Supabase, Render and the AI providers used by the service or configured by you, whose failures or changes may affect its operation."
+        },
+        "ai": {
+          "title": "Third-party AI services",
+          "body": "AI features may use third-party providers acting as subprocessors, currently including OpenRouter, Mistral AI and OpenAI, or a provider whose own API key the account owner configures (BYOK). AI-generated replies can be inaccurate, incomplete or outdated and depend on the availability and changes of those third parties, so they are not guaranteed. The business must review AI outputs before relying on them and remains responsible for its messages and decisions. AI usage may be subject to the plan's quotas and fair-use limits, and data processing is described in the Privacy Policy."
         },
         "liability": {
           "title": "Liability",
