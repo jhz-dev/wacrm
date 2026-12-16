@@ -16,9 +16,11 @@
 //    session_expires_at > now; jamás acepta un source id crudo.
 //  - Invoice receipt con number `ADD-<purchaseId>` (misma cadena que
 //    `gateway_reference`), `recurrent: false` (one-time).
-//  - Aprobado: RPC `grant_ai_addon_purchase` (idempotente) + invoice
-//    paid. Pending: invoice open, webhook cierra. Declined/error:
-//    purchase failed + invoice failed, reintentable.
+//  - Approved: RPC `grant_ai_addon_purchase` (idempotent) sets
+//    paid_at/expires_at = paid_at + 1 month + invoice paid. Pending:
+//    invoice open, webhook closes. Declined/error: purchase failed +
+//    invoice failed, retryable. Pending packs use a 1-month placeholder
+//    expiry; the grant always resets it at payment time.
 //  - NUNCA activa ni extiende la suscripción.
 // ============================================================
 
@@ -120,7 +122,6 @@ function monthWindowFromNow(now: Date) {
   const nextStart = new Date(Date.UTC(year, month + 1, 1));
   return {
     period: dateOnly(periodStart),
-    expiresAt: nextStart.toISOString(),
     periodEnd: dateOnly(nextStart),
   };
 }
@@ -129,16 +130,43 @@ function monthWindowFromPeriod(period: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period);
   if (!match) {
     const fallback = monthWindowFromNow(new Date());
-    return { period, expiresAt: fallback.expiresAt, periodEnd: fallback.periodEnd };
+    return { period, periodEnd: fallback.periodEnd };
   }
   const year = Number(match[1]);
   const monthIndex = Number(match[2]) - 1;
   const nextStart = new Date(Date.UTC(year, monthIndex + 1, 1));
   return {
     period,
-    expiresAt: nextStart.toISOString(),
     periodEnd: dateOnly(nextStart),
   };
+}
+
+/**
+ * Add one calendar month in UTC with Postgres `interval '1 month'`
+ * semantics: the day-of-month clamps to the last day of the target
+ * month (Jan 31 12:00 + 1 month = Feb 28 12:00, not Mar 3). Mirrors the
+ * SQL expiry set by `grant_ai_addon_purchase`.
+ */
+export function addOneMonthUtc(date: Date): Date {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const targetYear = month === 11 ? year + 1 : year;
+  const targetMonth = (month + 1) % 12;
+  const lastTargetDay = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0),
+  ).getUTCDate();
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      Math.min(day, lastTargetDay),
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+      date.getUTCMilliseconds(),
+    ),
+  );
 }
 
 function toSnapshot(
@@ -378,12 +406,15 @@ export async function runAddonCheckout(
       throw new CheckoutError(500, t("gatewayError"));
     }
 
-    // 3) Período calendario UTC (inicio mes actual → inicio mes siguiente).
+    // 3) Purchase period (UTC calendar month, invoice receipt bounds)
+    //    and 1-month expiry placeholder (grant resets at payment time).
     const window = existing
       ? monthWindowFromPeriod(existing.period)
       : monthWindowFromNow(now);
     const period = existing ? existing.period : window.period;
-    const expiresAt = existing ? existing.expires_at : window.expiresAt;
+    const expiresAt = existing
+      ? existing.expires_at
+      : addOneMonthUtc(now).toISOString();
     const periodStart = period;
     const periodEnd = window.periodEnd;
     const dueDate = dateOnly(plusDays(now, 5));
@@ -657,20 +688,9 @@ export async function runAddonCheckout(
         );
       }
 
-      if (granted === true) {
-        return {
-          status: "approved",
-          purchase: {
-            ...baseSnapshot,
-            status: "paid",
-            remaining: effectiveQuantity,
-            gateway_transaction_id: charge.id,
-          },
-        };
-      }
-
-      // Replay/carrera o expiry: leer el estado real de la compra para
-      // devolver el snapshot fiel (el RPC ya decidió atómicamente).
+      // Read the real purchase state after the RPC so the response
+      // returns the authoritative expires_at (paid_at + 1 month) and
+      // replay races reflect DB truth.
       const { data: refreshed } = await db
         .from("ai_addon_purchases")
         .select(PURCHASE_COLUMNS)
@@ -678,6 +698,22 @@ export async function runAddonCheckout(
         .eq("account_id", accountId)
         .maybeSingle();
       const freshRow = (refreshed as PurchaseRow | null) ?? null;
+
+      if (granted === true) {
+        return {
+          status: "approved",
+          purchase: freshRow
+            ? toSnapshot(freshRow)
+            : {
+                ...baseSnapshot,
+                expires_at: addOneMonthUtc(now).toISOString(),
+                status: "paid",
+                remaining: effectiveQuantity,
+                gateway_transaction_id: charge.id,
+              },
+        };
+      }
+
       return {
         status: "approved",
         purchase: freshRow

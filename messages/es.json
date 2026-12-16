@@ -3756,7 +3756,7 @@
     },
     "addons": {
       "title": "Paquetes de IA",
-      "desc": "Sumá conversaciones de IA extra este mes sin cambiar de plan. Los paquetes vencen al final del mes calendario.",
+      "desc": "Sumá conversaciones de IA extra sin cambiar de plan. Los paquetes vencen 1 mes después de la compra.",
       "empty": "No hay paquetes disponibles por ahora.",
       "buy": "Comprar paquete",
       "quantityLabel": "{quantity} conversaciones IA",
@@ -3764,7 +3764,7 @@
       "buyDisabledBusiness": "Tu plan Business ya incluye conversaciones con IA ilimitadas.",
       "buyDisabledNoPlan": "Necesitás una suscripción activa con IA para comprar paquetes.",
       "activePacks": "Tus paquetes activos",
-      "noActivePacks": "No tenés paquetes activos este mes.",
+      "noActivePacks": "No tenés paquetes activos.",
       "remaining": "{remaining} de {quantity} restantes",
       "expiresOn": "Vence el {date}",
       "history": "Las compras de paquetes aparecen en tu historial de facturas.",

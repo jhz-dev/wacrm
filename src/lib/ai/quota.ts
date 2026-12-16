@@ -108,7 +108,7 @@ export interface AiQuotaSnapshot {
     ai_messages: number | null
     ai_conversations: number | null
   }
-  /** Paquetes one-time de conversaciones IA vigentes en el período. */
+  /** Paid, unexpired one-time AI conversation packs. */
   addons: AiQuotaAddons
   status: {
     messages_exhausted: boolean
@@ -564,12 +564,7 @@ export async function getAiQuotaSnapshot(
     const messagesLimit = planQuota.ai_messages_mo
     const perConversationLimit = planQuota.effective_max
 
-    const activePacks = await listRemainingAddonPacks(
-      db,
-      accountId,
-      period,
-      now,
-    )
+    const activePacks = await listRemainingAddonPacks(db, accountId, now)
     const packConversationsRemaining = activePacks.reduce(
       (sum, pack) => sum + pack.remaining,
       0,

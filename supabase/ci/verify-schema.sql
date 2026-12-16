@@ -873,6 +873,50 @@ BEGIN
       'redeem_invitation is missing ai_addon_purchases in the data guard — migration 094 did not apply';
   END IF;
 
+  -- Migration 110: AI pack term = 1 month from payment (no purchase-period
+  -- tie for claim/release; grant starts expiry at payment time).
+  IF NOT EXISTS (
+    SELECT 1 FROM ai_addon_packs
+    WHERE id = 'ai_conv_10'
+      AND description = '10 conversaciones adicionales con IA, válidas por 1 mes desde la fecha de compra.'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_packs ai_conv_10 description is missing the 1-month term — migration 110 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) NOT LIKE '%paid_at = now()%'
+     OR pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) NOT LIKE '%expires_at = now() + interval ''1 month''%'
+     OR pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) LIKE '%AND expires_at > now()%' THEN
+    RAISE EXCEPTION
+      'grant_ai_addon_purchase is missing paid_at + 1-month expiry semantics — migration 110 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%p.expires_at > now()%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%p.remaining > 0%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) LIKE '%p.period = v_period%' THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota still ties pack eligibility to purchase period or lacks expiry check — migration 110 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%AND expires_at > now()%'
+     OR pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) LIKE '%status = ''paid''%period = v_period%' THEN
+    RAISE EXCEPTION
+      'release_ai_reply_quota still ties pack refund to purchase period or lacks expiry check — migration 110 did not apply';
+  END IF;
+
   -- 095: attribution/cost columns on ai_usage_log + legacy KB invalidation.
   IF (
     SELECT COUNT(*) FROM information_schema.columns

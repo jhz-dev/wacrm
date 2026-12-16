@@ -5,7 +5,7 @@
 // (`ai_addon_purchases`). Este módulo provee:
 //  - elegibilidad de compra (suscripción viva active/trialing vigente
 //    con módulo crm_ai y plan con `ai_conversations_mo NOT NULL`);
-//  - lectura de packs activos y compras vigentes del período;
+//  - lectura de packs activos y compras pagadas vigentes (no vencidas);
 //  - flag kill-switch `AI_ADDON_PACKS_ENABLED` (default true; solo
 //    apaga la VENTA, los packs ya pagados siguen honrándose por RPC).
 //
@@ -205,14 +205,15 @@ export async function checkAddonEligibility(
 }
 
 /**
- * Packs pagados, vigentes y con saldo para `period`. Doble cinturón:
- * status paid + period + expires_at > now + remaining > 0, orden FIFO
- * por vencimiento/cobro/id (mismo orden que `claim_ai_reply_quota`).
+ * Paid, unexpired packs with remaining balance for `accountId`. Pack
+ * validity is a 1-month term from payment (migration 110), not tied to
+ * a calendar purchase period: status paid + expires_at > now +
+ * remaining > 0, FIFO by expires_at/paid_at/id (same order as
+ * `claim_ai_reply_quota`).
  */
 export async function listRemainingAddonPacks(
   db: SupabaseClient,
   accountId: string,
-  period: string,
   now: Date = new Date(),
 ): Promise<RemainingAddonPack[]> {
   try {
@@ -221,7 +222,6 @@ export async function listRemainingAddonPacks(
       .select("id, pack_id, quantity, remaining, expires_at")
       .eq("account_id", accountId)
       .eq("status", "paid")
-      .eq("period", period)
       .gt("expires_at", now.toISOString())
       .gt("remaining", 0)
       .order("expires_at", { ascending: true })
@@ -305,12 +305,7 @@ export async function getAddonsStatus(
       is_active: true,
     }));
 
-  const remainingPacks = await listRemainingAddonPacks(
-    db,
-    accountId,
-    period,
-    now,
-  );
+  const remainingPacks = await listRemainingAddonPacks(db, accountId, now);
   const mappedRemaining: AddonRemainingPack[] = remainingPacks.map((pack) => ({
     ...pack,
     name: names.get(pack.pack_id) ?? pack.pack_id,
