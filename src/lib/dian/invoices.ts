@@ -10,11 +10,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { getDianConfig } from "./config";
+import { getContactProfile } from "./contact-profiles";
 import {
   parseDecimalToCents,
   parseQuantityToMicros,
   rateBpFromPercent,
 } from "./money";
+import { enqueueOrResetOutboxJob } from "./outbox";
 import {
   calculateInvoiceTotals,
   normalizeWithholdingRates,
@@ -23,21 +26,33 @@ import {
 import {
   hasValidationErrors,
   validateInvoiceDraft,
+  validateInvoiceForIssue,
   validateInvoiceLineInput,
+  type ContactProfileValidationInput,
+  type IssueInvoiceSubjectConfig,
 } from "./validation";
 import {
+  DIAN_DOCUMENT_TYPES,
   DIAN_INVOICE_SOURCES,
+  DIAN_INVOICE_STATUSES,
   DIAN_TAX_TYPES,
   DianError,
+  type DianConfigView,
+  type DianContactProfileRow,
   type DianDocumentType,
+  type DianEventRow,
   type DianInvoiceItemRow,
   type DianInvoiceRow,
   type DianInvoiceSource,
   type DianInvoiceStatus,
   type DianInvoiceWithItems,
+  type DianOutboxRow,
+  type DianProviderName,
   type DianTaxType,
   type DianWithholdingRates,
+  type ValidationIssue,
 } from "./types";
+import type { DianInvoiceTotals } from "./provider/totals";
 
 const SOURCE_SET: ReadonlySet<string> = new Set(DIAN_INVOICE_SOURCES);
 const TAX_TYPE_SET: ReadonlySet<string> = new Set(DIAN_TAX_TYPES);
@@ -840,6 +855,781 @@ export function canTransitionInvoiceStatus(
 ): boolean {
   if (from === to) return true;
   return ALLOWED_STATUS_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+// ============================================================
+// List / detail / delete
+// ============================================================
+
+export const DEFAULT_INVOICE_LIST_LIMIT = 50;
+export const MAX_INVOICE_LIST_LIMIT = 100;
+
+export interface ListInvoicesFilters {
+  status?: DianInvoiceStatus[];
+  documentType?: DianDocumentType;
+  contactId?: string;
+  dealId?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListInvoicesResult {
+  invoices: DianInvoiceRow[];
+  limit: number;
+  offset: number;
+  next_offset: number | null;
+}
+
+const INVOICE_STATUS_SET: ReadonlySet<string> = new Set(DIAN_INVOICE_STATUSES);
+const DOCUMENT_TYPE_SET: ReadonlySet<string> = new Set(DIAN_DOCUMENT_TYPES);
+
+function sanitizeInvoiceSearch(raw: string): string {
+  return raw.replace(/[,()*%\\]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export async function listInvoices(
+  db: SupabaseClient,
+  accountId: string,
+  filters: ListInvoicesFilters = {},
+): Promise<ListInvoicesResult> {
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  if (filters.documentType && !DOCUMENT_TYPE_SET.has(filters.documentType)) {
+    throw new DianError("invalid_filters", "Invalid document type filter");
+  }
+  if (filters.status) {
+    for (const status of filters.status) {
+      if (!INVOICE_STATUS_SET.has(status)) {
+        throw new DianError("invalid_filters", "Invalid status filter");
+      }
+    }
+  }
+  const limit = Math.max(
+    1,
+    Math.min(
+      Math.floor(filters.limit ?? DEFAULT_INVOICE_LIST_LIMIT),
+      MAX_INVOICE_LIST_LIMIT,
+    ),
+  );
+  const offset = Math.max(0, Math.floor(filters.offset ?? 0));
+
+  let query = db
+    .from("dian_invoices")
+    .select("*")
+    .eq("account_id", accountId);
+  if (filters.status && filters.status.length > 0) {
+    query = query.in("status", filters.status);
+  }
+  if (filters.documentType) {
+    query = query.eq("document_type", filters.documentType);
+  }
+  if (filters.contactId) {
+    query = query.eq("contact_id", filters.contactId);
+  }
+  if (filters.dealId) {
+    query = query.eq("deal_id", filters.dealId);
+  }
+  if (filters.from) {
+    query = query.gte("issue_date", filters.from);
+  }
+  if (filters.to) {
+    query = query.lte("issue_date", filters.to);
+  }
+  if (filters.q) {
+    const term = sanitizeInvoiceSearch(filters.q);
+    if (term) {
+      query = query.or(
+        `prefix.ilike.%${term}%,cufe.ilike.%${term}%,notes.ilike.%${term}%`,
+      );
+    }
+  }
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit);
+  if (error) {
+    throw new DianError("invoice_read_failed", "Could not list invoices", {
+      transient: true,
+    });
+  }
+  const rows = (data as DianInvoiceRow[] | null) ?? [];
+  const invoices = rows.slice(0, limit);
+  return {
+    invoices,
+    limit,
+    offset,
+    next_offset: rows.length > limit ? offset + limit : null,
+  };
+}
+
+export async function listInvoiceEvents(
+  db: SupabaseClient,
+  accountId: string,
+  invoiceId: string,
+): Promise<DianEventRow[]> {
+  const { data, error } = await db
+    .from("dian_events")
+    .select("*")
+    .eq("account_id", accountId)
+    .eq("invoice_id", invoiceId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    throw new DianError("invoice_read_failed", "Could not read invoice events", {
+      transient: true,
+    });
+  }
+  return (data as DianEventRow[] | null) ?? [];
+}
+
+export async function getInvoiceDetail(
+  db: SupabaseClient,
+  accountId: string,
+  invoiceId: string,
+): Promise<{
+  invoice: DianInvoiceRow;
+  items: DianInvoiceItemRow[];
+  events: DianEventRow[];
+} | null> {
+  const invoice = await loadInvoice(db, accountId, invoiceId);
+  if (!invoice) return null;
+  const [items, events] = await Promise.all([
+    loadInvoiceItems(db, accountId, invoiceId),
+    listInvoiceEvents(db, accountId, invoiceId),
+  ]);
+  return { invoice, items, events };
+}
+
+export async function deleteInvoiceDraft(
+  db: SupabaseClient,
+  accountId: string,
+  actorId: string | null,
+  invoiceId: string,
+): Promise<void> {
+  void actorId;
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  const existing = await loadInvoice(db, accountId, invoiceId);
+  if (!existing) throw new DianError("invoice_not_found", "Invoice does not exist");
+  if (existing.status !== "draft") {
+    throw new DianError(
+      "invoice_not_draft",
+      "Only draft invoices can be deleted",
+    );
+  }
+  const { error: itemsError } = await db
+    .from("dian_invoice_items")
+    .delete()
+    .eq("invoice_id", invoiceId)
+    .eq("account_id", accountId);
+  if (itemsError) {
+    throw new DianError("invoice_update_failed", "Could not delete draft items", {
+      transient: true,
+    });
+  }
+  const { error } = await db
+    .from("dian_invoices")
+    .delete()
+    .eq("id", invoiceId)
+    .eq("account_id", accountId);
+  if (error) {
+    throw new DianError("invoice_update_failed", "Could not delete draft", {
+      transient: true,
+    });
+  }
+}
+
+// ============================================================
+// Validation / confirmation / retry
+// ============================================================
+
+export function configViewToIssueConfig(
+  view: DianConfigView | null | undefined,
+): IssueInvoiceSubjectConfig | null {
+  if (!view) return null;
+  return {
+    status: view.status,
+    environment: view.environment,
+    legal_name: view.legalName,
+    trade_name: view.tradeName,
+    organization_type: view.organizationType,
+    document_type_issuer: view.documentTypeIssuer,
+    nit: view.nit,
+    dv: view.dv,
+    tax_level_code: view.taxLevelCode,
+    tax_responsibilities: view.taxResponsibilities,
+    municipality_code: view.municipalityCode,
+    municipality_name: view.municipalityName,
+    department_name: view.departmentName,
+    address: view.address,
+    email: view.email,
+    phone: view.phone,
+    prefix: view.prefix,
+    range_from: view.rangeFrom,
+    range_to: view.rangeTo,
+    resolution_number: view.resolutionNumber,
+    resolution_date: view.resolutionDate,
+    provider_account_ref: view.providerAccountRef,
+    software_id: view.softwareId,
+    hasProviderToken: view.hasProviderToken,
+    // Never pass ciphertext around; validated config only needs presence.
+    certificate_enc: view.hasCertificate ? "present" : null,
+    certificate_expires_at: view.certificateExpiresAt,
+  };
+}
+
+export function invoiceRowsToLineInputs(
+  items: readonly DianInvoiceItemRow[],
+): InvoiceLineInput[] {
+  return rowsToLineInputs(items);
+}
+
+export function invoiceRowToTotals(invoice: DianInvoiceRow): DianInvoiceTotals {
+  return {
+    subtotalCents: invoice.subtotal_cents,
+    discountsCents: invoice.discounts_cents,
+    ivaCents: invoice.iva_cents,
+    incCents: invoice.inc_cents,
+    icaCents: invoice.ica_cents,
+    taxTotalCents: invoice.tax_total_cents,
+    withholdingIncomeCents: invoice.withholding_income_cents,
+    withholdingIvaCents: invoice.withholding_iva_cents,
+    withholdingIcaCents: invoice.withholding_ica_cents,
+    withholdingTotalCents: invoice.withholding_total_cents,
+    totalCents: invoice.total_cents,
+  };
+}
+
+async function validateInvoiceIssueOrThrow(
+  db: SupabaseClient,
+  accountId: string,
+  invoice: DianInvoiceRow,
+  items: readonly DianInvoiceItemRow[],
+  options: { now?: Date } = {},
+): Promise<{
+  config: DianConfigView;
+  profile: DianContactProfileRow | null;
+}> {
+  const config = await getDianConfig(db, accountId);
+  let profile: DianContactProfileRow | null = null;
+  if (invoice.contact_id) {
+    profile = await getContactProfile(db, accountId, invoice.contact_id);
+  }
+  let referredInvoice:
+    | { status?: string; document_type?: DianDocumentType; total_cents?: number }
+    | null = null;
+  if (invoice.document_type === "credit_note" && invoice.referred_invoice_id) {
+    const referred = await loadInvoice(
+      db,
+      accountId,
+      invoice.referred_invoice_id,
+    );
+    if (referred) {
+      referredInvoice = {
+        status: referred.status,
+        document_type: referred.document_type,
+        total_cents: referred.total_cents,
+      };
+    }
+  }
+  const issues: ValidationIssue[] = validateInvoiceForIssue(
+    invoice,
+    rowsToLineInputs(items),
+    configViewToIssueConfig(config),
+    profile as ContactProfileValidationInput | null,
+    options.now ?? new Date(),
+    { referredInvoice },
+  );
+  if (hasValidationErrors(issues)) {
+    const first =
+      issues.find((entry) => entry.code === "config_not_ready") ??
+      issues.find((entry) => entry.severity === "error") ??
+      issues[0];
+    throw new DianError(first.code, "Invoice cannot be issued", {
+      httpStatus: 409,
+      issues,
+    });
+  }
+  if (!config) {
+    throw new DianError("config_not_ready", "Invoice cannot be issued", {
+      httpStatus: 409,
+    });
+  }
+  return { config, profile };
+}
+
+export interface ConfirmInvoiceOptions {
+  now?: Date;
+  idempotencyKey?: string;
+}
+
+export interface ConfirmInvoiceResult {
+  invoice: DianInvoiceRow;
+  items: DianInvoiceItemRow[];
+  replayed: boolean;
+}
+
+export interface RpcConfirmRow {
+  ok?: unknown;
+  error_code?: unknown;
+  status?: unknown;
+}
+
+function parseRpcConfirmRow(data: unknown): RpcConfirmRow | null {
+  if (Array.isArray(data)) {
+    const first = data[0];
+    return first && typeof first === "object"
+      ? (first as RpcConfirmRow)
+      : null;
+  }
+  return data && typeof data === "object" ? (data as RpcConfirmRow) : null;
+}
+
+export async function confirmInvoiceAndQueue(
+  db: SupabaseClient,
+  accountId: string,
+  actorId: string,
+  invoiceId: string,
+  options: ConfirmInvoiceOptions = {},
+): Promise<ConfirmInvoiceResult> {
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  if (!actorId) throw new DianError("invalid_actor", "Actor is required");
+  const invoice = await loadInvoice(db, accountId, invoiceId);
+  if (!invoice) {
+    throw new DianError("invoice_not_found", "Invoice does not exist");
+  }
+  const items = await loadInvoiceItems(db, accountId, invoiceId);
+  if (isInvoiceIssuedStatus(invoice.status)) {
+    return { invoice, items, replayed: true };
+  }
+  if (invoice.status !== "draft") {
+    throw new DianError("invalid_status", "Invoice cannot be confirmed", {
+      httpStatus: 409,
+    });
+  }
+  await validateInvoiceIssueOrThrow(db, accountId, invoice, items, {
+    now: options.now,
+  });
+
+  const jobType =
+    invoice.document_type === "credit_note"
+      ? "issue_credit_note"
+      : "issue_invoice";
+  const idempotencyKey =
+    options.idempotencyKey?.trim() || `confirm:${invoice.id}`;
+  if (idempotencyKey.length > 120) {
+    throw new DianError(
+      "invalid_idempotency_key",
+      "Idempotency key is too long",
+    );
+  }
+  const { data, error } = await db.rpc("dian_confirm_invoice", {
+    p_account_id: accountId,
+    p_invoice_id: invoiceId,
+    p_actor_id: actorId,
+    p_idempotency_key: idempotencyKey,
+    p_job_type: jobType,
+  });
+  if (error) {
+    throw new DianError("confirm_failed", "Could not confirm invoice", {
+      transient: true,
+    });
+  }
+  const row = parseRpcConfirmRow(data);
+  if (!row) {
+    throw new DianError("confirm_failed", "Could not confirm invoice", {
+      transient: true,
+    });
+  }
+  if (row.ok !== true) {
+    const code =
+      typeof row.error_code === "string" && row.error_code.length > 0
+        ? row.error_code
+        : "confirm_failed";
+    if (code === "not_found") {
+      throw new DianError("invoice_not_found", "Invoice does not exist");
+    }
+    if (code === "invalid_status") {
+      throw new DianError("invalid_status", "Invoice cannot be confirmed", {
+        httpStatus: 409,
+      });
+    }
+    throw new DianError(code, "Invoice cannot be confirmed", {
+      httpStatus: 409,
+    });
+  }
+  const updated = await loadInvoice(db, accountId, invoiceId);
+  const status = typeof row.status === "string" ? row.status : null;
+  return {
+    invoice: updated ?? invoice,
+    items,
+    replayed: status !== "queued",
+  };
+}
+
+export interface RetryInvoiceResult {
+  invoice: DianInvoiceRow;
+  mode: "issue" | "reconcile";
+  job: DianOutboxRow;
+}
+
+export async function retryFailedInvoice(
+  db: SupabaseClient,
+  accountId: string,
+  actorId: string | null,
+  invoiceId: string,
+  options: { isAdmin: boolean; now?: Date } = { isAdmin: false },
+): Promise<RetryInvoiceResult> {
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  const invoice = await loadInvoice(db, accountId, invoiceId);
+  if (!invoice) {
+    throw new DianError("invoice_not_found", "Invoice does not exist");
+  }
+  if (invoice.status !== "failed") {
+    throw new DianError("retry_not_allowed", "Invoice is not failed", {
+      httpStatus: 409,
+    });
+  }
+  const now = options.now ?? new Date();
+  const nowIso = now.toISOString();
+
+  if (invoice.error_code === "submission_uncertain") {
+    if (!options.isAdmin) {
+      throw new DianError(
+        "admin_required",
+        "Only admins can retry an uncertain submission",
+        { httpStatus: 403 },
+      );
+    }
+    // Never blind-retry an uncertain submission: enqueue a provider lookup
+    // first; the worker only relaunches issuance if the lookup confirms
+    // the provider has no document for external_id.
+    const job = await enqueueOrResetOutboxJob(db, {
+      accountId,
+      invoiceId,
+      jobType: "reconcile_uncertain",
+      dedupeKey: `reconcile:${invoiceId}`,
+      payload: { relaunch: true, source: "manual_retry" },
+      nextAttemptAt: nowIso,
+    });
+    await recordEvent(db, accountId, invoiceId, "retry_requested", {
+      mode: "reconcile_uncertain",
+      actor_id: actorId,
+    });
+    return { invoice, mode: "reconcile", job };
+  }
+
+  const jobType =
+    invoice.document_type === "credit_note"
+      ? "issue_credit_note"
+      : "issue_invoice";
+  const job = await enqueueOrResetOutboxJob(db, {
+    accountId,
+    invoiceId,
+    jobType,
+    dedupeKey: `issue:${invoiceId}`,
+    payload: { manual_retry: true },
+    nextAttemptAt: nowIso,
+  });
+  const { error } = await db
+    .from("dian_invoices")
+    .update({
+      status: "queued",
+      error_code: null,
+      error_message: null,
+      next_attempt_at: null,
+      updated_at: nowIso,
+    })
+    .eq("id", invoiceId)
+    .eq("account_id", accountId);
+  if (error) {
+    throw new DianError("invoice_update_failed", "Could not retry invoice", {
+      transient: true,
+    });
+  }
+  await recordEvent(db, accountId, invoiceId, "retry_requested", {
+    mode: "issue",
+    actor_id: actorId,
+  });
+  const updated = await loadInvoice(db, accountId, invoiceId);
+  return { invoice: updated ?? invoice, mode: "issue", job };
+}
+
+export async function requestInvoiceReconcile(
+  db: SupabaseClient,
+  accountId: string,
+  actorId: string | null,
+  invoiceId: string,
+  options: { now?: Date } = {},
+): Promise<{ invoice: DianInvoiceRow; job: DianOutboxRow }> {
+  const invoice = await loadInvoice(db, accountId, invoiceId);
+  if (!invoice) {
+    throw new DianError("invoice_not_found", "Invoice does not exist");
+  }
+  const eligible =
+    invoice.status === "submitted" ||
+    (invoice.status === "failed" &&
+      invoice.error_code === "submission_uncertain");
+  if (!eligible) {
+    throw new DianError(
+      "invalid_status",
+      "Invoice cannot be reconciled in its current status",
+      { httpStatus: 409 },
+    );
+  }
+  const now = options.now ?? new Date();
+  const job = await enqueueOrResetOutboxJob(db, {
+    accountId,
+    invoiceId,
+    jobType: "reconcile_uncertain",
+    dedupeKey: `reconcile:${invoiceId}`,
+    payload: { relaunch: false, source: "manual_reconcile" },
+    nextAttemptAt: now.toISOString(),
+  });
+  await recordEvent(db, accountId, invoiceId, "reconcile_requested", {
+    actor_id: actorId,
+  });
+  return { invoice, job };
+}
+
+// ============================================================
+// Monotonic provider status application (worker/webhook/cron)
+// ============================================================
+
+export interface ApplyProviderStatusInput {
+  status: "submitted" | "accepted" | "rejected" | "failed";
+  provider?: DianProviderName | null;
+  providerEnvironment?: "test" | "prod" | null;
+  providerDocumentId?: string | null;
+  prefix?: string | null;
+  number?: number | null;
+  cufe?: string | null;
+  qrUrl?: string | null;
+  rejectionReason?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  providerResponse?: Record<string, unknown> | null;
+  attempts?: number;
+  nextAttemptAt?: string | null;
+  source?: "worker" | "webhook" | "reconcile" | "manual";
+  now?: Date;
+}
+
+export interface ApplyProviderStatusResult {
+  invoice: DianInvoiceRow | null;
+  changed: boolean;
+  previousStatus: DianInvoiceStatus | null;
+  appliedStatus: DianInvoiceStatus | null;
+  ignoredReason?: string;
+}
+
+const CUFE_RE = /^[0-9a-f]{96}$/;
+const PREFIX_RE = /^[A-Za-z0-9]{1,10}$/;
+
+function normalizeCufe(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (!CUFE_RE.test(trimmed)) {
+    throw new DianError("invalid_cufe", "Provider CUFE is not valid");
+  }
+  return trimmed;
+}
+
+function normalizePrefix(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 10 || !PREFIX_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+function normalizeNumber(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+function truncateText(value: string, max: number): string {
+  return value.length > max ? value.slice(0, max) : value;
+}
+
+export async function applyProviderStatus(
+  db: SupabaseClient,
+  accountId: string,
+  invoiceId: string,
+  input: ApplyProviderStatusInput,
+): Promise<ApplyProviderStatusResult> {
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  const invoice = await loadInvoice(db, accountId, invoiceId);
+  if (!invoice) {
+    return {
+      invoice: null,
+      changed: false,
+      previousStatus: null,
+      appliedStatus: null,
+      ignoredReason: "not_found",
+    };
+  }
+  const previousStatus = invoice.status;
+  if (
+    previousStatus === "draft" ||
+    previousStatus === "cancelled" ||
+    previousStatus === "accepted" ||
+    previousStatus === "rejected"
+  ) {
+    return {
+      invoice,
+      changed: false,
+      previousStatus,
+      appliedStatus: previousStatus,
+      ignoredReason: "terminal_or_draft",
+    };
+  }
+  if (!canTransitionInvoiceStatus(previousStatus, input.status)) {
+    return {
+      invoice,
+      changed: false,
+      previousStatus,
+      appliedStatus: previousStatus,
+      ignoredReason: "invalid_transition",
+    };
+  }
+
+  const now = input.now ?? new Date();
+  const nowIso = now.toISOString();
+
+  let nextCufe = invoice.cufe;
+  if (input.cufe !== undefined && input.cufe !== null) {
+    nextCufe = invoice.cufe ?? normalizeCufe(input.cufe);
+  }
+  if (input.status === "accepted" && !nextCufe) {
+    throw new DianError("missing_cufe", "Accepted invoice requires a CUFE");
+  }
+  const nextPrefix = invoice.prefix ?? normalizePrefix(input.prefix);
+  const nextNumber = invoice.number ?? normalizeNumber(input.number);
+  const nextProviderDocumentId =
+    invoice.provider_document_id ??
+    (typeof input.providerDocumentId === "string" &&
+    input.providerDocumentId.trim().length > 0
+      ? truncateText(input.providerDocumentId.trim(), 120)
+      : null);
+
+  const patch: Record<string, unknown> = {
+    status: input.status,
+    updated_at: nowIso,
+  };
+  if (input.provider) patch.provider = input.provider;
+  if (input.providerEnvironment) {
+    patch.provider_environment = input.providerEnvironment;
+  }
+  if (nextProviderDocumentId && nextProviderDocumentId !== invoice.provider_document_id) {
+    patch.provider_document_id = nextProviderDocumentId;
+  }
+  if (nextPrefix && nextPrefix !== invoice.prefix) patch.prefix = nextPrefix;
+  if (nextNumber && nextNumber !== invoice.number) patch.number = nextNumber;
+  if (nextCufe && nextCufe !== invoice.cufe) patch.cufe = nextCufe;
+  if (
+    typeof input.qrUrl === "string" &&
+    input.qrUrl.trim().length > 0 &&
+    input.qrUrl.trim().length <= 2000
+  ) {
+    const qr = input.qrUrl.trim();
+    if (qr !== invoice.qr_url) patch.qr_url = qr;
+  }
+  if (input.providerResponse) {
+    patch.provider_response = {
+      ...(invoice.provider_response ?? {}),
+      ...input.providerResponse,
+    };
+  }
+  if (typeof input.attempts === "number" && Number.isSafeInteger(input.attempts) && input.attempts >= 0) {
+    patch.attempts = input.attempts;
+  }
+
+  if (input.status === "accepted") {
+    patch.error_code = null;
+    patch.error_message = null;
+    patch.next_attempt_at = null;
+    patch.submitted_at = invoice.submitted_at ?? nowIso;
+    patch.accepted_at = invoice.accepted_at ?? nowIso;
+  } else if (input.status === "rejected") {
+    const reason = truncateText(
+      (input.rejectionReason ?? input.errorMessage ?? "Provider rejected the invoice").trim() ||
+        "Provider rejected the invoice",
+      500,
+    );
+    patch.error_code = input.errorCode ?? "provider_rejected";
+    patch.error_message = reason;
+    patch.next_attempt_at = null;
+    patch.submitted_at = invoice.submitted_at ?? nowIso;
+    patch.rejected_at = invoice.rejected_at ?? nowIso;
+  } else if (input.status === "submitted") {
+    patch.error_code = null;
+    patch.error_message = null;
+    patch.next_attempt_at = null;
+    patch.submitted_at = invoice.submitted_at ?? nowIso;
+  } else {
+    patch.error_code = truncateText(input.errorCode ?? "failed", 80);
+    patch.error_message = truncateText(
+      input.errorMessage ?? input.errorCode ?? "Invoice failed",
+      500,
+    );
+    patch.next_attempt_at = input.nextAttemptAt ?? null;
+  }
+
+  // Detect whether anything meaningful changes; repeated provider events
+  // for an already-applied status must be idempotent no-ops.
+  const changed = Object.keys(patch).some(
+    (key) =>
+      key !== "updated_at" &&
+      key !== "provider_response" &&
+      patch[key] !== (invoice as unknown as Record<string, unknown>)[key],
+  );
+  if (!changed) {
+    return {
+      invoice,
+      changed: false,
+      previousStatus,
+      appliedStatus: invoice.status,
+    };
+  }
+
+  const { data: updatedRows, error } = await db
+    .from("dian_invoices")
+    .update(patch)
+    .eq("id", invoiceId)
+    .eq("account_id", accountId)
+    .select("*")
+    .maybeSingle();
+  if (error) {
+    throw new DianError("invoice_update_failed", "Could not update invoice", {
+      transient: true,
+    });
+  }
+  const updated =
+    (updatedRows as DianInvoiceRow | null) ??
+    (await loadInvoice(db, accountId, invoiceId)) ??
+    invoice;
+  if (input.status !== previousStatus) {
+    await recordEvent(db, accountId, invoiceId, input.status, {
+      from: previousStatus,
+      to: input.status,
+      provider: input.provider ?? updated.provider ?? null,
+      source: input.source ?? "system",
+      ...(input.status === "failed"
+        ? { error_code: truncateText(input.errorCode ?? "failed", 80) }
+        : {}),
+      ...(input.status === "rejected"
+        ? { error_code: input.errorCode ?? "provider_rejected" }
+        : {}),
+    });
+  }
+  return {
+    invoice: updated,
+    changed: true,
+    previousStatus,
+    appliedStatus: input.status,
+  };
 }
 
 export type { DianInvoiceSource };

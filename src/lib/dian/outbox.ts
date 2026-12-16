@@ -288,7 +288,11 @@ export async function failOutboxJob(
 export async function resetOutboxJobForRetry(
   db: SupabaseClient,
   job: Pick<DianOutboxRow, "id" | "account_id">,
-  options: { now?: Date; dedupeKey?: string | null } = {},
+  options: {
+    now?: Date;
+    dedupeKey?: string | null;
+    payload?: Record<string, unknown>;
+  } = {},
 ): Promise<void> {
   const nowIso = (options.now ?? new Date()).toISOString();
   const patch: OutboxPatch = {
@@ -306,5 +310,99 @@ export async function resetOutboxJobForRetry(
   if (options.dedupeKey !== undefined) {
     patch.dedupe_key = options.dedupeKey?.trim() || null;
   }
+  if (options.payload !== undefined) {
+    patch.payload = assertSafeOutboxPayload(options.payload);
+  }
   await patchOutboxJob(db, job, patch);
+}
+
+export async function getOutboxJobByDedupe(
+  db: SupabaseClient,
+  accountId: string,
+  dedupeKey: string,
+): Promise<DianOutboxRow | null> {
+  if (!accountId || !dedupeKey) return null;
+  const { data, error } = await db
+    .from("dian_outbox")
+    .select("*")
+    .eq("account_id", accountId)
+    .eq("dedupe_key", dedupeKey)
+    .maybeSingle();
+  if (error) {
+    throw new DianError("outbox_read_failed", "Could not read outbox job", {
+      transient: true,
+    });
+  }
+  return (data as DianOutboxRow | null) ?? null;
+}
+
+/**
+ * Requeue an existing dedupe-keyed job (resetting attempts/lease) or
+ * create it when absent. Keeps the unique dedupe key honoured across
+ * retries (e.g. `issue:<invoiceId>` created by the confirm RPC).
+ */
+export async function enqueueOrResetOutboxJob(
+  db: SupabaseClient,
+  input: EnqueueOutboxJobInput & { dedupeKey: string },
+): Promise<DianOutboxRow> {
+  if (!input.accountId) {
+    throw new DianError("invalid_account", "Account is required");
+  }
+  if (!JOB_TYPE_SET.has(input.jobType)) {
+    throw new DianError("invalid_job_type", "Unsupported outbox job type");
+  }
+  const dedupeKey = input.dedupeKey.trim();
+  if (!dedupeKey || dedupeKey.length > 160) {
+    throw new DianError("invalid_dedupe_key", "Invalid dedupe key");
+  }
+  const existing = await getOutboxJobByDedupe(db, input.accountId, dedupeKey);
+  if (existing) {
+    await resetOutboxJobForRetry(db, existing, {
+      now: input.nextAttemptAt ? new Date(input.nextAttemptAt) : undefined,
+      payload: input.payload ?? {},
+    });
+    const refreshed = await getOutboxJobByDedupe(
+      db,
+      input.accountId,
+      dedupeKey,
+    );
+    return (
+      refreshed ?? {
+        ...existing,
+        status: "pending",
+        attempts: 0,
+        next_attempt_at: input.nextAttemptAt ?? new Date().toISOString(),
+        locked_at: null,
+        locked_by: null,
+        lease_until: null,
+        last_error_code: null,
+        last_error_message: null,
+        completed_at: null,
+        payload: input.payload ?? {},
+      }
+    );
+  }
+  return enqueueOutboxJob(db, { ...input, dedupeKey });
+}
+
+/** Release a claimed job back to pending without consuming an attempt. */
+export async function deferOutboxJob(
+  db: SupabaseClient,
+  job: Pick<DianOutboxRow, "id" | "account_id" | "attempts">,
+  options: { now?: Date; delayMs?: number } = {},
+): Promise<void> {
+  const now = options.now ?? new Date();
+  const delayMs = options.delayMs ?? 60_000;
+  const attempts = Number.isFinite(job.attempts)
+    ? Math.max(0, job.attempts - 1)
+    : 0;
+  await patchOutboxJob(db, job, {
+    status: "pending",
+    attempts,
+    next_attempt_at: new Date(now.getTime() + delayMs).toISOString(),
+    locked_at: null,
+    locked_by: null,
+    lease_until: null,
+    updated_at: now.toISOString(),
+  });
 }

@@ -241,6 +241,14 @@ export const RATE_LIMITS = {
    *  is plenty for an accountant downloading reports while capping
    *  repeated workbook generation. */
   parserExport: { limit: 10, windowMs: 60_000 },
+  /** DIAN dashboard reads (config views, invoice lists/details, files,
+   *  contact fiscal profiles), per user. */
+  dianRead: { limit: 120, windowMs: 60_000 },
+  /** DIAN dashboard writes (draft create/edit, config/profile updates,
+   *  confirms, retries, reconciles), per user. */
+  dianWrite: { limit: 30, windowMs: 60_000 },
+  /** DIAN issuing actions (confirm) are tighter: 20/min per user. */
+  dianIssue: { limit: 20, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

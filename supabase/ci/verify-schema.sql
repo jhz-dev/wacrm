@@ -1705,6 +1705,25 @@ BEGIN
     END IF;
   END;
 
+  -- 103: DIAN notification types (expand-only CHECK update).
+  DECLARE
+    v_dian_notif_type text;
+  BEGIN
+    FOREACH v_dian_notif_type IN ARRAY ARRAY[
+      'dian_invoice_accepted', 'dian_invoice_rejected',
+      'dian_invoice_failed', 'dian_invoice_uncertain'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'notifications_type_check'
+          AND conrelid = 'public.notifications'::regclass
+          AND pg_get_constraintdef(oid) ILIKE '%''' || v_dian_notif_type || '''%'
+      ) THEN
+        RAISE EXCEPTION 'notifications type check lacks % — migration 103 did not apply', v_dian_notif_type;
+      END IF;
+    END LOOP;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

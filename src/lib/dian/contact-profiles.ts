@@ -36,6 +36,60 @@ export interface UpsertContactProfileInput {
   country_code?: string;
 }
 
+function readProfileField(
+  body: Record<string, unknown>,
+  snake: string,
+  camel: string,
+): unknown {
+  if (Object.prototype.hasOwnProperty.call(body, snake)) return body[snake];
+  if (Object.prototype.hasOwnProperty.call(body, camel)) return body[camel];
+  return undefined;
+}
+
+/** Route-safe camelCase/snake_case body mapping (unknown keys ignored). */
+export function parseContactProfileBody(
+  body: Record<string, unknown>,
+): UpsertContactProfileInput | null {
+  const input: UpsertContactProfileInput = {};
+  const fields: ReadonlyArray<[
+    string,
+    string,
+    keyof UpsertContactProfileInput,
+  ]> = [
+    ["doc_type", "docType", "doc_type"],
+    ["doc_number", "docNumber", "doc_number"],
+    ["dv", "dv", "dv"],
+    ["organization_type", "organizationType", "organization_type"],
+    ["tax_level_code", "taxLevelCode", "tax_level_code"],
+    ["tax_responsibilities", "taxResponsibilities", "tax_responsibilities"],
+    ["municipality_code", "municipalityCode", "municipality_code"],
+    ["municipality_name", "municipalityName", "municipality_name"],
+    ["department_name", "departmentName", "department_name"],
+    ["address", "address", "address"],
+    ["email", "email", "email"],
+    ["phone", "phone", "phone"],
+    ["country_code", "countryCode", "country_code"],
+  ];
+  for (const [snake, camel, target] of fields) {
+    const value = readProfileField(body, snake, camel);
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== "string" && !Array.isArray(value)) {
+      return null;
+    }
+    if (Array.isArray(value) && target !== "tax_responsibilities") return null;
+    if (
+      target === "tax_responsibilities" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      typeof value !== "string"
+    ) {
+      return null;
+    }
+    (input as Record<string, unknown>)[target] = value;
+  }
+  return input;
+}
+
 async function assertContactInAccount(
   db: SupabaseClient,
   accountId: string,
