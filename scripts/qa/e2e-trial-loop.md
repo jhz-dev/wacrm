@@ -26,6 +26,25 @@
 | Credenciales Wompi **sandbox** (`prv_test_…`/`pub_test_…` + webhook secret) | a mano para el paso 4 |
 | Key de LLM (paso 0.2) — OpenRouter u otro provider OpenAI-compatible | a mano, o mock local (variante B de 0.2) |
 
+### Scripts QA: credenciales por entorno
+
+Los scripts de `scripts/qa/` no llevan credenciales hardcodeadas:
+
+- `scripts/qa/start-qa-mocks.sh` genera `META_APP_SECRET` y
+  `AUTOMATION_CRON_SECRET` aleatorios por corrida en el bloque
+  `QA E2E BLOCK` de `.env.local` (o respeta los del entorno si ya estaban).
+- `scripts/qa/run-e2e-steps.sh` exige `E2E_PASSWORD` (y opcionalmente
+  `E2E_STARTER_PASSWORD`) en el entorno; toma los secretos QA del bloque de
+  `.env.local` o del entorno.
+- `scripts/qa/record-onboarding-wizard.mjs` exige `QA_PASSWORD` y
+  `QA_WOMPI_WEBHOOK_SECRET` en el entorno.
+
+```bash
+export E2E_PASSWORD='<password-de-prueba>'
+export QA_PASSWORD='<password-de-prueba>'
+export QA_WOMPI_WEBHOOK_SECRET='<webhook-secret-del-mock>'
+```
+
 ```bash
 export APP=http://localhost:3000
 # Connection string directa del proyecto (Supabase → Settings → Database).
