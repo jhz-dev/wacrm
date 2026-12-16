@@ -129,3 +129,25 @@ describe("DealForm — sheet overflow guards", () => {
     expect(html).toContain("min-w-0");
   });
 });
+
+describe("DealForm — AI qualification surfacing", () => {
+  it("shows score and temperature badge when the deal has qualification fields", () => {
+    const html = renderDealForm(
+      deal({
+        lead_score: 82,
+        lead_temperature: "lead_caliente",
+      }),
+    );
+    expect(html).toContain("Calificación IA");
+    expect(html).toContain("Puntaje");
+    expect(html).toContain("82/100");
+    expect(html).toContain("Caliente");
+  });
+
+  it("does not render the qualification block for deals without fields", () => {
+    const html = renderDealForm(
+      deal({ lead_score: null, lead_temperature: null }),
+    );
+    expect(html).not.toContain("Calificación IA");
+  });
+});

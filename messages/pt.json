@@ -986,6 +986,11 @@
       "won": "Ganho",
       "lost": "Perdido"
     },
+    "temperature": {
+      "hot": "Quente",
+      "warm": "Morno",
+      "cold": "Frio"
+    },
     "form": {
       "editDeal": "Editar negócio",
       "newDeal": "Novo negócio",
@@ -1003,6 +1008,8 @@
       "unassigned": "Não atribuído",
       "notes": "Notas",
       "notesPlaceholder": "Adicionar notas...",
+      "aiQualification": "Qualificação por IA",
+      "leadScore": "Pontuação",
       "status": "Status",
       "markAsWon": "Marcar como ganho",
       "markAsLost": "Marcar como perdido",

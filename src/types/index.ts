@@ -402,6 +402,7 @@ export interface PipelineStage {
 }
 
 export type DealStatus = 'open' | 'won' | 'lost';
+export type LeadTemperature = 'lead_caliente' | 'lead_tibio' | 'lead_frio';
 
 export interface Deal {
   id: string;
@@ -421,6 +422,9 @@ export interface Deal {
   notes?: string;
   expected_close_date?: string;
   status?: DealStatus;
+  lead_score?: number | null;
+  lead_temperature?: LeadTemperature | null;
+  ai_qualified_at?: string | null;
   created_at: string;
   updated_at?: string;
   contact?: Contact;

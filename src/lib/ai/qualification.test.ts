@@ -29,6 +29,7 @@ import {
   QUALIFY_MIN_REMAINING_MS,
   AFTER_BUDGET_MS,
   createOrUpdateLeadDeal,
+  ensureDefaultPipelineAndStages,
   ensureTemperatureTags,
   parseQualificationJson,
   qualifyLead,
@@ -46,6 +47,10 @@ interface FakeState {
   contactTags: Record<string, unknown>[]
   dealInserts: Record<string, unknown>[]
   dealUpdates: { id: unknown; payload: Record<string, unknown> }[]
+  pipelineInserts: Record<string, unknown>[]
+  stageInserts: Record<string, unknown>[]
+  qualificationInserts: Record<string, unknown>[]
+  qualifications: Record<string, unknown>[]
   tagInserts: Record<string, unknown>[]
   contactTagUpserts: Record<string, unknown>[]
   contactTagUpsertOpts: unknown[]
@@ -62,13 +67,31 @@ interface FakeState {
 function makeDb() {
   const state: FakeState = {
     accounts: { owner_user_id: 'user-1', default_currency: 'COP' },
-    pipelines: [{ id: 'pipe-1', user_id: 'user-1', name: 'Ventas' }],
-    stages: [{ id: 'stage-1', position: 0 }],
+    pipelines: [
+      {
+        id: 'pipe-1',
+        user_id: 'user-1',
+        account_id: 'acct-1',
+        name: 'Ventas',
+      },
+    ],
+    stages: [
+      {
+        id: 'stage-1',
+        pipeline_id: 'pipe-1',
+        name: 'Nuevo lead',
+        position: 0,
+      },
+    ],
     deals: [],
     tags: [],
     contactTags: [],
     dealInserts: [],
     dealUpdates: [],
+    pipelineInserts: [],
+    stageInserts: [],
+    qualificationInserts: [],
+    qualifications: [],
     tagInserts: [],
     contactTagUpserts: [],
     contactTagUpsertOpts: [],
@@ -96,6 +119,8 @@ function makeDb() {
         broken.update = () => broken
         broken.upsert = () => fail()
         broken.delete = () => broken
+        broken.then = (resolve: (v: unknown) => unknown) =>
+          resolve({ data: null, error: { message: 'db down' } })
         return broken
       }
       switch (table) {
@@ -105,32 +130,92 @@ function makeDb() {
               eq: () => ({ maybeSingle: () => Promise.resolve({ data: state.accounts, error: null }) }),
             }),
           }
-        case 'pipelines':
+        case 'pipelines': {
           return {
             select: () => ({
-              eq: () => ({
-                order: () => ({
-                  limit: () => ({
-                    maybeSingle: () =>
-                      Promise.resolve({ data: state.pipelines[0] ?? null, error: null }),
+              eq: (col: string, val: unknown) => {
+                const rows =
+                  col === 'account_id'
+                    ? state.pipelines.filter((p) => p.account_id === val)
+                    : state.pipelines
+                return {
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: () =>
+                        Promise.resolve({ data: rows[0] ?? null, error: null }),
+                    }),
                   }),
-                }),
-              }),
+                }
+              },
             }),
+            insert: (row: Record<string, unknown>) => {
+              state.pipelineInserts.push(row)
+              const dup =
+                typeof row.seed_key === 'string' &&
+                state.pipelines.some(
+                  (p) =>
+                    p.account_id === row.account_id && p.seed_key === row.seed_key,
+                )
+              if (dup) {
+                return {
+                  select: () => ({
+                    maybeSingle: () => Promise.resolve({ data: null, error: DUP }),
+                  }),
+                }
+              }
+              const id = `pipe-${++seq}`
+              state.pipelines.push({
+                ...row,
+                id,
+                created_at: new Date(2026, 0, 1, 0, 0, seq).toISOString(),
+              })
+              return {
+                select: () => ({
+                  maybeSingle: () => Promise.resolve({ data: { id }, error: null }),
+                }),
+              }
+            },
           }
-        case 'pipeline_stages':
+        }
+        case 'pipeline_stages': {
           return {
             select: () => ({
-              eq: () => ({
-                order: () => ({
-                  limit: () => ({
-                    maybeSingle: () =>
-                      Promise.resolve({ data: state.stages[0] ?? null, error: null }),
+              eq: (col: string, val: unknown) => ({
+                order: () =>
+                  Promise.resolve({
+                    data: state.stages
+                      .filter((s) =>
+                        col === 'pipeline_id' ? s.pipeline_id === val : true,
+                      )
+                      .slice()
+                      .sort(
+                        (a, b) =>
+                          Number(a.position ?? 0) - Number(b.position ?? 0),
+                      ),
+                    error: null,
                   }),
-                }),
               }),
             }),
+            insert: (payload: Record<string, unknown> | Record<string, unknown>[]) => {
+              const rows = Array.isArray(payload) ? payload : [payload]
+              for (const row of rows) state.stageInserts.push(row)
+              const dup = rows.some(
+                (row) =>
+                  typeof row.seed_key === 'string' &&
+                  state.stages.some(
+                    (s) =>
+                      s.pipeline_id === row.pipeline_id &&
+                      s.seed_key === row.seed_key,
+                  ),
+              )
+              if (dup) return Promise.resolve({ data: null, error: DUP })
+              for (const row of rows) {
+                state.stages.push({ ...row, id: `stage-${++seq}` })
+              }
+              return Promise.resolve({ data: null, error: null })
+            },
           }
+        }
         case 'messages':
           // countCustomerTurns: .select('id',{count,head}).eq().eq()
           return {
@@ -146,27 +231,41 @@ function makeDb() {
             }),
           }
         case 'deals': {
-          // SELECT fiel: acumula los .eq() y los evalúa contra las filas.
+          // SELECT fiel: acumula filtros/orden y los evalúa contra las filas.
           const filters: Record<string, unknown> = {}
+          let orderCol: string | null = null
+          let orderAsc = true
           const selectChain: Record<string, unknown> = {}
           selectChain.select = () => selectChain
           selectChain.eq = (col: string, val: unknown) => {
             filters[col] = val
             return selectChain
           }
-          selectChain.order = () => selectChain
+          selectChain.order = (col: string, opts?: { ascending?: boolean }) => {
+            orderCol = col
+            orderAsc = opts?.ascending !== false
+            return selectChain
+          }
           selectChain.limit = () => selectChain
           selectChain.maybeSingle = () => {
-            const match = state.deals.find((d) =>
+            let rows = state.deals.filter((d) =>
               Object.entries(filters).every(([k, v]) => d[k] === v),
             )
-            return Promise.resolve({ data: match ?? null, error: null })
+            if (orderCol) {
+              const col = orderCol
+              rows = rows.slice().sort((a, b) => {
+                const av = String(a[col] ?? '')
+                const bv = String(b[col] ?? '')
+                return orderAsc ? av.localeCompare(bv) : bv.localeCompare(av)
+              })
+            }
+            return Promise.resolve({ data: rows[0] ?? null, error: null })
           }
           return {
             select: () => selectChain,
             insert: (row: Record<string, unknown>) => {
               state.dealInserts.push(row)
-              // Modela uq_deals_lead_whatsapp (migración 070): unicidad
+              // Modela uq_deals_lead_whatsapp (migración 082): unicidad
               // (account_id, contact_id, title) para el deal de lead. Si ya
               // existe uno, el insert choca con 23505 (sin duplicar).
               const dup =
@@ -185,16 +284,22 @@ function makeDb() {
                 }
               }
               const id = `deal-${++seq}`
+              const stored = {
+                ...row,
+                id,
+                created_at:
+                  row.created_at ?? new Date(2026, 0, 1, 0, 0, seq).toISOString(),
+              }
               if (state.dealInsertConflict) {
                 // Single-caller: simula que un ganador concurrente aterriza.
-                state.deals.push({ ...row, id })
+                state.deals.push(stored)
                 return {
                   select: () => ({
                     maybeSingle: () => Promise.resolve({ data: null, error: DUP }),
                   }),
                 }
               }
-              state.deals.push({ ...row, id })
+              state.deals.push(stored)
               return {
                 select: () => ({
                   maybeSingle: () => Promise.resolve({ data: { id }, error: null }),
@@ -204,9 +309,29 @@ function makeDb() {
             update: (payload: Record<string, unknown>) => ({
               eq: (_col: string, id: unknown) => {
                 state.dealUpdates.push({ id, payload })
+                const row = state.deals.find((d) => d.id === id)
+                if (row) Object.assign(row, payload)
                 return Promise.resolve({ error: null })
               },
             }),
+          }
+        }
+        case 'lead_qualifications': {
+          return {
+            insert: (
+              payload: Record<string, unknown> | Record<string, unknown>[],
+            ) => {
+              const rows = Array.isArray(payload) ? payload : [payload]
+              for (const row of rows) {
+                state.qualificationInserts.push(row)
+                state.qualifications.push({
+                  ...row,
+                  id: `qual-${++seq}`,
+                  created_at: new Date(2026, 0, 1, 0, 0, seq).toISOString(),
+                })
+              }
+              return Promise.resolve({ data: null, error: null })
+            },
           }
         }
         case 'tags': {
@@ -597,12 +722,19 @@ describe('createOrUpdateLeadDeal — idempotencia', () => {
     expect(state.dealUpdates[0].payload.notes).toMatch(/90/)
   })
 
-  it('sin pipeline en la cuenta → no crea deal y no lanza', async () => {
+  it('sin pipeline en la cuenta → crea pipeline default + stages y luego el deal (Phase 6)', async () => {
     const { db, state } = makeDb()
     state.pipelines = []
+    state.stages = []
     const out = await createOrUpdateLeadDeal(db, { ...BASE, result: RESULT })
-    expect(state.dealInserts).toEqual([])
-    expect(out).toBeNull()
+    expect(out).not.toBeNull()
+    expect(state.pipelineInserts).toHaveLength(1)
+    expect(state.stageInserts).toHaveLength(5)
+    expect(state.dealInserts).toHaveLength(1)
+    // Lead caliente (75) va directo a la etapa Calificado.
+    const qualified = state.stages.find((s) => s.name === 'Calificado')
+    expect(qualified).toBeTruthy()
+    expect(state.dealInserts[0].stage_id).toBe(qualified!.id)
   })
 })
 
@@ -891,5 +1023,277 @@ describe('clamps y umbrales (K1c item 4)', () => {
     )
     expect(parsed!.score).toBe(100)
     expect(parsed!.tags).toEqual(['lead_caliente'])
+  })
+})
+
+describe('Phase 6 — pipeline default server-side', () => {
+  it('ensureDefaultPipelineAndStages crea pipeline + 5 stages y es idempotente', async () => {
+    const { db, state } = makeDb()
+    state.pipelines = []
+    state.stages = []
+
+    const first = await ensureDefaultPipelineAndStages(db, {
+      accountId: 'acct-1',
+      userId: 'user-1',
+    })
+    expect(first).not.toBeNull()
+    expect(first!.stages.map((s) => s.name)).toEqual([
+      'Nuevo lead',
+      'Calificado',
+      'Propuesta enviada',
+      'Negociación',
+      'Ganado',
+    ])
+    expect(state.pipelineInserts).toHaveLength(1)
+    expect(state.pipelineInserts[0].seed_key).toBe('sales_default')
+    expect(state.stageInserts).toHaveLength(5)
+    expect(state.stageInserts.map((s) => s.seed_key)).toEqual([
+      'new_lead',
+      'qualified',
+      'proposal_sent',
+      'negotiation',
+      'won',
+    ])
+
+    const second = await ensureDefaultPipelineAndStages(db, {
+      accountId: 'acct-1',
+      userId: 'user-1',
+    })
+    expect(second!.pipelineId).toBe(first!.pipelineId)
+    expect(state.pipelineInserts).toHaveLength(1)
+    expect(state.stageInserts).toHaveLength(5)
+  })
+})
+
+describe('Phase 6 — etapa automática Calificado', () => {
+  function twoStageDb() {
+    const made = makeDb()
+    made.state.stages = [
+      { id: 's-new', pipeline_id: 'pipe-1', name: 'Nuevo lead', position: 0 },
+      { id: 's-qual', pipeline_id: 'pipe-1', name: 'CALIFICADO', position: 1 },
+      { id: 's-neg', pipeline_id: 'pipe-1', name: 'Negociación', position: 2 },
+    ]
+    return made
+  }
+
+  const HOT = {
+    score: 85,
+    razones: ['pidió precio'],
+    sugerencia: 'crear_deal' as const,
+    tags: ['lead_caliente'],
+  }
+
+  it('crear lead caliente → etapa Calificado (match case/accent-insensitive)', async () => {
+    const { db, state } = twoStageDb()
+    await createOrUpdateLeadDeal(db, { ...BASE, result: HOT })
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.dealInserts[0].stage_id).toBe('s-qual')
+  })
+
+  it('crear lead tibio → primera etapa', async () => {
+    const { db, state } = twoStageDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { ...HOT, score: 50, tags: ['lead_tibio'] },
+    })
+    expect(state.dealInserts[0].stage_id).toBe('s-new')
+  })
+
+  it('actualizar Lead WhatsApp en primera etapa que se calienta → mueve a Calificado', async () => {
+    const { db, state } = twoStageDb()
+    state.deals = [
+      {
+        id: 'lead-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: LEAD_DEAL_TITLE,
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 's-new',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    const out = await createOrUpdateLeadDeal(db, { ...BASE, result: HOT })
+    expect(out).toEqual({ dealId: 'lead-1', created: false })
+    expect(state.dealUpdates).toHaveLength(1)
+    expect(state.dealUpdates[0].payload.stage_id).toBe('s-qual')
+  })
+
+  it('no mueve un deal que un humano ya avanzó', async () => {
+    const { db, state } = twoStageDb()
+    state.deals = [
+      {
+        id: 'lead-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: LEAD_DEAL_TITLE,
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 's-neg',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    await createOrUpdateLeadDeal(db, { ...BASE, result: HOT })
+    expect(state.dealUpdates[0].payload.stage_id).toBeUndefined()
+  })
+
+  it('nunca mueve deals ganados ni perdidos', async () => {
+    for (const status of ['won', 'lost']) {
+      const { db, state } = twoStageDb()
+      state.deals = [
+        {
+          id: 'lead-1',
+          account_id: 'acct-1',
+          contact_id: 'contact-1',
+          title: LEAD_DEAL_TITLE,
+          status,
+          pipeline_id: 'pipe-1',
+          stage_id: 's-new',
+          created_at: '2026-01-01T00:00:00.000Z',
+        },
+      ]
+      await createOrUpdateLeadDeal(db, { ...BASE, result: HOT })
+      expect(state.dealUpdates[0].payload.stage_id).toBeUndefined()
+    }
+  })
+
+  it('no retrocede ni cambia de etapa cuando el lead se enfría', async () => {
+    const { db, state } = twoStageDb()
+    state.deals = [
+      {
+        id: 'lead-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: LEAD_DEAL_TITLE,
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 's-qual',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { ...HOT, score: 45, sugerencia: 'actualizar_deal', tags: ['lead_tibio'] },
+    })
+    expect(state.dealUpdates[0].payload.stage_id).toBeUndefined()
+    expect(state.dealUpdates[0].payload.lead_temperature).toBe('lead_tibio')
+  })
+})
+
+describe('Phase 6 — dedupe con deal manual abierto', () => {
+  const HOT = {
+    score: 85,
+    razones: ['pidió precio'],
+    sugerencia: 'crear_deal' as const,
+    tags: ['lead_caliente'],
+  }
+
+  it('no crea Lead WhatsApp; actualiza calificación sobre el deal manual sin pisar título/notas/etapa', async () => {
+    const { db, state } = makeDb()
+    state.deals = [
+      {
+        id: 'manual-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: 'Consultoría mensual',
+        notes: 'nota escrita por una persona',
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 'stage-1',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    const out = await createOrUpdateLeadDeal(db, { ...BASE, result: HOT })
+    expect(out).toEqual({ dealId: 'manual-1', created: false })
+    expect(state.dealInserts).toHaveLength(0)
+    expect(state.dealUpdates).toHaveLength(1)
+    expect(state.dealUpdates[0].id).toBe('manual-1')
+    expect(state.dealUpdates[0].payload).toMatchObject({
+      lead_score: 85,
+      lead_temperature: 'lead_caliente',
+    })
+    expect(state.dealUpdates[0].payload.notes).toBeUndefined()
+    expect(state.dealUpdates[0].payload.title).toBeUndefined()
+    expect(state.dealUpdates[0].payload.stage_id).toBeUndefined()
+    expect(state.qualificationInserts[0]).toMatchObject({
+      deal_id: 'manual-1',
+      score: 85,
+      temperature: 'lead_caliente',
+    })
+  })
+})
+
+describe('Phase 6 — historial y campos estructurados', () => {
+  it('crear deal persiste score/temperatura/fecha y agrega fila de historial saneada', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 82,
+        razones: ['pidió precio', 'agendar\ncita urgente'],
+        sugerencia: 'crear_deal',
+        tags: ['lead_caliente'],
+      },
+    })
+    expect(state.dealInserts[0]).toMatchObject({
+      lead_score: 82,
+      lead_temperature: 'lead_caliente',
+    })
+    expect(typeof state.dealInserts[0].ai_qualified_at).toBe('string')
+    expect(state.qualificationInserts).toHaveLength(1)
+    expect(state.qualificationInserts[0]).toMatchObject({
+      account_id: 'acct-1',
+      contact_id: 'contact-1',
+      conversation_id: 'conv-1',
+      deal_id: expect.any(String),
+      score: 82,
+      temperature: 'lead_caliente',
+      suggestion: 'crear_deal',
+      reasons: ['pidió precio', 'agendar cita urgente'],
+    })
+  })
+
+  it("sugerencia 'tag' registra historial con deal_id null y sin crear deal", async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 15,
+        razones: ['saludo'],
+        sugerencia: 'tag',
+        tags: ['lead_frio'],
+      },
+    })
+    expect(state.dealInserts).toHaveLength(0)
+    expect(state.qualificationInserts).toHaveLength(1)
+    expect(state.qualificationInserts[0]).toMatchObject({
+      deal_id: null,
+      score: 15,
+      temperature: 'lead_frio',
+      suggestion: 'tag',
+    })
+  })
+
+  it('cada recalificación agrega otra fila de historial y actualiza los campos del deal', async () => {
+    const { db, state } = makeDb()
+    const result = {
+      score: 80,
+      razones: ['pidió precio'],
+      sugerencia: 'crear_deal' as const,
+      tags: ['lead_caliente'],
+    }
+    await createOrUpdateLeadDeal(db, { ...BASE, result })
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: { ...result, score: 90 },
+    })
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.qualificationInserts).toHaveLength(2)
+    expect(state.dealUpdates).toHaveLength(1)
+    expect(state.dealUpdates[0].payload).toMatchObject({
+      lead_score: 90,
+      lead_temperature: 'lead_caliente',
+    })
+    expect(state.qualificationInserts.map((q) => q.score)).toEqual([80, 90])
   })
 })

@@ -28,9 +28,24 @@ function initials(name?: string, fallback?: string) {
 
 export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
   const t = useTranslations("Pipelines.card");
+  const tTemperature = useTranslations("Pipelines.temperature");
   const locale = useLocale();
   const contactLabel = deal.contact?.name || deal.contact?.phone || t("noContact");
   const assigneeLabel = deal.assignee?.full_name || null;
+  const temperatureLabel =
+    deal.lead_temperature === "lead_caliente"
+      ? tTemperature("hot")
+      : deal.lead_temperature === "lead_tibio"
+        ? tTemperature("warm")
+        : deal.lead_temperature === "lead_frio"
+          ? tTemperature("cold")
+          : null;
+  const temperatureClass =
+    deal.lead_temperature === "lead_caliente"
+      ? "bg-red-500/15 text-red-400"
+      : deal.lead_temperature === "lead_tibio"
+        ? "bg-amber-500/15 text-amber-400"
+        : "bg-blue-500/15 text-blue-400";
 
   return (
     <button
@@ -72,6 +87,15 @@ export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
           </span>
         )}
       </div>
+
+      {temperatureLabel && (
+        <span
+          className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${temperatureClass}`}
+        >
+          {temperatureLabel}
+          {deal.lead_score != null ? ` · ${deal.lead_score}` : ""}
+        </span>
+      )}
 
       {/* Contact row */}
       <div className="mt-2 flex items-center gap-2">

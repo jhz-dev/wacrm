@@ -64,6 +64,7 @@ export function DealForm({
   onSaved,
 }: DealFormProps) {
   const t = useTranslations("Pipelines.form");
+  const tTemperature = useTranslations("Pipelines.temperature");
   const supabase = createClient();
   const { accountId, defaultCurrency } = useAuth();
 
@@ -343,6 +344,38 @@ export function DealForm({
           </SheetHeader>
 
           <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 space-y-4">
+            {deal && (deal.lead_score != null || deal.lead_temperature) && (
+              <div className="min-w-0 space-y-2 rounded-lg border border-border bg-muted/50 p-3">
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  {t("aiQualification")}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {deal.lead_score != null && (
+                    <span className="rounded-full bg-background px-2.5 py-1 text-xs font-medium text-foreground">
+                      {t("leadScore")}: {deal.lead_score}/100
+                    </span>
+                  )}
+                  {deal.lead_temperature && (
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        deal.lead_temperature === "lead_caliente"
+                          ? "bg-red-500/15 text-red-400"
+                          : deal.lead_temperature === "lead_tibio"
+                            ? "bg-amber-500/15 text-amber-400"
+                            : "bg-blue-500/15 text-blue-400"
+                      }`}
+                    >
+                      {deal.lead_temperature === "lead_caliente"
+                        ? tTemperature("hot")
+                        : deal.lead_temperature === "lead_tibio"
+                          ? tTemperature("warm")
+                          : tTemperature("cold")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="grid min-w-0 gap-2">
               <Label className="text-muted-foreground">{t("title")}</Label>
               <Input

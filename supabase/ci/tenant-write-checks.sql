@@ -637,4 +637,108 @@ BEGIN
 END;
 $$;
 
+-- ============================================================
+-- CRM qualification (104) tenant/RLS/check checks
+-- ============================================================
+RESET ROLE;
+
+INSERT INTO lead_qualifications (
+  id, account_id, contact_id, conversation_id, score, temperature, reasons, suggestion
+) VALUES (
+  '61000000-0000-4000-8000-00000000000a',
+  current_setting('ci.account_a')::uuid,
+  'c0000000-0000-4000-8000-00000000000a',
+  'd0000000-0000-4000-8000-00000000000a',
+  85, 'lead_caliente', '["pidió precio"]'::jsonb, 'crear_deal'
+), (
+  '61000000-0000-4000-8000-00000000000b',
+  current_setting('ci.account_b')::uuid,
+  'c0000000-0000-4000-8000-00000000000b',
+  'd1000000-0000-4000-8000-00000000000b',
+  45, 'lead_tibio', '["consultó"]'::jsonb, 'actualizar_deal'
+);
+
+SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+  v_count INTEGER;
+BEGIN
+  SELECT count(*) INTO v_count FROM lead_qualifications;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account B saw % lead_qualifications (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM lead_qualifications WHERE id = '61000000-0000-4000-8000-00000000000a') THEN
+    RAISE EXCEPTION 'account B saw account A lead qualification';
+  END IF;
+
+  BEGIN
+    INSERT INTO lead_qualifications (account_id, contact_id, score, temperature, suggestion)
+    VALUES (current_setting('ci.account_b')::uuid, 'c0000000-0000-4000-8000-00000000000b', 50, 'lead_tibio', 'tag');
+    RAISE EXCEPTION 'an authenticated member inserted a lead qualification';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE lead_qualifications SET score = 10 WHERE id = '61000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member updated a lead qualification';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    DELETE FROM lead_qualifications WHERE id = '61000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member deleted a lead qualification';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE service_role;
+
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO lead_qualifications (account_id, contact_id, score, temperature, suggestion)
+    VALUES (
+      current_setting('ci.account_a')::uuid,
+      'c0000000-0000-4000-8000-00000000000b',
+      50, 'lead_tibio', 'tag'
+    );
+    RAISE EXCEPTION 'cross-tenant lead qualification was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO lead_qualifications (
+      account_id, contact_id, conversation_id, score, temperature, suggestion
+    ) VALUES (
+      current_setting('ci.account_a')::uuid,
+      'c0000000-0000-4000-8000-00000000000a',
+      'd1000000-0000-4000-8000-00000000000b',
+      50, 'lead_tibio', 'tag'
+    );
+    RAISE EXCEPTION 'cross-tenant lead qualification conversation was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE deals SET lead_score = 101 WHERE title = 'own deal';
+    RAISE EXCEPTION 'deal lead_score above 100 was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE deals SET lead_temperature = 'lead_fuego' WHERE title = 'own deal';
+    RAISE EXCEPTION 'invalid deal lead_temperature was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  UPDATE deals
+  SET lead_score = 70, lead_temperature = 'lead_caliente', ai_qualified_at = now()
+  WHERE title = 'own deal';
+END;
+$$;
+
 ROLLBACK;
