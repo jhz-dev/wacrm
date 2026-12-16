@@ -2095,6 +2095,111 @@ BEGIN
     IF NOT has_function_privilege('authenticated', 'public.redeem_invitation(text)', 'EXECUTE') THEN
       RAISE EXCEPTION 'redeem_invitation grants are wrong — migration 107 did not apply';
     END IF;
+
+    -- Single active session per user (migration 108).
+    IF to_regclass('public.user_active_sessions') IS NULL THEN
+      RAISE EXCEPTION 'public.user_active_sessions is missing — migration 108 did not apply';
+    END IF;
+
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.user_active_sessions'::regclass) THEN
+      RAISE EXCEPTION 'RLS is not enabled on user_active_sessions — migration 108 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'user_active_sessions'
+    ) THEN
+      RAISE EXCEPTION 'user_active_sessions has client policies — migration 108 must keep it RPC-only';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'user_active_sessions'
+        AND column_name IN (
+          'user_id', 'session_id', 'activated_at', 'updated_at',
+          'last_seen_at', 'user_agent', 'ip_hash'
+        )
+    ) <> 7 THEN
+      RAISE EXCEPTION 'user_active_sessions columns are missing — migration 108 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.user_active_sessions'::regclass
+        AND contype = 'f'
+        AND confrelid = 'auth.users'::regclass
+        AND confdeltype = 'c'
+    ) THEN
+      RAISE EXCEPTION 'user_active_sessions auth.users cascade FK is missing — migration 108 did not apply';
+    END IF;
+
+    IF has_table_privilege('anon', 'public.user_active_sessions', 'SELECT')
+       OR has_table_privilege('anon', 'public.user_active_sessions', 'INSERT')
+       OR has_table_privilege('anon', 'public.user_active_sessions', 'UPDATE')
+       OR has_table_privilege('anon', 'public.user_active_sessions', 'DELETE')
+       OR has_table_privilege('authenticated', 'public.user_active_sessions', 'SELECT')
+       OR has_table_privilege('authenticated', 'public.user_active_sessions', 'INSERT')
+       OR has_table_privilege('authenticated', 'public.user_active_sessions', 'UPDATE')
+       OR has_table_privilege('authenticated', 'public.user_active_sessions', 'DELETE') THEN
+      RAISE EXCEPTION 'anon/authenticated have direct privileges on user_active_sessions — migration 108 grants are wrong';
+    END IF;
+
+    IF NOT has_table_privilege('service_role', 'public.user_active_sessions', 'SELECT')
+       OR NOT has_table_privilege('service_role', 'public.user_active_sessions', 'INSERT')
+       OR NOT has_table_privilege('service_role', 'public.user_active_sessions', 'UPDATE')
+       OR NOT has_table_privilege('service_role', 'public.user_active_sessions', 'DELETE') THEN
+      RAISE EXCEPTION 'service_role lacks privileges on user_active_sessions — migration 108 grants are wrong';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.routines
+      WHERE routine_schema = 'public'
+        AND routine_name IN (
+          'activate_user_session', 'ensure_active_session', 'release_user_session'
+        )
+        AND security_type = 'DEFINER'
+    ) <> 3 THEN
+      RAISE EXCEPTION 'single-session RPCs are missing — migration 108 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.activate_user_session()'::regprocedure) NOT ILIKE '%auth.uid()%'
+       OR pg_get_functiondef('public.activate_user_session()'::regprocedure) NOT ILIKE '%auth.jwt()%'
+       OR pg_get_functiondef('public.activate_user_session()'::regprocedure) NOT ILIKE '%on conflict%do update%'
+       OR pg_get_functiondef('public.ensure_active_session()'::regprocedure) NOT ILIKE '%auth.uid()%'
+       OR pg_get_functiondef('public.ensure_active_session()'::regprocedure) NOT ILIKE '%auth.jwt()%'
+       OR pg_get_functiondef('public.ensure_active_session()'::regprocedure) NOT ILIKE '%on conflict%do nothing%'
+       OR pg_get_functiondef('public.release_user_session()'::regprocedure) NOT ILIKE '%auth.uid()%'
+       OR pg_get_functiondef('public.release_user_session()'::regprocedure) NOT ILIKE '%session_id%' THEN
+      RAISE EXCEPTION 'single-session RPC bodies are incomplete — migration 108 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc p
+      WHERE p.oid = 'public.activate_user_session()'::regprocedure
+        AND EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) s WHERE s ILIKE 'search_path=%public%')
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_proc p
+      WHERE p.oid = 'public.ensure_active_session()'::regprocedure
+        AND EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) s WHERE s ILIKE 'search_path=%public%')
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_proc p
+      WHERE p.oid = 'public.release_user_session()'::regprocedure
+        AND EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) s WHERE s ILIKE 'search_path=%public%')
+    ) THEN
+      RAISE EXCEPTION 'single-session RPCs lack a pinned search_path — migration 108 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.activate_user_session()', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.ensure_active_session()', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.release_user_session()', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.activate_user_session()', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.ensure_active_session()', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.release_user_session()', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.activate_user_session()', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.ensure_active_session()', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.release_user_session()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'single-session RPC grants are wrong — migration 108 did not apply';
+    END IF;
   END;
 
   RAISE NOTICE 'schema verification passed';

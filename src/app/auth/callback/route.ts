@@ -37,6 +37,7 @@ import {
   relativeRedirect,
   safeNextPath,
 } from '@/lib/auth/callback';
+import { readSessionIdFromClient } from '@/lib/auth/single-session';
 
 // Session exchange is per-request by definition; never prerender.
 export const dynamic = 'force-dynamic';
@@ -74,6 +75,26 @@ export async function GET(request: Request) {
       message: error.message,
     });
     return relativeRedirect(loginFailurePath('link_invalid'));
+  }
+
+  // Record the freshly minted session as the user's active session
+  // (migration 108), last login wins. Best-effort: a DB/RPC failure
+  // must never break the redirect; middleware's ensure_active_session
+  // claims the row later if it is still missing.
+  try {
+    const sessionId = await readSessionIdFromClient(supabase);
+    if (sessionId) {
+      const { error: activateError } = await supabase.rpc('activate_user_session');
+      if (activateError) {
+        console.warn('[GET /auth/callback] session activation failed:', {
+          code: activateError.code ?? null,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('[GET /auth/callback] session activation threw:', {
+      name: err instanceof Error ? err.name : 'unknown',
+    });
   }
 
   return relativeRedirect(next);

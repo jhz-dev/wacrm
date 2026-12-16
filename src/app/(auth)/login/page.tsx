@@ -5,6 +5,10 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import {
+  activateUserSession,
+  SESSION_REPLACED_REASON,
+} from "@/lib/auth/single-session";
 import { MARKETING_URL } from "@/lib/marketing-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +44,10 @@ function LoginPageInner() {
       : linkError === "link_invalid"
         ? t("linkInvalid")
         : null;
+  // Set by middleware when this browser's session was replaced by a
+  // newer login on another device (single-session enforcement).
+  const sessionReplaced =
+    searchParams.get("reason") === SESSION_REPLACED_REASON;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -59,6 +67,17 @@ function LoginPageInner() {
 
     if (error) {
       setError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    // Record this session as the user's active session before leaving
+    // so the previous device is evicted on its next request. Fail
+    // closed: if activation fails, stay on /login and let the user
+    // retry instead of landing in an unrecorded session.
+    const activated = await activateUserSession();
+    if (!activated) {
+      setError(t("sessionActivationFailed"));
       setLoading(false);
       return;
     }
@@ -139,6 +158,11 @@ function LoginPageInner() {
           </p>
 
           <form onSubmit={handleLogin} className="mt-8 flex flex-col gap-5">
+            {sessionReplaced && !error && (
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+                {t("sessionReplaced")}
+              </div>
+            )}
             {linkErrorMessage && !error && (
               <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
                 {linkErrorMessage}

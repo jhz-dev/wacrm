@@ -1,5 +1,16 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { getT } from '@/lib/i18n/translate'
+import {
+  clearSupabaseAuthCookies,
+  isSessionEnforcementEnabled,
+  LOGIN_PATH,
+  readSessionIdFromClient,
+  SESSION_REPLACED_REASON,
+  shouldExemptFromSessionCheck,
+} from '@/lib/auth/single-session'
+
+const t = getT('Api')
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -40,6 +51,46 @@ export async function middleware(request: NextRequest) {
       response.cookies.set(cookie)
     })
     return response
+  }
+
+  // Single active session per user (migration 108). Runs before the
+  // auth-page redirects below so a replaced session on /login is sent
+  // to /login?reason=session_replaced instead of bouncing to /dashboard
+  // (and back) in a loop. Exempt callback/activate/logout paths to avoid
+  // deadlocks while replacing a session. DB/network errors fail open:
+  // availability wins over eviction, and only an error code is logged.
+  if (
+    user &&
+    isSessionEnforcementEnabled() &&
+    !shouldExemptFromSessionCheck(request.nextUrl.pathname)
+  ) {
+    const sessionId = await readSessionIdFromClient(supabase)
+    if (sessionId) {
+      const { data, error } = await supabase.rpc('ensure_active_session')
+      if (error) {
+        console.warn('[middleware] session check failed; allowing request', {
+          code: error.code ?? null,
+        })
+      } else if (typeof data === 'string' && data.toLowerCase() !== sessionId) {
+        if (request.nextUrl.pathname.startsWith('/api/')) {
+          const response = NextResponse.json(
+            { error: t('common.sessionReplaced'), code: SESSION_REPLACED_REASON },
+            { status: 401 }
+          )
+          // Never carry rotated cookies for an evicted session; clear
+          // all Supabase auth cookies from the incoming request instead.
+          clearSupabaseAuthCookies(request, response)
+          return response
+        }
+        const url = request.nextUrl.clone()
+        url.pathname = LOGIN_PATH
+        url.search = ''
+        url.searchParams.set('reason', SESSION_REPLACED_REASON)
+        const response = NextResponse.redirect(url)
+        clearSupabaseAuthCookies(request, response)
+        return response
+      }
+    }
   }
 
   // Auth pages - redirect to dashboard if already logged in.
