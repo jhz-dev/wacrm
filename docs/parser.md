@@ -177,6 +177,36 @@ CUFE se conservan todos). Límite: 2000 documentos / 10000 líneas →
   `exported` (los ya `exported` no se tocan). Responde `201` con
   `download_url` relativo al endpoint autenticado.
 
+## UI y navegación
+
+- `/documentos` (server page bajo `(dashboard)`): si `PARSER_ENABLED` no
+  es `true` muestra un estado "no disponible" sin hacer fetch; si está
+  activo envuelve la vista en `ParserModuleGate` (`RequireModule`
+  `parser`, fail-closed, fallback de upgrade a `/settings/billing`).
+- Lista de documentos: filtros server-side (`status`, `doc_type`,
+  `source_channel`, búsqueda archivo/CUFE, fechas), paginación de 50,
+  badges por estado, polling cada 3 s **solo** mientras haya documentos
+  `queued`/`processing` y la pestaña esté visible (limpia intervalo y
+  listener al desmontar), estados de carga/vacío/error.
+- Subida web múltiple secuencial desde el navegador (valida tipo/tamaño
+  con los mismos límites del server; muestra error o duplicado por
+  archivo). Roles: `viewer` solo lectura/descarga; `agent+` sube, edita,
+  aprueba, reintenta y exporta; `admin+` además elimina.
+- `/documentos/[id]`: visor del original vía `/api/parser/documents/[id]/file`
+  (iframe PDF, imagen, XML con vista de texto acotada), metadatos,
+  método/modelo/costo, avisos de validación localizados, edición de
+  campos/líneas sólo en `needs_review|parsed` por `agent+` (`PATCH`),
+  aprobar (`POST .../approve`, confirma si hay avisos), reintentar
+  (`failed`), descargar original y nota de revisión. Mismo gate global y
+  de módulo.
+- Diálogo de exportación: formato XLSX/CSV, filtros opcionales de fecha,
+  tipo y estado elegible; llama `POST /api/parser/export` y ofrece/enlaza
+  la descarga autenticada `/api/parser/exports/[id]/download`.
+- Navegación: item "Documentos" en el sidebar con `useModuleGrant('parser')`
+  fail-closed (oculto sin módulo), título en el header, `/documentos`
+  agregado a `protectedPaths` del middleware. Textos bajo `Parser.*`,
+  `Sidebar.documents` y `Header.documents` con paridad es/en/pt/ko.
+
 ## Privacidad, IA y ZDR
 
 - Solo se usa la configuración de plataforma

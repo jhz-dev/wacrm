@@ -14,6 +14,7 @@ import {
   CalendarDays,
   CreditCard,
   Crown,
+  FileText,
   GitBranch,
   LayoutDashboard,
   LogOut,
@@ -100,6 +101,7 @@ const navItems: NavItem[] = [
   { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard },
   { href: "/inbox", labelKey: "inbox", icon: MessageSquare },
   { href: "/agenda", labelKey: "agenda", icon: CalendarDays, module: "scheduling" },
+  { href: "/documentos", labelKey: "documents", icon: FileText, module: "parser" },
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
@@ -128,8 +130,10 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
   const schedulingGranted = useModuleGrant("scheduling");
+  const parserGranted = useModuleGrant("parser");
   const moduleGrants: Partial<Record<ModuleId, boolean>> = {
     scheduling: schedulingGranted,
+    parser: parserGranted,
   };
   const visibleNavItems = navItems.filter(
     (item) => !item.module || moduleGrants[item.module] === true,
