@@ -17,8 +17,10 @@ const seedSql = readFileSync(
   join(process.cwd(), "supabase", "migrations", "073_billing_saas.sql"),
   "utf8",
 );
+// El seed vigente de límites IA es el último re-seed (092); 089 queda
+// como historia de la creación de las columnas.
 const aiSeedSql = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "089_ai_metering.sql"),
+  join(process.cwd(), "supabase", "migrations", "092_ai_quota_tiers.sql"),
   "utf8",
 );
 
@@ -86,10 +88,10 @@ describe("catálogo de planes (espejo del seed 061)", () => {
   );
 
   it.each(PLANS.map((p) => [p.id, p] as const))(
-    "%s replica los límites de IA del seed de 089",
+    "%s replica los límites de IA del seed vigente de 092",
     (id, plan) => {
       const row = aiSeedRows()[id];
-      expect(row, `límites IA del plan ${id} ausentes en 089`).toBeDefined();
+      expect(row, `límites IA del plan ${id} ausentes en 092`).toBeDefined();
       const parse = (v: string) => (v === "NULL" ? null : Number(v));
       expect(plan.aiConversationsMo).toBe(parse(row.conversations));
       expect(plan.aiMessagesMo).toBe(parse(row.messages));
@@ -97,23 +99,23 @@ describe("catálogo de planes (espejo del seed 061)", () => {
     },
   );
 
-  it("límites de IA por tier: Starter 5/500/100, Pro 20/2500/150, Business NULL/10000/200", () => {
+  it("límites de IA por tier: Starter 30/NULL/10, Pro 100/NULL/10, Business NULL/10000/10", () => {
     expect(getPlan("starter")).toMatchObject({
-      aiConversationsMo: 5,
-      aiMessagesMo: 500,
-      aiMaxPerConversation: 100,
+      aiConversationsMo: 30,
+      aiMessagesMo: null,
+      aiMaxPerConversation: 10,
     });
     expect(getPlan("pro")).toMatchObject({
-      aiConversationsMo: 20,
-      aiMessagesMo: 2500,
-      aiMaxPerConversation: 150,
+      aiConversationsMo: 100,
+      aiMessagesMo: null,
+      aiMaxPerConversation: 10,
     });
     // Business: conversaciones ilimitadas (NULL), 10000 fair-use interno
-    // de mensajes y 200 por conversación.
+    // de mensajes y 10 por conversación (override por cuenta 1..50).
     expect(getPlan("business")).toMatchObject({
       aiConversationsMo: null,
       aiMessagesMo: 10_000,
-      aiMaxPerConversation: 200,
+      aiMaxPerConversation: 10,
     });
   });
 

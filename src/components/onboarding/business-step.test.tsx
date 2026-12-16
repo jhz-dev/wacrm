@@ -82,6 +82,38 @@ describe("BusinessStep — paso 'Tu negocio' en español", () => {
     expect(html).not.toContain("KnowledgeUpload.");
   });
 
+  it("muestra campo 1..50 default 10 solo cuando showPerConversation (Business + enforcement)", () => {
+    const hidden = render(<BusinessStep />);
+    expect(hidden).not.toContain('id="business-ai-max-per-conversation"');
+
+    const html = render(
+      <BusinessStep
+        showPerConversation
+        planMaxPerConversation={10}
+        initialMaxPerConversation={10}
+      />,
+    );
+    const business = esMessages.Onboarding.steps.business;
+    expect(html).toContain(business.aiMaxPerConversationLabel);
+    expect(html).toContain(business.aiMaxPerConversationHint);
+    expect(html).toContain('id="business-ai-max-per-conversation"');
+    expect(html).toContain('type="number"');
+    expect(html).toContain('min="1"');
+    expect(html).toContain('max="50"');
+    expect(html).toContain('value="10"');
+  });
+
+  it("prellena el override existente del plan Business", () => {
+    const html = render(
+      <BusinessStep
+        showPerConversation
+        planMaxPerConversation={10}
+        initialMaxPerConversation={25}
+      />,
+    );
+    expect(html).toContain('value="25"');
+  });
+
   it("prellena descripción, respuestas y FAQs desde el estado", () => {
     const html = render(
       <BusinessStep

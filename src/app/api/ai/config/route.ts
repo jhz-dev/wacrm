@@ -13,6 +13,8 @@ import { AiError, type AiMode, type AiProvider } from '@/lib/ai/types'
 import { loadPlatformAiConfig, platformConfigured } from '@/lib/ai/platform'
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible'
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key'
+import { getAiPlanQuota, isQuotaEnforcementEnabled } from '@/lib/ai/quota'
+import { currentPeriodKey } from '@/lib/billing/usage'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -34,6 +36,20 @@ export async function GET() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const platformAvailable = platformConfigured()
+
+    const planQuota = await getAiPlanQuota(supabase, accountId)
+    const quota = {
+      enforcement_enabled: isQuotaEnforcementEnabled(),
+      plan_id: planQuota.plan_id,
+      plan_name: planQuota.plan_name,
+      ai_conversations_mo: planQuota.ai_conversations_mo,
+      ai_messages_mo: planQuota.ai_messages_mo,
+      ai_max_per_conversation: planQuota.effective_max,
+      plan_max_per_conversation: planQuota.plan_max,
+      max_per_conversation_override: planQuota.override,
+      can_override_max_per_conversation: planQuota.can_override,
+      renewal_period: currentPeriodKey(),
+    }
 
     const { data, error } = await supabase
       .from('ai_configs')
@@ -60,6 +76,7 @@ export async function GET() {
         platform_available: platformAvailable,
         has_key: false,
         has_embeddings_key: false,
+        quota,
       })
     }
 
@@ -76,6 +93,7 @@ export async function GET() {
       auto_reply_enabled: safe.auto_reply_enabled,
       auto_reply_max_per_conversation: safe.auto_reply_max_per_conversation,
       handoff_agent_id: safe.handoff_agent_id,
+      quota,
     }
 
     // In platform mode the provider/model/base_url row columns mirror
@@ -127,6 +145,45 @@ export async function POST(request: Request) {
       return bad(t('ai.aiModeInvalid'))
     }
     const aiMode: AiMode = rawMode === 'platform' ? 'platform' : 'byok'
+
+    // Per-account Business override of replies per conversation. Only
+    // accepted while quota enforcement is on and the live plan is
+    // Business (1..50 or null to clear). Validated before any provider
+    // round-trip or write; persisted to `accounts` after the config
+    // save succeeds (it belongs to the account, not to ai_configs).
+    const overrideProvided = Object.prototype.hasOwnProperty.call(
+      body,
+      'ai_max_per_conversation_override',
+    )
+    let overrideNext: number | null | undefined
+    let overrideCurrent: number | null = null
+    if (overrideProvided) {
+      if (!isQuotaEnforcementEnabled()) {
+        return bad(t('ai.overrideUnavailable'))
+      }
+      const rawOverride = (body as Record<string, unknown>)
+        .ai_max_per_conversation_override
+      if (rawOverride === null) {
+        overrideNext = null
+      } else if (
+        typeof rawOverride === 'number' &&
+        Number.isInteger(rawOverride) &&
+        rawOverride >= 1 &&
+        rawOverride <= 50
+      ) {
+        overrideNext = rawOverride
+      } else {
+        return bad(t('ai.overrideInvalid'))
+      }
+      const planQuota = await getAiPlanQuota(supabase, accountId)
+      if (planQuota.plan_id !== 'business' || !planQuota.can_override) {
+        return NextResponse.json(
+          { error: t('ai.overrideNotAllowed') },
+          { status: 403 },
+        )
+      }
+      overrideCurrent = planQuota.override
+    }
 
     const systemPrompt =
       typeof body.system_prompt === 'string' && body.system_prompt.trim()
@@ -393,6 +450,24 @@ export async function POST(request: Request) {
       })
       if (insErr) {
         console.error('[ai/config POST] insert error:', insErr)
+        return NextResponse.json(
+          { error: t('ai.saveConfigFailed') },
+          { status: 500 },
+        )
+      }
+    }
+
+    if (
+      overrideProvided &&
+      overrideNext !== undefined &&
+      overrideNext !== overrideCurrent
+    ) {
+      const { error: overrideErr } = await supabase
+        .from('accounts')
+        .update({ ai_max_per_conversation_override: overrideNext })
+        .eq('id', accountId)
+      if (overrideErr) {
+        console.error('[ai/config POST] override update error:', overrideErr)
         return NextResponse.json(
           { error: t('ai.saveConfigFailed') },
           { status: 500 },

@@ -22,6 +22,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  AI_MAX_PER_CONVERSATION_DEFAULT,
+  AI_MAX_PER_CONVERSATION_MAX,
+  AI_MAX_PER_CONVERSATION_MIN,
   BUSINESS_ANSWER_MAX,
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
@@ -45,12 +48,17 @@ const FORM_ERROR_KEY: Record<BusinessFormErrorCode, string> = {
   answer_too_long: 'formErrors.answerTooLong',
   faq_too_many: 'formErrors.faqTooMany',
   invalid_website_url: 'formErrors.invalidWebsiteUrl',
+  invalid_ai_max_per_conversation: 'formErrors.invalidAiMaxPerConversation',
 };
 
 export interface BusinessStepProps {
   initialDescription?: string;
   initialProfile?: BusinessProfile;
   initialWebsiteUrl?: string;
+  /** Business + enforcement ON: muestra el campo 1..50 de respuestas por conversación. */
+  showPerConversation?: boolean;
+  planMaxPerConversation?: number;
+  initialMaxPerConversation?: number;
   onCompleted?: (state: OnboardingState | undefined) => void;
 }
 
@@ -58,19 +66,39 @@ export function BusinessStep({
   initialDescription,
   initialProfile,
   initialWebsiteUrl,
+  showPerConversation = false,
+  planMaxPerConversation = AI_MAX_PER_CONVERSATION_DEFAULT,
+  initialMaxPerConversation,
   onCompleted,
 }: BusinessStepProps) {
   const t = useTranslations('Onboarding.steps.business');
-  const [form, setForm] = useState(() =>
-    businessFormFromState(initialDescription, initialProfile, initialWebsiteUrl),
-  );
+  const [form, setForm] = useState(() => {
+    const base = businessFormFromState(
+      initialDescription,
+      initialProfile,
+      initialWebsiteUrl,
+    );
+    if (!showPerConversation) return base;
+    return {
+      ...base,
+      aiMaxPerConversation: String(
+        initialMaxPerConversation ??
+          planMaxPerConversation ??
+          AI_MAX_PER_CONVERSATION_DEFAULT,
+      ),
+    };
+  });
   const [uploadedIds, setUploadedIds] = useState<string[]>([]);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const setField = (
-    key: 'description' | 'websiteUrl' | BusinessProfileStringKey,
+    key:
+      | 'description'
+      | 'websiteUrl'
+      | 'aiMaxPerConversation'
+      | BusinessProfileStringKey,
     value: string,
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -101,6 +129,10 @@ export function BusinessStep({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    if (showPerConversation && !form.aiMaxPerConversation.trim()) {
+      setError(t('formErrors.invalidAiMaxPerConversation'));
+      return;
+    }
     const built = buildBusinessPayload(form, uploadedIds);
     if (!built.ok) {
       setError(
@@ -151,6 +183,31 @@ export function BusinessStep({
           disabled={submitting}
         />
       </div>
+
+      {showPerConversation ? (
+        <div className="space-y-1.5">
+          <Label htmlFor="business-ai-max-per-conversation">
+            {t('aiMaxPerConversationLabel')}
+          </Label>
+          <Input
+            id="business-ai-max-per-conversation"
+            type="number"
+            min={AI_MAX_PER_CONVERSATION_MIN}
+            max={AI_MAX_PER_CONVERSATION_MAX}
+            inputMode="numeric"
+            value={form.aiMaxPerConversation}
+            onChange={(event) =>
+              setField('aiMaxPerConversation', event.target.value)
+            }
+            placeholder={t('aiMaxPerConversationPlaceholder')}
+            disabled={submitting}
+            className="w-32"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t('aiMaxPerConversationHint')}
+          </p>
+        </div>
+      ) : null}
 
       <div className="space-y-1.5">
         <Label htmlFor="business-website">{t('websiteLabel')}</Label>

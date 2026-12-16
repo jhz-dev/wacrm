@@ -163,6 +163,53 @@ describe("validateBusinessPayload", () => {
       value: { knowledgeDocIds: ["doc-1", "doc-2"] },
     });
   });
+
+  it("acepta aiMaxPerConversation entero 1..50 y lo incluye en el payload", () => {
+    for (const value of [1, 10, 50]) {
+      const res = validateBusinessPayload({
+        businessDescription: "Peluquería",
+        aiMaxPerConversation: value,
+      });
+      expect(res).toEqual({
+        ok: true,
+        value: {
+          businessDescription: "Peluquería",
+          aiMaxPerConversation: value,
+        },
+      });
+    }
+    expect(
+      validateBusinessPayload({
+        businessDescription: "Peluquería",
+        aiMaxPerConversation: 20,
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        businessDescription: "Peluquería",
+        aiMaxPerConversation: 20,
+      },
+    });
+  });
+
+  it("rechaza aiMaxPerConversation fuera de rango o no entero", () => {
+    for (const bad of [0, 51, -1, 2.5, "10", null, true]) {
+      expect(
+        validateBusinessPayload({
+          businessDescription: "Peluquería",
+          aiMaxPerConversation: bad,
+        }),
+        String(bad),
+      ).toEqual({
+        ok: false,
+        code: "invalid_ai_max_per_conversation",
+      });
+    }
+    // Solo el override no satisface el contenido del paso.
+    expect(
+      validateBusinessPayload({ aiMaxPerConversation: 20 }),
+    ).toEqual({ ok: false, code: "empty" });
+  });
 });
 
 describe("normalizeBusinessProfileValue", () => {

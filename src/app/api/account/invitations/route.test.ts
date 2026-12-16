@@ -112,9 +112,9 @@ function starterSub() {
       modules: ["crm_ai", "collections"],
       maxAgents: 2,
       maxConversationsMo: 1000,
-      aiConversationsMo: 5,
-      aiMessagesMo: 500,
-      aiMaxPerConversation: 100,
+      aiConversationsMo: 30,
+      aiMessagesMo: null,
+      aiMaxPerConversation: 10,
       trialDays: 15,
     },
   };

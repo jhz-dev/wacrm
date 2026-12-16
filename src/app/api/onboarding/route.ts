@@ -27,6 +27,7 @@
 import { NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/ai/admin-client";
+import { getAiPlanQuota, isQuotaEnforcementEnabled } from "@/lib/ai/quota";
 import {
   isVertical,
   seedVerticalKnowledge,
@@ -64,12 +65,28 @@ export async function GET() {
       (account as { onboarding_state?: unknown } | null)?.onboarding_state,
     );
 
+    const planQuota = await getAiPlanQuota(supabaseAdmin(), ctx.accountId);
+    const plan =
+      planQuota.plan_id !== null
+        ? {
+            id: planQuota.plan_id,
+            name: planQuota.plan_name ?? planQuota.plan_id,
+            is_business: planQuota.plan_id === "business",
+            enforcement_enabled: isQuotaEnforcementEnabled(),
+            plan_max_per_conversation: planQuota.plan_max ?? 10,
+            max_per_conversation_override: planQuota.override,
+            effective_max_per_conversation:
+              planQuota.effective_max ?? planQuota.plan_max ?? 10,
+          }
+        : null;
+
     return NextResponse.json({
       state,
       detected,
       accountName:
         (account as { name?: string } | null)?.name ?? ctx.account.name,
       finished: isOnboardingFinished(state, detected),
+      plan,
     });
   } catch (err) {
     return toErrorResponse(err);

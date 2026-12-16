@@ -1263,11 +1263,11 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
       reason: 'allowed',
       period: currentPeriodKey(),
       messages_used: 1,
-      messages_limit: 500,
+      messages_limit: null,
       conversations_used: 1,
-      conversations_limit: 5,
+      conversations_limit: 30,
       conversation_replies: 1,
-      conversation_limit: 100,
+      conversation_limit: 10,
       conversation_counted: true,
       ...overrides,
     }
@@ -1307,8 +1307,8 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
     h.state.quotaResult = allowedClaim({
       allowed: false,
       reason: 'messages_limit',
-      messages_used: 500,
-      messages_limit: 500,
+      messages_used: 10000,
+      messages_limit: 10000,
       conversation_counted: false,
     })
 
@@ -1651,11 +1651,11 @@ describe('dispatchInboundToAiReply — pipeline + guardrail wiring (S6b)', () =>
       reason: 'allowed',
       period: currentPeriodKey(),
       messages_used: 1,
-      messages_limit: 500,
+      messages_limit: 10000,
       conversations_used: 1,
-      conversations_limit: 5,
+      conversations_limit: 30,
       conversation_replies: 1,
-      conversation_limit: 100,
+      conversation_limit: 10,
       conversation_counted: true,
     }
     h.retrieveKnowledge.mockResolvedValue(['Plan básico: $50.000 COP.'])

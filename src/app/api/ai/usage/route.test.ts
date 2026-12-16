@@ -58,6 +58,10 @@ type QuotaBody = {
   plan_name: string | null
   enforcement_enabled: boolean
   fair_use: boolean
+  renewal_period: string
+  plan_max_per_conversation: number | null
+  max_per_conversation_override: number | null
+  can_override_max_per_conversation: boolean
   limits: {
     ai_messages_mo: number | null
     ai_conversations_mo: number | null
@@ -132,17 +136,21 @@ function seedAdmin(overrides: Partial<Record<string, Record<string, unknown>[]>>
       {
         id: 'starter',
         name: 'Starter',
-        ai_conversations_mo: 5,
-        ai_messages_mo: 500,
-        ai_max_per_conversation: 100,
+        ai_conversations_mo: 30,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
       },
       {
         id: 'business',
         name: 'Business',
         ai_conversations_mo: null,
         ai_messages_mo: 10000,
-        ai_max_per_conversation: 200,
+        ai_max_per_conversation: 10,
       },
+    ],
+    accounts: [
+      { id: 'acc-1', ai_max_per_conversation_override: null },
+      { id: 'acc-2', ai_max_per_conversation_override: 25 },
     ],
     usage_counters: [
       { account_id: 'acc-1', period, metric: 'ai_messages', used: 42 },
@@ -214,20 +222,24 @@ describe('GET /api/ai/usage', () => {
     expect(res.status).toBe(200)
     expect(res.body.quota).toMatchObject({
       period: '2026-05-01',
+      renewal_period: '2026-05-01',
       plan_id: 'starter',
       plan_name: 'Starter',
       fair_use: false,
+      plan_max_per_conversation: 10,
+      max_per_conversation_override: null,
+      can_override_max_per_conversation: false,
       limits: {
-        ai_messages_mo: 500,
-        ai_conversations_mo: 5,
-        ai_max_per_conversation: 100,
+        ai_messages_mo: null,
+        ai_conversations_mo: 30,
+        ai_max_per_conversation: 10,
       },
       usage: {
         ai_messages: 42,
         ai_conversations: 1,
         per_conversation: null,
       },
-      remaining: { ai_messages: 458, ai_conversations: 4 },
+      remaining: { ai_messages: null, ai_conversations: 29 },
       status: {
         messages_exhausted: false,
         conversations_exhausted: false,
@@ -246,8 +258,8 @@ describe('GET /api/ai/usage', () => {
     expect(own.body.quota.usage.per_conversation).toEqual({
       conversation_id: 'conv-1',
       replies: 7,
-      limit: 100,
-      remaining: 93,
+      limit: 10,
+      remaining: 3,
     })
 
     const foreign = await get('days=1&conversation_id=conv-other')
@@ -272,11 +284,43 @@ describe('GET /api/ai/usage', () => {
     })
     const res = await get('days=1')
     expect(res.body.quota.fair_use).toBe(true)
+    expect(res.body.quota.can_override_max_per_conversation).toBe(true)
     expect(res.body.quota.limits).toEqual({
       ai_messages_mo: 10000,
       ai_conversations_mo: null,
-      ai_max_per_conversation: 200,
+      ai_max_per_conversation: 10,
     })
     expect(res.body.quota.remaining.ai_conversations).toBeNull()
+  })
+
+  it('applies the Business per-account override to effective limits only for Business', async () => {
+    const period = currentPeriodKey()
+    h.admin = seedAdmin({
+      subscriptions: [
+        {
+          id: 'sub-3',
+          account_id: 'acc-1',
+          plan_id: 'business',
+          status: 'active',
+        },
+      ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: 35 }],
+      usage_counters: [
+        { account_id: 'acc-1', period, metric: 'ai_messages', used: 120 },
+      ],
+      ai_conversation_usage: [],
+    })
+    const res = await get('days=1')
+    expect(res.body.quota.max_per_conversation_override).toBe(35)
+    expect(res.body.quota.limits.ai_max_per_conversation).toBe(35)
+    expect(res.body.quota.plan_max_per_conversation).toBe(10)
+
+    // Starter ignores the same kind of stored override.
+    h.admin = seedAdmin({
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: 35 }],
+    })
+    const starter = await get('days=1')
+    expect(starter.body.quota.can_override_max_per_conversation).toBe(false)
+    expect(starter.body.quota.limits.ai_max_per_conversation).toBe(10)
   })
 })

@@ -309,3 +309,107 @@ describe('migración 091 — cupo mensual por conversación y auto-limpieza de p
     expect(sql).not.toMatch(/alter column/)
   })
 })
+
+const QUOTA_TIERS_MIGRATION_NAME = '092_ai_quota_tiers.sql'
+
+function readQuotaTiersMigration(): string {
+  return readFileSync(join(migrationsDir, QUOTA_TIERS_MIGRATION_NAME), 'utf8')
+}
+
+describe('migración 092 — límites IA por tier y override Business por cuenta', () => {
+  it('existe y es la siguiente después de 091', () => {
+    const names = readdirSync(migrationsDir)
+      .filter((n) => n.endsWith('.sql'))
+      .sort()
+    expect(names).toContain(QUOTA_TIERS_MIGRATION_NAME)
+    const idx = names.indexOf(QUOTA_TIERS_MIGRATION_NAME)
+    expect(names[idx - 1]).toMatch(/^091_/)
+  })
+
+  it('re-siembra los planes con los límites comerciales aprobados', () => {
+    const sql = norm(stripLineComments(readQuotaTiersMigration()))
+    expect(sql).toMatch(
+      /UPDATE plans SET ai_conversations_mo = 30, ai_messages_mo = NULL, ai_max_per_conversation = 10 WHERE id = 'starter';/i,
+    )
+    expect(sql).toMatch(
+      /UPDATE plans SET ai_conversations_mo = 100, ai_messages_mo = NULL, ai_max_per_conversation = 10 WHERE id = 'pro';/i,
+    )
+    expect(sql).toMatch(
+      /UPDATE plans SET ai_conversations_mo = NULL, ai_messages_mo = 10000, ai_max_per_conversation = 10 WHERE id = 'business';/i,
+    )
+  })
+
+  it('agrega accounts.ai_max_per_conversation_override integer nullable con CHECK 1..50', () => {
+    const sql = norm(stripLineComments(readQuotaTiersMigration()))
+    expect(sql).toMatch(
+      /ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ai_max_per_conversation_override integer;/i,
+    )
+    expect(sql).toMatch(
+      /DROP CONSTRAINT IF EXISTS accounts_ai_max_per_conversation_override_check;/i,
+    )
+    expect(sql).toMatch(
+      /ADD CONSTRAINT accounts_ai_max_per_conversation_override_check CHECK \( ai_max_per_conversation_override IS NULL OR ai_max_per_conversation_override BETWEEN 1 AND 50 \);/i,
+    )
+  })
+
+  it('claim_ai_reply_quota aplica el override solo a Business y conserva la semántica mensual de 091', () => {
+    const raw = stripLineComments(readQuotaTiersMigration())
+    const sql = norm(raw)
+    expect(sql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.claim_ai_reply_quota\( p_account_id uuid, p_conversation_id uuid \)/i,
+    )
+    expect(sql).toMatch(
+      /RETURNS TABLE \( allowed boolean, reason text, period date, messages_used integer, messages_limit integer, conversations_used integer, conversations_limit integer, conversation_replies integer, conversation_limit integer, conversation_counted boolean \)/i,
+    )
+    const header = raw.slice(
+      raw.indexOf('CREATE OR REPLACE FUNCTION public.claim_ai_reply_quota'),
+      raw.indexOf(
+        'AS $$',
+        raw.indexOf('CREATE OR REPLACE FUNCTION public.claim_ai_reply_quota'),
+      ),
+    )
+    expect(norm(header)).toMatch(/SECURITY DEFINER/i)
+    expect(norm(header)).toMatch(/SET search_path = public/i)
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.claim_ai_reply_quota\(uuid, uuid\) FROM PUBLIC, anon, authenticated;/i,
+    )
+    expect(sql).toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.claim_ai_reply_quota\(uuid, uuid\) TO service_role;/i,
+    )
+    expect(sql).not.toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.claim_ai_reply_quota\(uuid, uuid\) TO (authenticated|anon|PUBLIC)/i,
+    )
+
+    const body = functionBody(raw, 'claim_ai_reply_quota')
+    // Resuelve plan vivo + override scoped por cuenta.
+    expect(body).toMatch(
+      /SELECT a\.ai_max_per_conversation_override FROM accounts a WHERE a\.id = p_account_id/i,
+    )
+    expect(body).toMatch(/COALESCE\(p\.ai_max_per_conversation, 10\)/i)
+    // Override only applies to Business.
+    expect(body).toMatch(
+      /IF v_plan_id = 'business' AND v_override IS NOT NULL THEN v_limit_conversation := v_override; END IF;/i,
+    )
+    // Semántica 091 preservada.
+    expect(body).toMatch(/v_quota_paused_period IS NULL OR v_quota_paused_period < v_period/i)
+    expect(body).toMatch(/SELECT COALESCE\(u\.replies, 0\) INTO v_replies FROM ai_conversation_usage u/i)
+    expect(body).toMatch(/v_limit_messages IS NOT NULL AND v_messages_used >= v_limit_messages/i)
+    expect(body).toMatch(/v_replies >= v_limit_conversation/i)
+    expect(body).toMatch(
+      /SET ai_autoreply_disabled = true, ai_disable_reason = 'quota', ai_quota_paused_period = v_period/i,
+    )
+    expect(body).toMatch(/SET replies = replies \+ 1/i)
+    expect(body).toMatch(/SET used = used \+ 1/i)
+    // Tenencia: conversación de otra cuenta denegada.
+    expect(body).toMatch(
+      /WHERE c\.id = p_conversation_id AND c\.account_id = p_account_id FOR UPDATE/i,
+    )
+  })
+
+  it('es expand-only: no dropea tablas/columnas ni cambia tipos', () => {
+    const sql = norm(stripLineComments(readQuotaTiersMigration())).toLowerCase()
+    expect(sql).not.toMatch(/drop table/)
+    expect(sql).not.toMatch(/drop column/)
+    expect(sql).not.toMatch(/alter column/)
+  })
+})

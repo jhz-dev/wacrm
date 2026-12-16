@@ -368,23 +368,53 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM plans
     WHERE id = 'starter'
-      AND ai_conversations_mo = 5
-      AND ai_messages_mo = 500
-      AND ai_max_per_conversation = 100
+      AND ai_conversations_mo = 30
+      AND ai_messages_mo IS NULL
+      AND ai_max_per_conversation = 10
   ) OR NOT EXISTS (
     SELECT 1 FROM plans
     WHERE id = 'pro'
-      AND ai_conversations_mo = 20
-      AND ai_messages_mo = 2500
-      AND ai_max_per_conversation = 150
+      AND ai_conversations_mo = 100
+      AND ai_messages_mo IS NULL
+      AND ai_max_per_conversation = 10
   ) OR NOT EXISTS (
     SELECT 1 FROM plans
     WHERE id = 'business'
       AND ai_conversations_mo IS NULL
       AND ai_messages_mo = 10000
-      AND ai_max_per_conversation = 200
+      AND ai_max_per_conversation = 10
   ) THEN
-    RAISE EXCEPTION 'plans ai_* seed values are wrong — migration 089 did not apply';
+    RAISE EXCEPTION 'plans ai_* seed values are wrong — migration 092 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'accounts'
+      AND column_name = 'ai_max_per_conversation_override'
+      AND data_type = 'integer'
+      AND is_nullable = 'YES'
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'accounts.ai_max_per_conversation_override is missing — migration 092 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'accounts_ai_max_per_conversation_override_check')
+     ) NOT LIKE '%ai_max_per_conversation_override >= 1%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'accounts_ai_max_per_conversation_override_check')
+     ) NOT LIKE '%<= 50%' THEN
+    RAISE EXCEPTION
+      'accounts_ai_max_per_conversation_override_check is not 1..50 — migration 092 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%ai_max_per_conversation_override%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%''business''%' THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota is missing the Business per-conversation override — migration 092 did not apply';
   END IF;
   IF to_regclass('public.ai_conversation_usage') IS NULL THEN
     RAISE EXCEPTION 'public.ai_conversation_usage is missing — migration 089 did not apply';

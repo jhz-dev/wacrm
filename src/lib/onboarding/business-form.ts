@@ -7,6 +7,8 @@
 // ============================================================
 
 import {
+  AI_MAX_PER_CONVERSATION_MAX,
+  AI_MAX_PER_CONVERSATION_MIN,
   BUSINESS_ANSWER_MAX,
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
@@ -33,6 +35,8 @@ export interface BusinessFormState {
   shipping: string;
   policies: string;
   faq: string[];
+  /** Override Business (input como texto; vacío = no se envía). */
+  aiMaxPerConversation: string;
 }
 
 export function emptyBusinessForm(): BusinessFormState {
@@ -45,6 +49,7 @@ export function emptyBusinessForm(): BusinessFormState {
     shipping: '',
     policies: '',
     faq: [],
+    aiMaxPerConversation: '',
   };
 }
 
@@ -73,7 +78,8 @@ export type BusinessFormErrorCode =
   | 'description_too_long'
   | 'answer_too_long'
   | 'faq_too_many'
-  | 'invalid_website_url';
+  | 'invalid_website_url'
+  | 'invalid_ai_max_per_conversation';
 
 export type BuildBusinessPayloadResult =
   | { ok: true; payload: BusinessInput }
@@ -134,6 +140,23 @@ export function buildBusinessPayload(
     ids.push(id);
   }
 
+  const rawAiMax = form.aiMaxPerConversation.trim();
+  let aiMaxPerConversation: number | undefined;
+  if (rawAiMax) {
+    if (!/^\d+$/.test(rawAiMax)) {
+      return { ok: false, code: 'invalid_ai_max_per_conversation' };
+    }
+    const parsed = Number(rawAiMax);
+    if (
+      !Number.isInteger(parsed) ||
+      parsed < AI_MAX_PER_CONVERSATION_MIN ||
+      parsed > AI_MAX_PER_CONVERSATION_MAX
+    ) {
+      return { ok: false, code: 'invalid_ai_max_per_conversation' };
+    }
+    aiMaxPerConversation = parsed;
+  }
+
   if (
     !description &&
     !websiteUrl &&
@@ -148,6 +171,9 @@ export function buildBusinessPayload(
   if (Object.keys(profile).length > 0) payload.businessProfile = profile;
   if (websiteUrl) payload.websiteUrl = websiteUrl;
   if (ids.length > 0) payload.knowledgeDocIds = ids;
+  if (aiMaxPerConversation !== undefined) {
+    payload.aiMaxPerConversation = aiMaxPerConversation;
+  }
   return { ok: true, payload };
 }
 

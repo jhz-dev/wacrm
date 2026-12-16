@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/select';
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
+import { AiPerConversationField } from './ai-per-conversation-field';
 import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
 import type { AiMode, AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
@@ -50,6 +51,19 @@ const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   anthropic: 'sk-ant-...',
   openai_compatible: 'your-api-key',
 };
+
+interface AiConfigQuota {
+  enforcement_enabled: boolean;
+  plan_id: string | null;
+  plan_name: string | null;
+  ai_conversations_mo: number | null;
+  ai_messages_mo: number | null;
+  ai_max_per_conversation: number | null;
+  plan_max_per_conversation: number | null;
+  max_per_conversation_override: number | null;
+  can_override_max_per_conversation: boolean;
+  renewal_period: string;
+}
 
 export function AiConfig() {
   const { accountId, accountRole, profileLoading } = useAuth();
@@ -78,6 +92,9 @@ export function AiConfig() {
   const [isActive, setIsActive] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
   const [maxPerConversation, setMaxPerConversation] = useState(3);
+  const [quota, setQuota] = useState<AiConfigQuota | null>(null);
+  const [businessMaxPerConversation, setBusinessMaxPerConversation] =
+    useState(10);
   // Empty string = leave unassigned (shared queue).
   const [handoffAgentId, setHandoffAgentId] = useState('');
   const [members, setMembers] = useState<AccountMember[]>([]);
@@ -99,6 +116,16 @@ export function AiConfig() {
       }
       const available = Boolean(data.platform_available);
       setPlatformAvailable(available);
+      const loadedQuota: AiConfigQuota | null =
+        data.quota && typeof data.quota === 'object'
+          ? (data.quota as AiConfigQuota)
+          : null;
+      setQuota(loadedQuota);
+      setBusinessMaxPerConversation(
+        loadedQuota?.max_per_conversation_override ??
+          loadedQuota?.plan_max_per_conversation ??
+          10,
+      );
       if (data.configured) {
         setConfigured(true);
         const loadedMode: AiMode =
@@ -175,7 +202,7 @@ export function AiConfig() {
     embeddingsKeyEdited ? embeddingsKey.trim() || null : undefined;
 
   const buildBody = () => {
-    const common = {
+    const common: Record<string, unknown> = {
       ai_mode: aiMode,
       embeddings_api_key: embeddingsKeyPayload(),
       system_prompt: systemPrompt.trim() || null,
@@ -184,6 +211,15 @@ export function AiConfig() {
       auto_reply_max_per_conversation: maxPerConversation,
       handoff_agent_id: handoffAgentId || null,
     };
+    // Opción A: solo Business con enforcement ON envía el override.
+    // Igual al default del plan ⇒ null para heredar el default.
+    if (quota?.enforcement_enabled && quota.can_override_max_per_conversation) {
+      const planMax = quota.plan_max_per_conversation ?? 10;
+      common.ai_max_per_conversation_override =
+        businessMaxPerConversation === planMax
+          ? null
+          : businessMaxPerConversation;
+    }
     if (aiMode === 'platform') return common;
     return {
       ...common,
@@ -279,6 +315,9 @@ export function AiConfig() {
         setAutoReplyEnabled(false);
         setSystemPrompt('');
         setHandoffAgentId('');
+        setMaxPerConversation(3);
+        setQuota(null);
+        setBusinessMaxPerConversation(10);
       } else {
         const data = await res.json();
         toast.error(data.error ?? t('removeFailed'));
@@ -564,28 +603,23 @@ export function AiConfig() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <Label htmlFor="ai-max">{t('maxAutoReplies')}</Label>
-                <p className="text-xs text-muted-foreground">
-                  {t('maxAutoRepliesDesc')}
-                </p>
-              </div>
-              <Input
-                id="ai-max"
-                type="number"
-                min={1}
-                max={20}
-                value={maxPerConversation}
-                onChange={(e) =>
-                  setMaxPerConversation(
-                    Math.min(20, Math.max(1, Number(e.target.value) || 1)),
-                  )
-                }
-                disabled={disabled || !autoReplyEnabled}
-                className="w-20"
-              />
-            </div>
+            <AiPerConversationField
+              enforcementEnabled={quota?.enforcement_enabled === true}
+              isBusiness={quota?.can_override_max_per_conversation === true}
+              planName={quota?.plan_name ?? null}
+              effectiveLimit={
+                quota?.ai_max_per_conversation ??
+                quota?.plan_max_per_conversation ??
+                10
+              }
+              planMax={quota?.plan_max_per_conversation ?? 10}
+              businessValue={businessMaxPerConversation}
+              onBusinessChange={setBusinessMaxPerConversation}
+              legacyValue={maxPerConversation}
+              onLegacyChange={setMaxPerConversation}
+              disabled={disabled}
+              autoReplyEnabled={autoReplyEnabled}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="ai-handoff">{t('handoffTo')}</Label>

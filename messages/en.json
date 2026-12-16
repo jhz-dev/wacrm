@@ -98,8 +98,12 @@
           "descriptionTooLong": "The description cannot exceed {max} characters.",
           "answerTooLong": "Each answer cannot exceed {max} characters.",
           "faqTooMany": "You can add up to {max} FAQs.",
-          "invalidWebsiteUrl": "Enter a valid URL starting with http:// or https://."
-        }
+          "invalidWebsiteUrl": "Enter a valid URL starting with http:// or https://.",
+          "invalidAiMaxPerConversation": "Enter a whole number between 1 and 50."
+        },
+        "aiMaxPerConversationLabel": "Max AI replies per conversation",
+        "aiMaxPerConversationHint": "You can configure between 1 and 50 replies per conversation; default is 10.",
+        "aiMaxPerConversationPlaceholder": "10"
       }
     },
     "verticals": {
@@ -2405,7 +2409,11 @@
       "platformModeDesc": "Chatteo provides the AI model — no API key to manage and no per-seat AI fees. Usage is governed by your plan.",
       "platformUnavailable": "Chatteo AI is not available on this server. Use your own API key instead.",
       "advancedByok": "Advanced / Use my own key",
-      "byokModeDesc": "Connect OpenAI, Anthropic, or an OpenAI-compatible API with your own key. Requests go directly from Chatteo to your provider."
+      "byokModeDesc": "Connect OpenAI, Anthropic, or an OpenAI-compatible API with your own key. Requests go directly from Chatteo to your provider.",
+      "planPerConversationLimit": "Your {plan} plan allows up to {limit} replies per conversation; renews on the 1st of each month.",
+      "planPerConversationLimitDesc": "This limit is set by your plan. Upgrade to change it.",
+      "businessPerConversationLabel": "Max replies per conversation",
+      "businessPerConversationHint": "Between 1 and 50; default is 10."
     },
     "aiKnowledge": {
       "loadFailed": "Failed to load knowledge base",
@@ -2588,7 +2596,7 @@
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
     "unread": "Unread",
     "aiQuotaTitle": "AI reply quota reached",
-    "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. Review usage in Agents → Usage or upgrade your plan."
+    "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. Review usage in Agents → Usage or upgrade your plan. The quota renews on the 1st of next month."
   },
   "Agents": {
     "title": "AI Agents",
@@ -2637,7 +2645,10 @@
       "fairUseNote": "Fair use keeps the bot responsive without a visible hard cap.",
       "usedOf": "{used} / {limit}",
       "usedCount": "{used} used",
-      "exhausted": "Quota reached"
+      "exhausted": "Quota reached",
+      "renewalNote": "Renews on the 1st of each month.",
+      "repliesPerConversation": "Up to {limit} replies per conversation",
+      "botRepliesUsed": "{used} replies this month"
     }
   },
   "Interactive": {
@@ -3078,7 +3089,9 @@
       "businessFaqTooMany": "You can add up to {max} FAQs",
       "businessInvalidWebsiteUrl": "Website URL is invalid (it must start with http:// or https://)",
       "businessEmpty": "Add a business description, a website URL or at least one answer",
-      "businessSaveFailed": "Could not save the business knowledge documents"
+      "businessSaveFailed": "Could not save the business knowledge documents",
+      "businessAiMaxInvalid": "Max replies per conversation must be a whole number between 1 and 50.",
+      "businessAiMaxNotAllowed": "This plan or configuration does not allow setting replies per conversation."
     },
     "common": {
       "notFound": "Not found",
@@ -3197,7 +3210,10 @@
         "uploadUnreadable": "Could not read the file. Make sure it is a valid PDF or text file",
         "uploadLimitReached": "You can upload up to {max} files",
         "uploadStorageFailed": "Could not store the uploaded file"
-      }
+      },
+      "overrideNotAllowed": "Your plan does not allow configuring replies per conversation.",
+      "overrideInvalid": "Max replies per conversation must be a whole number between 1 and 50.",
+      "overrideUnavailable": "Per-conversation limits can only be configured while AI quota enforcement is enabled."
     },
     "automations": {
       "copyName": "{name} (Copy)",
