@@ -160,6 +160,34 @@ describe("GET /api/scheduling/appointments", () => {
     expect((await get("?staff_id=bad")).status).toBe(400);
   });
 
+  it("enriches appointments additively with service, staff and contact names", async () => {
+    tables.scheduling_services = [
+      { id: SERVICE_ID, account_id: "acc-1", name: "Consulta inicial" },
+    ];
+    tables.scheduling_staff = [
+      { id: STAFF_ID, account_id: "acc-1", name: "Dra. Ana" },
+    ];
+    tables.contacts = [
+      {
+        id: CONTACT_ID,
+        account_id: "acc-1",
+        name: "Sofía Pérez",
+        phone: "+573001112233",
+      },
+    ];
+    const res = await get("?status=confirmed");
+    expect(res.status).toBe(200);
+    expect(res.body.appointments).toEqual([
+      expect.objectContaining({
+        id: "a-1",
+        service_name: "Consulta inicial",
+        staff_name: "Dra. Ana",
+        contact_name: "Sofía Pérez",
+        contact_phone: "+573001112233",
+      }),
+    ]);
+  });
+
   it("rate limits per user", async () => {
     await expectSchedulingRateLimited(() => get());
   });

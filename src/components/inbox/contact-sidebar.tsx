@@ -36,6 +36,7 @@ import { getDateLocale } from "@/i18n/date-locale";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
 import { CollectionsPanel } from "@/components/inbox/collections-panel";
+import { SchedulingPanel } from "@/components/inbox/scheduling-panel";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -362,6 +363,9 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
           {/* Cobrar (Collections) — gated por módulo 'collections' y
               rol admin; monto prellenado desde los deals ya cargados. */}
           <CollectionsPanel contact={contact} deals={deals} conversationId={conversationId} />
+
+          {/* Agenda (Scheduling) — gated por módulo 'scheduling' y rol agent+ */}
+          <SchedulingPanel contact={contact} conversationId={conversationId} />
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />
