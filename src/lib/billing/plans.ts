@@ -6,9 +6,10 @@
 // una sesión a mano — la página de signup (elección de tier),
 // validaciones y la futura landing de precios (E5.1).
 //
-// `plans.test.ts` parsea el INSERT del seed de la migración y
-// compara campo por campo: si alguien toca precios o módulos en
-// una migración, el test obliga a actualizar este espejo.
+// `plans.test.ts` parsea el INSERT del seed de la migración y los
+// UPDATE de precios posteriores (096) y compara campo por campo: si
+// alguien toca precios o módulos en una migración, el test obliga a
+// actualizar este espejo.
 //
 // Decisiones fijadas (vault "Plan - Build Fase 1", Etapa 0):
 //  - D1: starter ya incluye el money loop (crm_ai + collections);
@@ -57,8 +58,8 @@ export const PLANS: Plan[] = [
   {
     id: "business",
     name: "Business",
-    priceCopMonthly: 200_000,
-    priceCopYearly: 2_000_000,
+    priceCopMonthly: 249_000,
+    priceCopYearly: 2_490_000,
     modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
     maxAgents: null,
     maxConversationsMo: null,

@@ -10,21 +10,26 @@ import type { PlanId, SubscriptionStatus } from "@/lib/billing/types";
 
 const copy = esMessages.Billing.settings;
 
-function plan(id: PlanId, name: string, sortOrder: number): PlanPayload {
+function plan(
+  id: PlanId,
+  name: string,
+  sortOrder: number,
+  maxAgents: number | null = null,
+): PlanPayload {
   return {
     id,
     name,
     price_cop_monthly: 100000,
     price_cop_yearly: null,
     modules: ["crm_ai"],
-    max_agents: null,
+    max_agents: maxAgents,
     max_conversations_mo: null,
     sort_order: sortOrder,
   };
 }
 
 const plans: PlanPayload[] = [
-  plan("starter", "Starter", 1),
+  plan("starter", "Starter", 1, 2),
   plan("pro", "Pro", 2),
   plan("business", "Business", 3),
 ];
@@ -102,5 +107,12 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
     expect(count(html, copy.payPlan)).toBe(1);
     expect(count(html, copy.subscribe)).toBe(2);
     expect(count(html, "/settings/billing/checkout?plan=")).toBe(3);
+  });
+
+  it("muestra asientos como usuarios del equipo, no como agentes", () => {
+    const html = render(null, null);
+    expect(html).toContain("2 usuarios del equipo incluidos");
+    expect(html).toContain("Usuarios del equipo sin límite");
+    expect(html).not.toMatch(/\bagentes?\b/i);
   });
 });

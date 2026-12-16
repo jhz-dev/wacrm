@@ -28,7 +28,7 @@ describe('migración 095 — atribución/costo IA + KB legacy stale', () => {
     expect(names).toContain(MIGRATION_NAME)
     const idx = names.indexOf(MIGRATION_NAME)
     expect(idx).toBeGreaterThan(names.findIndex((n) => /^094_/.test(n)))
-    expect(idx).toBe(names.length - 1)
+    expect(names.indexOf('096_business_price_249k.sql')).toBeGreaterThan(idx)
   })
 
   it('agrega columnas expand-only idempotentes a ai_usage_log', () => {

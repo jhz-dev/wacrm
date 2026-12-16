@@ -1,6 +1,7 @@
 // ============================================================
 // Catálogo de planes — espejo del src/lib/billing/plans.ts del app
-// (que a su vez espeja el seed de las migraciones 061/089/092).
+// (que a su vez espeja el seed de las migraciones 061/089/092 y el
+// UPDATE de precios de 096).
 //
 // En la landing este catálogo es el FALLBACK de /pricing y de la
 // sección de precios de la home cuando Supabase no responde o no hay
@@ -52,8 +53,8 @@ export const PLANS: Plan[] = [
   {
     id: "business",
     name: "Business",
-    priceCopMonthly: 200_000,
-    priceCopYearly: 2_000_000,
+    priceCopMonthly: 249_000,
+    priceCopYearly: 2_490_000,
     modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
     maxAgents: null,
     maxConversationsMo: null,

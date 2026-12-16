@@ -162,7 +162,7 @@ describe('toPricingTiers', () => {
   const businessRow = starterRow({
     id: 'business',
     name: 'Business',
-    price_cop_monthly: 200_000,
+    price_cop_monthly: 249_000,
     sort_order: 3,
   });
 
@@ -243,7 +243,7 @@ const seedTiers = [
   starterRow({
     id: 'business',
     name: 'Business',
-    price_cop_monthly: 200_000,
+    price_cop_monthly: 249_000,
     sort_order: 3,
   }),
 ];

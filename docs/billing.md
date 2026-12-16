@@ -61,7 +61,12 @@ Seed (migración 061, verificado en la DB local):
 | --- | --- | --- | --- | --- | --- | --- |
 | `starter` | 90.000 | 900.000 | `crm_ai`, `collections` | 2 | 1.000 | 15 días |
 | `pro` | 150.000 | 1.500.000 | + `scheduling` | sin límite | sin límite | 20 días |
-| `business` | 200.000 | 2.000.000 | + `dian`, `parser` | sin límite | sin límite | 20 días |
+| `business` | 249.000 | 2.490.000 | + `dian`, `parser` | sin límite | sin límite | 20 días |
+
+Precio de Business actualizado por la migración `096_business_price_249k.sql`
+(expand-only/idempotente): `price_cop_monthly = 249000`,
+`price_cop_yearly = 2490000` COP (10 meses, 2 meses gratis). El seed base de
+073 conserva los valores históricos.
 
 Los días de trial por tier salen de `start_trial()` (061) y están espejados en
 `TRIAL_DAYS` (`src/lib/billing/plans.ts`).
