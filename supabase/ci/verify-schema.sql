@@ -1466,6 +1466,245 @@ BEGIN
     END IF;
   END;
 
+  -- 102: dian invoicing core (6 tables, RLS/column grants, bucket, RPCs, metering).
+  DECLARE
+    v_dian_tbl text;
+    v_dian_secret text;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.dian_configs',
+        'public.dian_contact_profiles',
+        'public.dian_invoices',
+        'public.dian_invoice_items',
+        'public.dian_events',
+        'public.dian_outbox'
+      ]) AS t(name)
+      WHERE to_regclass(t.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a dian table is missing — migration 102 did not apply';
+    END IF;
+
+    FOREACH v_dian_tbl IN ARRAY ARRAY[
+      'dian_configs', 'dian_contact_profiles', 'dian_invoices',
+      'dian_invoice_items', 'dian_events', 'dian_outbox'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_dian_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 102 did not apply', v_dian_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_dian_tbl
+          AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+      ) THEN
+        RAISE EXCEPTION '% has a client write policy — migration 102 must keep writes service_role-only', v_dian_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_dian_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_dian_tbl), 'INSERT')
+         OR has_table_privilege('anon', format('public.%I', v_dian_tbl), 'UPDATE')
+         OR has_table_privilege('anon', format('public.%I', v_dian_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'anon has privileges on % — migration 102 grants are wrong', v_dian_tbl;
+      END IF;
+      IF has_table_privilege('authenticated', format('public.%I', v_dian_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_dian_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_dian_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'authenticated can write % directly — migration 102 must keep writes service_role-only', v_dian_tbl;
+      END IF;
+      IF NOT has_table_privilege('service_role', format('public.%I', v_dian_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_dian_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_dian_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_dian_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'service_role lacks privileges on % — migration 102 grants are wrong', v_dian_tbl;
+      END IF;
+    END LOOP;
+
+    FOREACH v_dian_tbl IN ARRAY ARRAY[
+      'dian_contact_profiles', 'dian_invoices', 'dian_invoice_items', 'dian_events'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_dian_tbl AND cmd = 'SELECT'
+          AND qual ILIKE '%is_account_member(account_id)%'
+      ) THEN
+        RAISE EXCEPTION '% is missing its member SELECT policy — migration 102 did not apply', v_dian_tbl;
+      END IF;
+      IF NOT has_table_privilege('authenticated', format('public.%I', v_dian_tbl), 'SELECT') THEN
+        RAISE EXCEPTION 'authenticated lacks SELECT on % — migration 102 grants are wrong', v_dian_tbl;
+      END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'dian_configs' AND cmd = 'SELECT'
+        AND qual ILIKE '%is_account_member(account_id)%'
+    ) THEN
+      RAISE EXCEPTION 'dian_configs is missing its member SELECT policy — migration 102 did not apply';
+    END IF;
+    IF NOT has_column_privilege('authenticated', 'public.dian_configs', 'id', 'SELECT')
+       OR NOT has_column_privilege('authenticated', 'public.dian_configs', 'status', 'SELECT')
+       OR NOT has_column_privilege('authenticated', 'public.dian_configs', 'nit', 'SELECT') THEN
+      RAISE EXCEPTION 'authenticated lacks safe-column SELECT on dian_configs — migration 102 grants are wrong';
+    END IF;
+    FOREACH v_dian_secret IN ARRAY ARRAY[
+      'provider_token_enc', 'provider_webhook_secret_enc', 'software_pin_enc',
+      'certificate_enc', 'certificate_password_enc'
+    ] LOOP
+      IF has_column_privilege('authenticated', 'public.dian_configs', v_dian_secret, 'SELECT') THEN
+        RAISE EXCEPTION 'authenticated can read dian_configs.% — migration 102 column grants are wrong', v_dian_secret;
+      END IF;
+    END LOOP;
+
+    IF has_table_privilege('authenticated', 'public.dian_outbox', 'SELECT') THEN
+      RAISE EXCEPTION 'authenticated can read dian_outbox — migration 102 must keep it service_role-only';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'dian_outbox'
+    ) THEN
+      RAISE EXCEPTION 'dian_outbox has policies — migration 102 must keep it service_role-only';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.idx_dian_configs_provider_ref',
+        'public.uq_dian_configs_provider_ref',
+        'public.idx_dian_contact_profiles_account',
+        'public.uq_dian_invoices_account_idempotency',
+        'public.uq_dian_invoices_account_number',
+        'public.uq_dian_invoices_provider_doc',
+        'public.idx_dian_invoices_account_created',
+        'public.idx_dian_invoices_account_status',
+        'public.idx_dian_invoices_account_contact',
+        'public.idx_dian_invoices_referred',
+        'public.idx_dian_invoices_pending',
+        'public.idx_dian_invoice_items_account_invoice',
+        'public.uq_dian_events_provider_event',
+        'public.idx_dian_events_invoice',
+        'public.idx_dian_events_unprocessed',
+        'public.uq_dian_outbox_dedupe',
+        'public.idx_dian_outbox_queue',
+        'public.idx_dian_outbox_account_invoice_status'
+      ]) AS i(name)
+      WHERE to_regclass(i.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a dian index is missing — migration 102 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at' AND tgrelid = 'public.dian_configs'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at' AND tgrelid = 'public.dian_contact_profiles'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at' AND tgrelid = 'public.dian_invoices'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at' AND tgrelid = 'public.dian_outbox'::regclass
+    ) THEN
+      RAISE EXCEPTION 'a dian updated_at trigger is missing — migration 102 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'dian_contact_profiles_same_account'
+        AND tgrelid = 'public.dian_contact_profiles'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'dian_invoice_items_same_account'
+        AND tgrelid = 'public.dian_invoice_items'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'dian_events_same_account'
+        AND tgrelid = 'public.dian_events'::regclass
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'dian_outbox_same_account'
+        AND tgrelid = 'public.dian_outbox'::regclass
+    ) THEN
+      RAISE EXCEPTION 'a dian same-account trigger is missing — migration 102 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'dian_invoices_meter_accepted'
+        AND tgrelid = 'public.dian_invoices'::regclass
+    ) THEN
+      RAISE EXCEPTION 'dian accepted-invoice metering trigger is missing — migration 102 did not apply';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.dian_invoices'::regclass
+        AND conname = 'dian_invoices_total_check'
+    ) THEN
+      RAISE EXCEPTION 'dian_invoices arithmetic CHECK is missing — migration 102 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM storage.buckets
+      WHERE id = 'dian-documents' AND public = FALSE
+        AND file_size_limit = 10485760
+        AND allowed_mime_types @> ARRAY[
+          'application/xml', 'text/xml', 'application/pdf'
+        ]::text[]
+    ) THEN
+      RAISE EXCEPTION 'dian-documents private bucket is missing or misconfigured — migration 102 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'storage' AND tablename = 'objects'
+        AND (coalesce(qual, '') ILIKE '%dian-documents%'
+          OR coalesce(with_check, '') ILIKE '%dian-documents%')
+        AND roles && ARRAY['public', 'anon', 'authenticated']::name[]
+    ) THEN
+      RAISE EXCEPTION 'storage.objects has a client policy for dian-documents — migration 102 must keep it service-role only';
+    END IF;
+
+    IF to_regprocedure('public.dian_claim_outbox_job(text,integer)') IS NULL
+       OR to_regprocedure('public.dian_reap_expired_outbox(integer)') IS NULL
+       OR to_regprocedure('public.dian_confirm_invoice(uuid,uuid,uuid,text,text)') IS NULL THEN
+      RAISE EXCEPTION 'a dian RPC is missing — migration 102 did not apply';
+    END IF;
+    IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.dian_claim_outbox_job(text,integer)'::regprocedure)
+       OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.dian_reap_expired_outbox(integer)'::regprocedure)
+       OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.dian_confirm_invoice(uuid,uuid,uuid,text,text)'::regprocedure) THEN
+      RAISE EXCEPTION 'a dian RPC is not SECURITY DEFINER — migration 102 did not apply';
+    END IF;
+    IF has_function_privilege('anon', 'public.dian_claim_outbox_job(text,integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.dian_claim_outbox_job(text,integer)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.dian_claim_outbox_job(text,integer)', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.dian_reap_expired_outbox(integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.dian_reap_expired_outbox(integer)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.dian_reap_expired_outbox(integer)', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.dian_confirm_invoice(uuid,uuid,uuid,text,text)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.dian_confirm_invoice(uuid,uuid,uuid,text,text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.dian_confirm_invoice(uuid,uuid,uuid,text,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'dian RPC grants are wrong — only service_role may execute them';
+    END IF;
+    IF pg_get_functiondef('public.dian_claim_outbox_job(text,integer)'::regprocedure) NOT ILIKE '%skip locked%'
+       OR pg_get_functiondef('public.dian_claim_outbox_job(text,integer)'::regprocedure) NOT ILIKE '%lease_until%'
+       OR pg_get_functiondef('public.dian_reap_expired_outbox(integer)'::regprocedure) NOT ILIKE '%lease_expired%'
+       OR pg_get_functiondef('public.dian_confirm_invoice(uuid,uuid,uuid,text,text)'::regprocedure) NOT ILIKE '%issue:%' THEN
+      RAISE EXCEPTION 'dian RPC bodies lost expected logic — migration 102 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'dian_configs', 'dian_contact_profiles', 'dian_invoices',
+        'dian_invoice_items', 'dian_events', 'dian_outbox'
+      ]) AS t(name)
+      WHERE lower(pg_get_functiondef('public.redeem_invitation(text)'::regprocedure))
+        NOT LIKE '%from ' || t.name || ' where account_id = v_old_account_id%'
+    ) THEN
+      RAISE EXCEPTION 'redeem_invitation data-guard is missing a dian table — migration 102 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
