@@ -214,6 +214,12 @@ export const RATE_LIMITS = {
    *    idempotent (renewals.ts), and a 429 would silently skip
    *    renewals/dunning — lost revenue with nobody to retry. */
   billingRead: { limit: 120, windowMs: 60_000 },
+  /** Scheduling dashboard APIs (catalog CRUD, availability queries,
+   *  manual booking/reschedule/cancel/complete/no-show), per user.
+   *  Writes are clicks-only in the UI; 60/min leaves ample headroom
+   *  for an admin configuring services/staff while bounding runaway
+   *  scripts. The public portal gets its own buckets in S4. */
+  schedulingAction: { limit: 60, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't
