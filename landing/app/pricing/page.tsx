@@ -1,14 +1,10 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
+import { PricingComparison } from '@/components/marketing/pricing-comparison';
 import { PricingTiers } from '@/components/marketing/pricing-tiers';
-import {
-  loadPricingTiers,
-  planRowsSource,
-  type PlanRowsClient,
-} from '@/lib/marketing/pricing';
+import { loadPublicPricingTiers } from '@/lib/marketing/pricing-server';
 import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
-import { createAnonClient } from '@/lib/supabase/anon';
 
 // ============================================================
 // /pricing pública — planes activos leídos de Supabase en un
@@ -17,10 +13,11 @@ import { createAnonClient } from '@/lib/supabase/anon';
 // permite el SELECT anónimo).
 //
 // Todo el comportamiento de carga (mapeo, validación y fallback al
-// catálogo espejo del seed 061) vive en @/lib/marketing/pricing y
-// está testeado ahí; esta página solo compone la fuente. Sin env
-// de Supabase el cliente anon es null → catálogo espejo. El
-// visitante nunca ve una página de precios vacía.
+// catálogo espejo) vive en @/lib/marketing/pricing y está testeado
+// ahí; la home y esta página comparten el loader en
+// @/lib/marketing/pricing-server. Sin env de Supabase el cliente
+// anon es null → catálogo espejo. El visitante nunca ve una página
+// de precios vacía.
 //
 // ISR: la página se regenera en background cada 5 min, así que un
 // cambio en la tabla `plans` se ve sin rebuild ni redeploy. El
@@ -36,6 +33,13 @@ import { createAnonClient } from '@/lib/supabase/anon';
 // ============================================================
 
 export const revalidate = 300;
+
+const FAQ_ITEMS = [
+  { question: 'pricing.faq.q1', answer: 'pricing.faq.a1' },
+  { question: 'pricing.faq.q2', answer: 'pricing.faq.a2' },
+  { question: 'pricing.faq.q3', answer: 'pricing.faq.a3' },
+  { question: 'pricing.faq.q4', answer: 'pricing.faq.a4' },
+] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Marketing');
@@ -65,14 +69,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function PricingPage() {
   const t = await getTranslations('Marketing');
-  // Cast puntual: la verificación estructural SupabaseClient →
-  // PlanRowsClient revienta los genéricos de supabase-js (TS2589,
-  // depth de instanciación). La forma real del chain
-  // from().select().eq().order() la fijan los tests de
-  // planRowsSource; acá solo se compone.
-  const tiers = await loadPricingTiers(
-    planRowsSource(createAnonClient() as unknown as PlanRowsClient | null)
-  );
+  const tiers = await loadPublicPricingTiers();
+  const cards = await PricingTiers({ tiers });
+  const comparison = await PricingComparison({ tiers });
 
   return (
     <section className="px-4 py-14 sm:px-6 sm:py-20">
@@ -83,9 +82,31 @@ export default async function PricingPage() {
         <p className="mx-auto mt-4 max-w-xl text-center text-base leading-relaxed text-[#92400E]">
           {t('pricing.subtitle')}
         </p>
-        <div className="mt-12">
-          <PricingTiers tiers={tiers} />
-        </div>
+        <div className="mt-12">{cards}</div>
+        {comparison}
+        <section className="mt-16" aria-labelledby="pricing-faq-title">
+          <h2
+            id="pricing-faq-title"
+            className="text-balance text-center text-2xl font-bold tracking-tight text-[#065F46] sm:text-3xl"
+          >
+            {t('pricing.faq.title')}
+          </h2>
+          <div className="mx-auto mt-6 max-w-3xl space-y-3">
+            {FAQ_ITEMS.map((item) => (
+              <details
+                key={item.question}
+                className="rounded-xl border border-[#065F46]/15 bg-[#FFFBEB] p-4"
+              >
+                <summary className="cursor-pointer text-base font-semibold text-[#065F46]">
+                  {t(item.question)}
+                </summary>
+                <p className="mt-3 text-sm leading-relaxed text-[#92400E]">
+                  {t(item.answer)}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
       </div>
     </section>
   );

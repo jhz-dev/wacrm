@@ -1,15 +1,16 @@
 // ============================================================
 // Cliente Supabase anónimo (sin cookies) — copia mínima del
-// src/lib/supabase/anon.ts del app para el landing estático.
+// src/lib/supabase/anon.ts del app para el landing.
 //
-// /pricing es pública y sin identidad: la RLS `plans_read_active`
-// (061) no tiene cláusula TO — aplica a todos los roles, incluido
-// anon — y no hay REVOKE de SELECT sobre `plans`, así que la anon
-// key pública alcanza. Con `output: "export"` este cliente solo se
-// usa durante el PRERENDER del build (ver app/pricing/page.tsx).
+// La home y /pricing son públicas y sin identidad: la RLS
+// `plans_read_active` (061) no tiene cláusula TO — aplica a todos
+// los roles, incluido anon — y no hay REVOKE de SELECT sobre
+// `plans`, así que la anon key pública alcanza. Se usa en el
+// render/ISR de cada revalidación (revalidate=300), nunca con
+// cookies: así la ruta sigue siendo cacheable.
 //
-// Sin env devuelve null: el llamador degrada (el fallback de
-// /pricing es el catálogo espejo del seed 061).
+// Sin env devuelve null: el llamador degrada (el fallback es el
+// catálogo espejo de lib/billing/plans).
 // ============================================================
 
 import {

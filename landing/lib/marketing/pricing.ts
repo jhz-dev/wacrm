@@ -11,9 +11,10 @@
 // render nunca rompa.
 //
 // Fallback: si la DB no responde, `loadPricingTiers` cae a
-// `catalogTiers()` — el espejo TS del seed 061
-// (`@/lib/billing/plans`), cuya paridad con la migración ya
-// garantiza `plans.test.ts`.
+// `catalogTiers()` — el espejo TS de los seeds 061/089/092
+// (`@/lib/billing/plans`), cuya paridad con la DB ya garantiza
+// `plans.test.ts`. Las columnas de IA se mapean defensivamente:
+// cualquier valor no numérico (o ausente) queda en null.
 // ============================================================
 
 import { PLANS, TRIAL_DAYS } from '@/lib/billing/plans';
@@ -33,6 +34,9 @@ export interface PlanRow {
   modules: string[] | null;
   max_agents: number | null;
   max_conversations_mo: number | null;
+  ai_conversations_mo: number | null;
+  ai_messages_mo: number | null;
+  ai_max_per_conversation: number | null;
   sort_order: number;
 }
 
@@ -48,6 +52,12 @@ export interface PricingTier {
   /** null = sin límite. */
   maxAgents: number | null;
   maxConversationsMo: number | null;
+  /** null = ilimitado (Business, fair-use). */
+  aiConversationsMo: number | null;
+  /** Interno (fair-use Business); no se renderiza en la landing. */
+  aiMessagesMo: number | null;
+  /** Tope de respuestas por conversación; null defensivo. */
+  aiMaxPerConversation: number | null;
   /** 15 Starter / 20 Pro y Business (D3) — siempre del catálogo. */
   trialDays: number;
   sortOrder: number;
@@ -74,6 +84,9 @@ export function toPricingTier(row: PlanRow): PricingTier | null {
     modules,
     maxAgents: finiteOrNull(row.max_agents),
     maxConversationsMo: finiteOrNull(row.max_conversations_mo),
+    aiConversationsMo: finiteOrNull(row.ai_conversations_mo),
+    aiMessagesMo: finiteOrNull(row.ai_messages_mo),
+    aiMaxPerConversation: finiteOrNull(row.ai_max_per_conversation),
     trialDays: TRIAL_DAYS[row.id],
     sortOrder: finiteOrNull(row.sort_order) ?? 0,
   };
@@ -104,6 +117,9 @@ export function catalogTiers(): PricingTier[] {
     modules: [...plan.modules],
     maxAgents: plan.maxAgents,
     maxConversationsMo: plan.maxConversationsMo,
+    aiConversationsMo: plan.aiConversationsMo,
+    aiMessagesMo: plan.aiMessagesMo,
+    aiMaxPerConversation: plan.aiMaxPerConversation,
     trialDays: TRIAL_DAYS[plan.id],
     sortOrder: index + 1,
   }));
@@ -140,7 +156,7 @@ export interface PlanRowsClient {
 }
 
 const PLAN_COLUMNS =
-  'id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, sort_order';
+  'id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, sort_order';
 
 /**
  * Adaptador cliente → fuente. Cliente null (env ausente, ver

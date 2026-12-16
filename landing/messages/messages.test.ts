@@ -8,10 +8,10 @@
 //
 //   1. Los 4 idiomas (en/es/pt/ko) tienen EXACTAMENTE las mismas
 //      claves — sin faltantes ni huérfanas.
-//   2. Los placeholders ICU ({year}, {price}, {days}, {max}) son
-//      idénticos entre idiomas: el subconjunto no usa plurales ni
-//      rich-text tags, así que basta comparar el conjunto de
-//      argumentos de cada string.
+//   2. Los placeholders ICU ({year}, {price}, {days}, {max},
+//      {default}) son idénticos entre idiomas: el subconjunto no usa
+//      plurales ni rich-text tags, así que basta comparar el conjunto
+//      de argumentos de cada string.
 //   3. El subconjunto no crece de más: solo Marketing +
 //      Collections.thanks + Legal (nada de namespaces del dashboard).
 //   4. Las claves dinámicas que los componentes expanden
@@ -51,7 +51,7 @@ function loadLeaves(locale: string): Map<string, string> {
   return out;
 }
 
-/** Argumentos ICU simples del subconjunto: {year}, {price}, {days}, {max}. */
+/** Argumentos ICU simples del subconjunto: {year}, {price}, {days}, {max}, {default}. */
 function icuArgs(message: string): string[] {
   return [...message.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)]
     .map((m) => m[1])
@@ -114,11 +114,70 @@ describe('subconjunto de mensajes del landing', () => {
       ...['assuranceNoCard', 'assuranceCancel', 'assuranceCop'].map(
         (key) => `Marketing.cta.${key}`,
       ),
+      ...['seats', 'whatsappConversations', 'aiConversations', 'aiReplies', 'trial'].map(
+        (row) => `Marketing.pricing.rows.${row}`,
+      ),
+      ...['q1', 'q2', 'q3', 'q4'].flatMap((n) => [
+        `Marketing.pricing.faq.${n}`,
+        `Marketing.pricing.faq.a${n.slice(1)}`,
+      ]),
     ];
     for (const locale of LOCALES) {
       const keys = new Set(loadLeaves(locale).keys());
       const missing = dynamicKeys.filter((k) => !keys.has(k));
       expect(missing, `${locale}.json dynamic keys`).toEqual([]);
+    }
+  });
+
+  it('renombra agentes→usuarios del equipo en pricing y conserva claves nuevas', () => {
+    const requiredKeys = [
+      'Marketing.pricing.seatsValue',
+      'Marketing.pricing.seatsUnlimited',
+      'Marketing.pricing.conversationsValue',
+      'Marketing.pricing.conversationsUnlimited',
+      'Marketing.pricing.aiConversationsValue',
+      'Marketing.pricing.aiConversationsUnlimited',
+      'Marketing.pricing.aiRepliesValue',
+      'Marketing.pricing.aiRepliesConfigurable',
+      'Marketing.pricing.fairUseNote',
+      'Marketing.pricing.seeAllDetails',
+      'Marketing.pricing.comparisonTitle',
+      'Marketing.pricing.faq.title',
+    ];
+    for (const locale of LOCALES) {
+      const keys = new Set(loadLeaves(locale).keys());
+      const missing = requiredKeys.filter((k) => !keys.has(k));
+      expect(missing, `${locale}.json required pricing keys`).toEqual([]);
+      expect(keys.has('Marketing.pricing.agentsValue')).toBe(false);
+      expect(keys.has('Marketing.pricing.agentsUnlimited')).toBe(false);
+    }
+  });
+
+  it('no llama "agentes" a las personas en hero, cta ni pricing (4 locales)', () => {
+    const scopes = ['Marketing.hero', 'Marketing.cta', 'Marketing.pricing'];
+    for (const locale of LOCALES) {
+      for (const [key, value] of loadLeaves(locale)) {
+        if (!scopes.some((scope) => key === scope || key.startsWith(`${scope}.`))) {
+          continue;
+        }
+        expect(value, `${locale} ${key} no debe usar "agentes"`).not.toMatch(
+          /\b(agents?|agentes?)\b/i,
+        );
+        expect(value, `${locale} ${key} no debe usar "에이전트"`).not.toContain(
+          '에이전트',
+        );
+      }
+    }
+  });
+
+  it('hero y cta anuncian prueba gratis de 15 a 20 días en los 4 idiomas', () => {
+    for (const locale of LOCALES) {
+      const leaves = loadLeaves(locale);
+      for (const key of ['Marketing.hero.ctaPrimary', 'Marketing.cta.title']) {
+        const value = leaves.get(key) ?? '';
+        expect(value, `${locale} ${key} debe mencionar 15`).toContain('15');
+        expect(value, `${locale} ${key} debe mencionar 20`).toContain('20');
+      }
     }
   });
 
