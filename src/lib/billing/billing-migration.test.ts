@@ -117,10 +117,16 @@ describe("073_billing_saas migration", () => {
       );
     });
 
-    it("seeds business at 200000 COP with the full suite", () => {
+    it("seeds business with the full suite (price overridden to 249000 by 096)", () => {
       const sql = norm(readMigration());
       expect(sql).toMatch(
-        /\('business', 'business', 200000, 2000000, '\{crm_ai,collections,scheduling,dian,parser\}'/,
+        /\('business', 'business', \d+, \d+, '\{crm_ai,collections,scheduling,dian,parser\}'/,
+      );
+      const priceSql = norm(
+        readFileSync(join(migrationsDir, "096_business_price_249k.sql"), "utf8"),
+      );
+      expect(priceSql).toMatch(
+        /update plans set price_cop_monthly = 249000, price_cop_yearly = 2490000 where id = 'business'/,
       );
     });
 

@@ -286,7 +286,7 @@ describe("canUseAiUnderConversationQuota", () => {
           {
             id: "business",
             name: "Business",
-            price_cop_monthly: 200000,
+            price_cop_monthly: 249000,
             price_cop_yearly: null,
             modules: ["crm_ai"],
             max_agents: null,

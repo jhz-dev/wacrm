@@ -386,6 +386,26 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'plans ai_* seed values are wrong — migration 092 did not apply';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM plans
+    WHERE id = 'business'
+      AND price_cop_monthly = 249000
+      AND price_cop_yearly = 2490000
+  ) THEN
+    RAISE EXCEPTION
+      'plans business price is not 249000/2490000 COP — migration 096 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM plans
+    WHERE id IN ('starter', 'pro')
+      AND (
+        (id = 'starter' AND (price_cop_monthly <> 90000 OR price_cop_yearly <> 900000))
+        OR (id = 'pro' AND (price_cop_monthly <> 150000 OR price_cop_yearly <> 1500000))
+      )
+  ) THEN
+    RAISE EXCEPTION
+      'starter/pro plan prices changed unexpectedly — migration 096 must only update business';
+  END IF;
   IF (
     SELECT COUNT(*) FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'accounts'

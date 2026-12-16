@@ -355,8 +355,8 @@ function seed() {
       {
         id: "business",
         name: "Business",
-        price_cop_monthly: 200000,
-        price_cop_yearly: 2000000,
+        price_cop_monthly: 249000,
+        price_cop_yearly: 2490000,
         modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
         max_agents: null,
         max_conversations_mo: null,

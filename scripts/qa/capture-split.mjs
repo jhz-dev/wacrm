@@ -68,7 +68,7 @@ for (const ctxDef of contexts) {
     }
     if (view.name === "pricing" && ctxDef.label === "1440x900") {
       checks.push(
-        html.includes("$90.000") && html.includes("$150.000") && html.includes("$200.000")
+        html.includes("$90.000") && html.includes("$150.000") && html.includes("$249.000")
           ? "✓ precios COP del catálogo"
           : "✗ precios COP",
         html.includes("15 días") && html.includes("20 días")

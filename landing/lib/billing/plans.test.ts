@@ -23,7 +23,7 @@ describe("catálogo espejo del seed 061 (landing)", () => {
     ).toEqual([
       ["starter", 90_000, 900_000],
       ["pro", 150_000, 1_500_000],
-      ["business", 200_000, 2_000_000],
+      ["business", 249_000, 2_490_000],
     ]);
   });
 

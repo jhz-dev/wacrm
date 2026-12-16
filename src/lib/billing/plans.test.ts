@@ -23,6 +23,11 @@ const aiSeedSql = readFileSync(
   join(process.cwd(), "supabase", "migrations", "092_ai_quota_tiers.sql"),
   "utf8",
 );
+// Precio vigente de Business tras 096 (el seed base sigue en 073).
+const priceSql = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "096_business_price_249k.sql"),
+  "utf8",
+);
 
 /** Filas del seed: ('id', 'Name', monthly, yearly, '{mods}', maxAgents, maxConv, sort) */
 function seedRows(): Record<string, string[]> {
@@ -31,6 +36,20 @@ function seedRows(): Record<string, string[]> {
     /\('(\w+)',\s*'([^']+)',\s*(\d+),\s*(\d+|NULL),\s*'\{([^}]*)\}',\s*(\d+|NULL),\s*(\d+|NULL),\s*(\d+)\)/gi;
   for (const m of seedSql.matchAll(re)) {
     out[m[1]] = m.slice(2);
+  }
+  return out;
+}
+
+/** UPDATE de precios de 096 por plan: { business: { monthly, yearly } } */
+function priceOverrides(): Record<
+  string,
+  { monthly: string; yearly: string }
+> {
+  const out: Record<string, { monthly: string; yearly: string }> = {};
+  const re =
+    /UPDATE plans\s+SET\s+price_cop_monthly\s*=\s*(\d+),\s*price_cop_yearly\s*=\s*(\d+)\s+WHERE id = '(\w+)';/gi;
+  for (const m of priceSql.matchAll(re)) {
+    out[m[3]] = { monthly: m[1], yearly: m[2] };
   }
   return out;
 }
@@ -71,7 +90,10 @@ describe("catálogo de planes (espejo del seed 061)", () => {
     (id, plan) => {
       const row = seedRows()[id];
       expect(row, `plan ${id} ausente del seed`).toBeDefined();
-      const [name, monthly, yearly, modules, maxAgents, maxConv] = row;
+      const [name, seedMonthly, seedYearly, modules, maxAgents, maxConv] = row;
+      const override = priceOverrides()[id];
+      const monthly = override?.monthly ?? seedMonthly;
+      const yearly = override?.yearly ?? seedYearly;
       expect(plan.name).toBe(name);
       expect(plan.priceCopMonthly).toBe(Number(monthly));
       expect(plan.priceCopYearly).toBe(
@@ -144,5 +166,23 @@ describe("catálogo de planes (espejo del seed 061)", () => {
   it("starter ya incluye el money loop (crm_ai + collections) — D1", () => {
     const starter = getPlan("starter");
     expect(starter?.modules).toEqual(["crm_ai", "collections"]);
+  });
+
+  it("096 fija Business en 249.000 COP/mes y 2.490.000 COP/año solo para business", () => {
+    expect(priceOverrides()).toEqual({
+      business: { monthly: "249000", yearly: "2490000" },
+    });
+    expect(getPlan("business")).toMatchObject({
+      priceCopMonthly: 249_000,
+      priceCopYearly: 2_490_000,
+    });
+    expect(getPlan("starter")).toMatchObject({
+      priceCopMonthly: 90_000,
+      priceCopYearly: 900_000,
+    });
+    expect(getPlan("pro")).toMatchObject({
+      priceCopMonthly: 150_000,
+      priceCopYearly: 1_500_000,
+    });
   });
 });

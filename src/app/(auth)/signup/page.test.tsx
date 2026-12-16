@@ -56,7 +56,7 @@ describe("SignupPage — selector de plan (F4: hydration-safe)", () => {
     // browser, sea cual sea su locale. Es lo que /pricing ya muestra.
     expect(html).toContain("$90.000");
     expect(html).toContain("$150.000");
-    expect(html).toContain("$200.000");
+    expect(html).toContain("$249.000");
   });
 
   it("no incluye el formateo locale-dependiente que divergía entre server y cliente", () => {
@@ -67,7 +67,7 @@ describe("SignupPage — selector de plan (F4: hydration-safe)", () => {
     // runtime en-US: el texto que rompía la hidratación.
     expect(html).not.toContain("COP 90,000");
     expect(html).not.toContain("COP 150,000");
-    expect(html).not.toContain("COP 200,000");
+    expect(html).not.toContain("COP 249,000");
   });
 
   it("mantiene el copy del selector (planLabel + trial por tier)", () => {

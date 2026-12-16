@@ -42,7 +42,7 @@ describe('PricingTiers (cards de planes)', () => {
     expect(html).toContain('Business');
     expect(html).toContain('$90.000');
     expect(html).toContain('$150.000');
-    expect(html).toContain('$200.000');
+    expect(html).toContain('$249.000');
     expect(html).toContain('15-day free trial');
     expect(html).toContain('20-day free trial');
   });
