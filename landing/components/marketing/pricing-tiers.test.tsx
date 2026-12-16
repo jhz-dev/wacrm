@@ -35,27 +35,40 @@ async function renderTiers(
 }
 
 describe('PricingTiers (cards de planes)', () => {
-  it('muestra los 3 planes con precios y trial real por tier', async () => {
+  it('muestra los 4 planes con precios, Free gratis para siempre y trial real por tier', async () => {
     const html = await renderTiers();
+    expect(html).toContain('Free');
     expect(html).toContain('Starter');
     expect(html).toContain('Pro');
     expect(html).toContain('Business');
+    expect(html).toContain(pricing.freePrice);
+    expect(html).toContain(pricing.freeForever);
     expect(html).toContain('$90.000');
     expect(html).toContain('$150.000');
     expect(html).toContain('$249.000');
     expect(html).toContain('15-day free trial');
     expect(html).toContain('20-day free trial');
+    expect(html).toContain(pricing.businessMonthlyNote.replace('{included}', '2').replace('{extra}', '$69.000'));
+    expect(html).toContain(pricing.businessYearlyNote.replace('{price}', '$2.490.000').replace('{included}', '2').replace('{extra}', '$690.000'));
   });
 
-  it('usa usuarios del equipo y distingue WhatsApp de conversaciones con IA', async () => {
+  it('usa usuarios del equipo, límites correctos y Business híbrido sin "unlimited users"', async () => {
     const html = await renderTiers();
     expect(html).toContain('2 team users');
-    expect(html).toContain('Unlimited users');
-    expect(html).toContain('1,000 WhatsApp conversations per month');
+    expect(html).toContain('5 team users');
+    expect(html).toContain('1 team user');
+    expect(html).toContain('2 users included · additional $69.000/mo');
+    expect(html).toContain('50 WhatsApp conversations per month');
+    expect(html).toContain('200 WhatsApp conversations per month');
+    expect(html).toContain('500 WhatsApp conversations per month');
     expect(html).toContain('Unlimited WhatsApp conversations');
+    expect(html).toContain('5 AI conversations per month');
     expect(html).toContain('30 AI conversations per month');
     expect(html).toContain('100 AI conversations per month');
     expect(html).toContain('Unlimited AI conversations (fair use)');
+    expect(html).toContain(pricing.byokIncluded);
+    expect(html).toContain(pricing.byokBusinessOnly);
+    expect(html).not.toContain('Unlimited users');
     expect(html).not.toMatch(/agents? included/i);
     expect(html).not.toMatch(/unlimited agents/i);
   });
@@ -93,7 +106,7 @@ describe('PricingTiers (cards de planes)', () => {
   it('enlaza cada CTA al signup absoluto del app', async () => {
     const html = await renderTiers();
     expect(html).toContain(`href="${appUrl('/signup')}"`);
-    expect(html.split(`href="${appUrl('/signup')}"`)).toHaveLength(4);
+    expect(html.split(`href="${appUrl('/signup')}"`)).toHaveLength(5);
     expect(html).toContain(pricing.cta);
   });
 });

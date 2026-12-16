@@ -49,11 +49,19 @@ interface PlanRow {
   ai_conversations_mo: number | null;
   ai_messages_mo: number | null;
   ai_max_per_conversation: number | null;
+  is_free: boolean | null;
+  allow_byok: boolean | null;
+  allow_ai_packs: boolean | null;
+  trial_days: number | null;
+  included_seats: number | null;
+  extra_seat_price_cop_monthly: number | null;
+  extra_seat_price_cop_yearly: number | null;
 }
 
 function toPlan(row: PlanRow): Plan {
+  const id = isPlanId(row.id) ? row.id : "starter";
   return {
-    id: isPlanId(row.id) ? row.id : "starter",
+    id,
     name: row.name,
     priceCopMonthly: row.price_cop_monthly,
     priceCopYearly: row.price_cop_yearly,
@@ -63,7 +71,13 @@ function toPlan(row: PlanRow): Plan {
     aiConversationsMo: row.ai_conversations_mo ?? null,
     aiMessagesMo: row.ai_messages_mo ?? null,
     aiMaxPerConversation: row.ai_max_per_conversation ?? null,
-    trialDays: TRIAL_DAYS[isPlanId(row.id) ? row.id : "starter"],
+    isFree: row.is_free === true,
+    allowByok: row.allow_byok === true,
+    allowAiPacks: row.allow_ai_packs === true,
+    includedSeats: row.included_seats ?? row.max_agents ?? 1,
+    extraSeatPriceCopMonthly: row.extra_seat_price_cop_monthly ?? null,
+    extraSeatPriceCopYearly: row.extra_seat_price_cop_yearly ?? null,
+    trialDays: row.trial_days ?? TRIAL_DAYS[id],
   };
 }
 
@@ -96,7 +110,7 @@ export async function getCurrentSubscription(
     const { data: planRow } = await db
       .from("plans")
       .select(
-        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation",
+        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, is_free, allow_byok, allow_ai_packs, trial_days, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly",
       )
       .eq("id", sub.plan_id)
       .maybeSingle();
@@ -146,10 +160,31 @@ export async function hasModule(
 }
 
 /**
- * Abre el trial por tier (RPC `start_trial`, 061): 15 días Starter,
- * 20 días Pro/Business. El índice único parcial rechaza un segundo
- * trial vivo — acá el error SE PROPAGA: quien la llama (signup,
- * runbook de soporte) necesita saber que no se abrió.
+ * ¿El plan vivo de la cuenta permite BYOK? Autoridad: RPC
+ * `account_allows_byok` (106) — solo Business, con suscripción viva.
+ * FAIL-CLOSED: cualquier error/excepción devuelve false.
+ */
+export async function allowsByok(accountId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabaseAdmin().rpc("account_allows_byok", {
+      target_account_id: accountId,
+    });
+    if (error) {
+      console.error("[billing] account_allows_byok failed:", error);
+      return false;
+    }
+    return data === true;
+  } catch (err) {
+    console.error("[billing] account_allows_byok threw:", err);
+    return false;
+  }
+}
+
+/**
+ * Abre el trial por tier (RPC `start_trial`, 061/106): 15 días Starter,
+ * 20 días Pro/Business, o suscripción active rodante para Free. La RPC
+ * es idempotente si la cuenta ya tiene una suscripción viva; otros
+ * errores SE PROPAGAN (plan inválido, falla de DB).
  */
 export async function startTrial(
   accountId: string,

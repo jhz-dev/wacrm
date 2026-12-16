@@ -73,6 +73,8 @@ export interface AiPlanQuota {
   ai_conversations_mo: number | null
   ai_messages_mo: number | null
   can_override: boolean
+  /** BYOK permitido por el plan (solo Business; fail-closed false). */
+  allow_byok: boolean
 }
 
 export interface AiQuotaAddons {
@@ -373,6 +375,7 @@ interface PlanQuotaRow {
   ai_conversations_mo: number | null
   ai_messages_mo: number | null
   ai_max_per_conversation: number | null
+  allow_byok?: boolean | null
 }
 
 function emptyPlanQuota(): AiPlanQuota {
@@ -385,6 +388,7 @@ function emptyPlanQuota(): AiPlanQuota {
     ai_conversations_mo: null,
     ai_messages_mo: null,
     can_override: false,
+    allow_byok: false,
   }
 }
 
@@ -426,7 +430,7 @@ export async function getAiPlanQuota(
       const { data: planRow, error: planErr } = await db
         .from('plans')
         .select(
-          'id, name, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation',
+          'id, name, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, allow_byok',
         )
         .eq('id', planId)
         .maybeSingle()
@@ -470,6 +474,8 @@ export async function getAiPlanQuota(
       ai_conversations_mo: numberOrNull(plan.ai_conversations_mo),
       ai_messages_mo: numberOrNull(plan.ai_messages_mo),
       can_override: canOverride,
+      // Fail-closed: any missing/non-true value denies BYOK.
+      allow_byok: plan.allow_byok === true,
     }
   } catch (err) {
     console.error(

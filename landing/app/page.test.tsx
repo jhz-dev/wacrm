@@ -78,6 +78,6 @@ describe('home pública (/)', () => {
     const positions = sections.map((marker) => html.indexOf(marker));
     expect(positions.every((pos) => pos >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(html).toContain('data-tiers="starter,pro,business"');
+    expect(html).toContain('data-tiers="free,starter,pro,business"');
   });
 });

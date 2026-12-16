@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   stored: null as { api_key: string; provider: string; base_url: string | null } | null,
   validateCalls: [] as { provider: string; apiKey: string; baseUrl: string | null }[],
+  allowByok: true,
 }))
 
 vi.mock('next/server', () => ({
@@ -45,7 +46,12 @@ vi.mock('@/lib/ai/validate', () => ({
   },
 }))
 
+vi.mock('@/lib/ai/quota', () => ({
+  getAiPlanQuota: async () => ({ allow_byok: h.allowByok }),
+}))
+
 import { POST } from './route'
+import enMessages from '../../../../../messages/en.json'
 import { __resetRateLimitForTests } from '@/lib/rate-limit'
 
 function post(body: Record<string, unknown>) {
@@ -60,6 +66,7 @@ function post(body: Record<string, unknown>) {
 beforeEach(() => {
   __resetRateLimitForTests()
   h.validateCalls = []
+  h.allowByok = true
   h.stored = {
     api_key: 'enc-key',
     provider: 'openai_compatible',
@@ -99,5 +106,17 @@ describe('POST /api/ai/test stored key reuse', () => {
     expect(h.validateCalls).toEqual([
       { provider: 'openai_compatible', apiKey: 'new-key', baseUrl: 'https://1.1.1.1/v1' },
     ])
+  })
+})
+
+
+describe('POST /api/ai/test — BYOK gating', () => {
+  it('rejects 403 for plans without BYOK before decrypting or calling provider', async () => {
+    h.allowByok = false
+    const res = await post({ provider: 'openai_compatible', model: 'm', base_url: 'https://8.8.8.8/v1' })
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('byok_not_allowed')
+    expect(res.body.error).toBe(enMessages.Api.ai.byokNotAllowed)
+    expect(h.validateCalls).toHaveLength(0)
   })
 })

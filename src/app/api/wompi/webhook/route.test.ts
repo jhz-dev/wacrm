@@ -642,6 +642,47 @@ describe("POST /api/wompi/webhook", () => {
     expect(h.subscriptionUpdates).toHaveLength(0);
   });
 
+  it("APPROVED de upgrade (invoice.plan_id) actualiza plan_id de la suscripción — incluso PSE pendiente", async () => {
+    h.invoices[0].plan_id = "pro";
+    h.subscriptions[0] = {
+      ...h.subscriptions[0],
+      plan_id: "free",
+      status: "active",
+      current_period_start: "2026-12-01T00:00:00Z",
+      current_period_end: "2027-01-01T00:00:00Z",
+    };
+    h.invoices[0].status = "open";
+    h.invoices[0].gateway_transaction_id = "txn-pse-up";
+    const ev = signedEvent(approvedTxn({ id: "txn-pse-up" }));
+    const res = await postEvent(ev);
+    expect(res.status).toBe(200);
+    expect(h.invoiceUpdates).toHaveLength(1);
+    expect(h.invoiceUpdates[0].patch).toMatchObject({ status: "paid" });
+    expect(h.subscriptionUpdates).toHaveLength(1);
+    expect(h.subscriptionUpdates[0].patch).toMatchObject({
+      status: "active",
+      plan_id: "pro",
+      current_period_start: "2026-12-10",
+      current_period_end: "2027-01-10",
+    });
+  });
+
+  it("APPROVED de un upgrade que recae en suscripción Free active aunque el período coincida no queda no-op", async () => {
+    h.invoices[0].plan_id = "pro";
+    h.invoices[0].period_end = "2027-01-01";
+    h.subscriptions[0] = {
+      ...h.subscriptions[0],
+      plan_id: "free",
+      status: "active",
+      current_period_end: "2027-01-01",
+    };
+    const ev = signedEvent(approvedTxn({ id: "txn-up-same-period" }));
+    const res = await postEvent(ev);
+    expect(res.status).toBe(200);
+    expect(h.subscriptionUpdates).toHaveLength(1);
+    expect(h.subscriptionUpdates[0].patch).toMatchObject({ plan_id: "pro" });
+  });
+
   it("referencia que no es de suscripción → ledger sí, billing no", async () => {
     const ev = signedEvent(
       approvedTxn({ id: "txn-103", reference: "PAYLINK-otro-negocio" }),

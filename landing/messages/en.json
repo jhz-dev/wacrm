@@ -60,7 +60,7 @@
     },
     "pricing": {
       "title": "Clear pricing, in pesos",
-      "subtitle": "Pick a plan and start your free trial. Change plans whenever you want.",
+      "subtitle": "Pick your plan: free forever or a 15–20-day free trial. Change plans whenever you want.",
       "perMonth": "/mo",
       "yearlyNote": "or {price} per year",
       "trialNote": "{days}-day free trial",
@@ -89,17 +89,27 @@
       },
       "faq": {
         "title": "Frequently asked questions",
-        "q1": "Can I change plans whenever I want?",
-        "a1": "Yes. Pick Starter, Pro or Business and change plans whenever you need; the modules and limits included adjust to the plan you choose.",
+        "q1": "What plans does Chatteo offer and can I change whenever I want?",
+        "a1": "Chatteo has 4 plans: Free (free forever), Starter, Pro and Business. You can change plans whenever you need; the modules and limits included adjust to the plan you choose.",
         "q2": "Does the free trial require a credit card?",
-        "a2": "No. The free trial lasts 15 days on Starter and 20 days on Pro and Business, with no credit card required, and you can cancel anytime.",
+        "a2": "No. The Free plan is free forever and needs no card or trial. Paid plans include a free trial of 15 days on Starter and 20 days on Pro and Business, with no credit card required, and you can cancel anytime.",
         "q3": "What is an AI conversation?",
         "a3": "It is a distinct conversation in which the AI sends at least one reply to your customer during the month. It is counted separately from the WhatsApp conversations included in your plan.",
         "q4": "What does fair use mean on Business?",
-        "a4": "It means you can have AI conversations without a published monthly cap as long as usage is normal for running your business. We apply internal technical limits to prevent abuse and protect the service."
+        "a4": "It means you can have AI conversations without a published monthly cap as long as usage is normal for running your business. We apply internal technical limits to prevent abuse and protect the service.",
+        "q5": "Can I use my own AI key (BYOK)?",
+        "a5": "BYOK is available only on the Business plan. On Free, Starter and Pro, Chatteo AI is included in the plan with no need to configure your own keys."
       },
       "cta": "Start free trial",
-      "featured": "Most popular"
+      "featured": "Most popular",
+      "freePrice": "Free",
+      "freeForever": "Free forever",
+      "businessMonthlyNote": "includes {included} users · additional user {extra}/mo",
+      "businessYearlyNote": "{price}/year includes {included} users · additional {extra}/year",
+      "seatsIncludedWithExtra": "{included} users included · additional {extra}/mo",
+      "byokIncluded": "Your own AI key (BYOK)",
+      "byokBusinessOnly": "BYOK (your own AI key) is available only on the Business plan.",
+      "seatsValueOne": "1 team user"
     },
     "modules": {
       "crm_ai": "CRM with conversational AI",

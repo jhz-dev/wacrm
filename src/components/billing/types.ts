@@ -30,6 +30,12 @@ export interface SubscriptionPayload {
     modules: ModuleId[];
     maxAgents: number | null;
     maxConversationsMo: number | null;
+    isFree: boolean;
+    allowByok: boolean;
+    allowAiPacks: boolean;
+    includedSeats: number;
+    extraSeatPriceCopMonthly: number | null;
+    extraSeatPriceCopYearly: number | null;
     trialDays: number;
   } | null;
 }
@@ -42,6 +48,16 @@ export interface PlanPayload {
   modules: ModuleId[];
   max_agents: number | null;
   max_conversations_mo: number | null;
+  ai_conversations_mo?: number | null;
+  ai_messages_mo?: number | null;
+  ai_max_per_conversation?: number | null;
+  is_free?: boolean;
+  allow_byok?: boolean;
+  allow_ai_packs?: boolean;
+  trial_days?: number;
+  included_seats?: number | null;
+  extra_seat_price_cop_monthly?: number | null;
+  extra_seat_price_cop_yearly?: number | null;
   sort_order: number;
 }
 
@@ -72,6 +88,7 @@ export interface UsagePayload {
 export type AddonEligibilityReason =
   | "ok"
   | "business_unlimited"
+  | "packs_not_allowed"
   | "no_live_subscription"
   | "no_ai_module";
 

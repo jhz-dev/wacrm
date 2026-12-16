@@ -85,4 +85,32 @@ describe("BillingSubscriptionCard — inline CTA", () => {
     expect(html).not.toContain(copy.activatePlan);
     expect(html).not.toContain(copy.payPlan);
   });
+
+  it("Free active: muestra Gratis para siempre, sin fecha de período ni CTA", () => {
+    const html = render(
+      subscription("active", {
+        planId: "free",
+        plan: {
+          id: "free",
+          name: "Free",
+          priceCopMonthly: 0,
+          priceCopYearly: 0,
+          modules: ["crm_ai"],
+          maxAgents: 1,
+          maxConversationsMo: 50,
+          isFree: true,
+          allowByok: false,
+          allowAiPacks: false,
+          includedSeats: 1,
+          extraSeatPriceCopMonthly: null,
+          extraSeatPriceCopYearly: null,
+          trialDays: 0,
+        },
+      }),
+    );
+    expect(html).toContain(copy.freeForever);
+    expect(html).not.toContain(copy.periodEnds);
+    expect(html).not.toContain("/settings/billing/checkout");
+    expect(html).not.toContain(copy.payPlan);
+  });
 });

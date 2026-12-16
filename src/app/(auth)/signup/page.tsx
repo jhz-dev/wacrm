@@ -49,10 +49,11 @@ function SignupPageInner() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  // Tier elegido (D3): viaja en la metadata del signUp y el trigger
-  // `on_auth_user_created_trial` (062) abre el trial con esos días —
-  // 15 Starter, 20 Pro/Business.
-  const [plan, setPlan] = useState<PlanId>("starter");
+  // Tier elegido: viaja en la metadata del signUp y el trigger
+  // `on_auth_user_created_trial` (074) llama a start_trial — Free crea
+  // una suscripción active rodante sin trial; pagos abren su trial
+  // (15 Starter, 20 Pro/Business). Free es el default sugerido.
+  const [plan, setPlan] = useState<PlanId>("free");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -243,7 +244,7 @@ function SignupPageInner() {
                 <p className="text-xs text-muted-foreground">
                   {t("planDesc")}
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {PLANS.map((p) => {
                     const selected = plan === p.id;
                     return (
@@ -273,11 +274,14 @@ function SignupPageInner() {
                               rendía "COP 90,000" y el browser "$ 90.000" →
                               hydration mismatch en cada carga. Mismo
                               formateador que la UI pública de /pricing. */}
-                          {formatCop(p.priceCopMonthly)}
-                          {tb("settings.perMonth")}
+                          {p.isFree
+                            ? t("freePrice")
+                            : `${formatCop(p.priceCopMonthly)}${tb("settings.perMonth")}`}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {tb("settings.trialDaysNote", { days: p.trialDays })}
+                          {p.isFree || p.trialDays <= 0
+                            ? t("freeForever")
+                            : tb("settings.trialDaysNote", { days: p.trialDays })}
                         </span>
                       </button>
                     );

@@ -535,6 +535,27 @@ el test. No es un arreglo de soporte: es un cambio de código con PR.
 
 ---
 
+
+## Caso nuevo: cuenta Free (gratis para siempre, migración 106)
+
+- Free es una suscripción `active` rodante (`plan_id = 'free'`,
+  `trial_ends_at IS NULL`) creada por el signup (`start_trial(account,'free')`).
+  No tiene tarjeta, factura ni vencimiento de trial; el cron la ignora por
+  `plans.is_free = true`. No la pases a `past_due` a mano.
+- El upgrade Free → pago es un checkout normal: la invoice guarda
+  `plan_id` destino y el webhook lo aplica (también con PSE pendiente). Si una
+  invoice PSE aprobada quedó con el plan viejo por un deploy anterior,
+  verificá `billing_invoices.plan_id` y re-aplicá la activación con el caso (b).
+- BYOK solo Business: si un tenant Free/Starter/Pro pide "usar mi propia clave",
+  la política es 403 (`account_allows_byok` false). No cambies `plans.allow_byok`
+  para un tenant: es catálogo global.
+- Packs IA: solo Starter/Pro (`allow_ai_packs = true`). Free/Business reciben
+  409; no se venden packs en Free para evitar arbitraje.
+- Para desactivar Free operativamente: `UPDATE plans SET is_active = false
+  WHERE id = 'free';` (documentar en el ticket y revisar suscripciones Free
+  activas). La reversión completa del catálogo es un `UPDATE plans` explícito;
+  no borres columnas (migración expand-only).
+
 ## Casos nuevos
 
 ### 1. Invoice `paid` sin suscripción viva

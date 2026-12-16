@@ -11,23 +11,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { formatCurrency } from "@/lib/currency";
+import { formatCop } from "@/lib/currency";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
-import {
-  isPlanId,
-  type PlanId,
-  type SubscriptionStatus,
-} from "@/lib/billing/types";
+import type { PlanId, SubscriptionStatus } from "@/lib/billing/types";
 import type { PlanPayload } from "./types";
 
 // ============================================================
 // Catálogo de planes (datos vivos de GET /api/billing/plans).
 //
-// El CTA "Suscribirme" lleva al checkout (/settings/billing/checkout,
-// T3A.3). Si la pasarela no está configurada, el checkout lo dice en
-// español en vez de fallar — el estado honesto vive allá. La razón de
-// trial por tier (D3) usa TRIAL_DAYS del catálogo TS, espejo testeado
-// de la migración 061.
+// 4 planes (Free, Starter, Pro, Business híbrido). Free no enlaza al
+// checkout (es gratis para siempre); los pagos sí. Business comunica
+// la base con asientos incluidos y el precio del asiento extra.
+// Los días de trial salen del catálogo DB/TS (`trial_days`/TRIAL_DAYS).
 // ============================================================
 
 export function BillingPlansGrid({
@@ -49,21 +44,27 @@ export function BillingPlansGrid({
       <p className="mt-1 text-sm text-muted-foreground">
         {t("settings.plansDesc")}
       </p>
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {plans.map((plan) => {
           const isCurrent = currentPlanId === plan.id;
           const isActiveCurrent = isCurrent && currentStatus === "active";
-          const showPayCta = isCurrent && currentStatus === "past_due";
-          const showActivateCta = isCurrent && currentStatus === "trialing";
-          const showCta = !isCurrent || currentStatus !== "active";
+          const isFree = plan.is_free === true || plan.id === "free";
+          const includedSeats = plan.included_seats ?? plan.max_agents ?? 1;
+          const extraMonthly = plan.extra_seat_price_cop_monthly ?? null;
+          const extraYearly = plan.extra_seat_price_cop_yearly ?? null;
+          const trialDays =
+            plan.trial_days ?? TRIAL_DAYS[plan.id];
+          const showPayCta =
+            !isFree && isCurrent && currentStatus === "past_due";
+          const showActivateCta =
+            !isFree && isCurrent && currentStatus === "trialing";
+          const showCta =
+            !isFree && (!isCurrent || currentStatus !== "active");
           const ctaLabel = showPayCta
             ? t("settings.payPlan")
             : showActivateCta
               ? t("settings.activatePlan")
               : t("settings.subscribe");
-          const trialDays = isPlanId(plan.id)
-            ? TRIAL_DAYS[plan.id]
-            : TRIAL_DAYS.starter;
           return (
             <Card key={plan.id} className={isCurrent ? "border-primary" : undefined}>
               <CardHeader>
@@ -73,28 +74,62 @@ export function BillingPlansGrid({
                     <Badge>{t("settings.currentPlanBadge")}</Badge>
                   ) : null}
                 </div>
-                <p className="text-2xl font-bold text-foreground">
-                  {formatCurrency(plan.price_cop_monthly, "COP")}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    {t("settings.perMonth")}
-                  </span>
-                </p>
-                {plan.price_cop_yearly != null ? (
+                {isFree ? (
+                  <p className="text-2xl font-bold text-foreground">
+                    {t("settings.freePlanPrice")}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-2xl font-bold text-foreground">
+                      {formatCop(plan.price_cop_monthly)}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        {t("settings.perMonth")}
+                      </span>
+                    </p>
+                    {extraMonthly != null ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("settings.businessSeatsNote", {
+                          included: includedSeats,
+                          extra: formatCop(extraMonthly),
+                        })}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+                {!isFree && plan.price_cop_yearly != null ? (
                   <p className="text-xs text-muted-foreground">
-                    {t("settings.yearlyNote", {
-                      price: formatCurrency(plan.price_cop_yearly, "COP"),
-                    })}
+                    {extraYearly != null
+                      ? t("settings.businessYearlyNote", {
+                          price: formatCop(plan.price_cop_yearly),
+                          included: includedSeats,
+                          extra: formatCop(extraYearly),
+                        })
+                      : t("settings.yearlyNote", {
+                          price: formatCop(plan.price_cop_yearly),
+                        })}
                   </p>
                 ) : null}
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
+                {isFree ? (
+                  <p className="text-muted-foreground">
+                    {t("settings.freeForever")}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {t("settings.trialDaysNote", { days: trialDays })}
+                  </p>
+                )}
                 <p className="text-muted-foreground">
-                  {t("settings.trialDaysNote", { days: trialDays })}
-                </p>
-                <p className="text-muted-foreground">
-                  {plan.max_agents == null
-                    ? t("settings.maxAgentsUnlimited")
-                    : t("settings.maxAgentsValue", { max: plan.max_agents })}
+                  {extraMonthly != null
+                    ? t("settings.businessSeatsIncluded", {
+                        included: includedSeats,
+                      })
+                    : plan.max_agents == null
+                      ? t("settings.maxAgentsUnlimited")
+                      : plan.max_agents === 1
+                        ? t("settings.maxAgentsValueOne")
+                        : t("settings.maxAgentsValue", { max: plan.max_agents })}
                 </p>
                 <p className="text-muted-foreground">
                   {plan.max_conversations_mo == null
@@ -103,6 +138,31 @@ export function BillingPlansGrid({
                         max: plan.max_conversations_mo,
                       })}
                 </p>
+                {plan.ai_conversations_mo !== undefined ? (
+                  <p className="text-muted-foreground">
+                    {plan.ai_conversations_mo == null
+                      ? t("settings.maxAiConversationsUnlimited")
+                      : t("settings.maxAiConversationsValue", {
+                          max: plan.ai_conversations_mo,
+                        })}
+                  </p>
+                ) : null}
+                {plan.ai_max_per_conversation != null ? (
+                  <p className="text-muted-foreground">
+                    {plan.id === "business"
+                      ? t("settings.aiRepliesConfigurable", {
+                          default: plan.ai_max_per_conversation,
+                        })
+                      : t("settings.aiRepliesValue", {
+                          max: plan.ai_max_per_conversation,
+                        })}
+                  </p>
+                ) : null}
+                <p className="text-muted-foreground">
+                  {plan.allow_byok === true
+                    ? t("settings.byokIncluded")
+                    : t("settings.aiPlatformIncluded")}
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   {plan.modules.map((m) => (
                     <Badge key={m} variant="outline">
@@ -110,7 +170,13 @@ export function BillingPlansGrid({
                     </Badge>
                   ))}
                 </div>
-                {showCta ? (
+                {isFree ? (
+                  !isActiveCurrent ? (
+                    <p className="mt-1 text-center text-xs text-muted-foreground">
+                      {t("settings.freePlanNoCheckout")}
+                    </p>
+                  ) : null
+                ) : showCta ? (
                   <Link
                     href={`/settings/billing/checkout?plan=${plan.id}`}
                     className="mt-1 block"

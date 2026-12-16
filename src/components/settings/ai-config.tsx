@@ -34,6 +34,10 @@ import type { AccountMember } from '@/types';
 import { fetchAccountMembers, memberLabel } from '@/lib/account/members';
 import { useTranslations } from 'next-intl';
 import { invalidateAiAccountStatus } from '@/lib/ai/account-status-cache';
+import {
+  buildAiConfigPayload,
+  resolveAiUiMode,
+} from './ai-config-helpers';
 
 const MASKED_KEY = '••••••••••••••••';
 
@@ -62,6 +66,7 @@ interface AiConfigQuota {
   plan_max_per_conversation: number | null;
   max_per_conversation_override: number | null;
   can_override_max_per_conversation: boolean;
+  allow_byok?: boolean;
   renewal_period: string;
 }
 
@@ -78,6 +83,7 @@ export function AiConfig() {
   const [configured, setConfigured] = useState(false);
   const [aiMode, setAiMode] = useState<AiMode>('platform');
   const [platformAvailable, setPlatformAvailable] = useState(false);
+  const [allowByok, setAllowByok] = useState(false);
   const [provider, setProvider] = useState<AiProvider>('openai');
   const [model, setModel] = useState(AI_PROVIDER_DEFAULT_MODEL.openai);
   const [baseUrl, setBaseUrl] = useState('');
@@ -121,6 +127,8 @@ export function AiConfig() {
           ? (data.quota as AiConfigQuota)
           : null;
       setQuota(loadedQuota);
+      const canByok = data.allow_byok === true || loadedQuota?.allow_byok === true;
+      setAllowByok(canByok);
       setBusinessMaxPerConversation(
         loadedQuota?.max_per_conversation_override ??
           loadedQuota?.plan_max_per_conversation ??
@@ -128,8 +136,11 @@ export function AiConfig() {
       );
       if (data.configured) {
         setConfigured(true);
-        const loadedMode: AiMode =
-          data.ai_mode === 'byok' || !available ? 'byok' : 'platform';
+        const loadedMode: AiMode = resolveAiUiMode({
+          allowByok: canByok,
+          platformAvailable: available,
+          storedMode: data.ai_mode,
+        });
         setAiMode(loadedMode);
         // Platform-mode GET intentionally omits provider/model/base_url
         // (env-derived) — keep the safe BYOK defaults for if the admin
@@ -150,7 +161,13 @@ export function AiConfig() {
         setEmbeddingsKeyEdited(false);
       } else {
         setConfigured(false);
-        setAiMode(available ? 'platform' : 'byok');
+        setAiMode(
+          resolveAiUiMode({
+            allowByok: canByok,
+            platformAvailable: available,
+            storedMode: null,
+          }),
+        );
         setProvider('openai');
         setModel(AI_PROVIDER_DEFAULT_MODEL.openai);
         setBaseUrl('');
@@ -197,40 +214,28 @@ export function AiConfig() {
 
   const keyPayload = () => (keyEdited ? apiKey.trim() : undefined);
 
-  // undefined = leave unchanged; '' typed = null (clear); text = set.
-  const embeddingsKeyPayload = () =>
-    embeddingsKeyEdited ? embeddingsKey.trim() || null : undefined;
-
-  const buildBody = () => {
-    const common: Record<string, unknown> = {
-      ai_mode: aiMode,
-      embeddings_api_key: embeddingsKeyPayload(),
-      system_prompt: systemPrompt.trim() || null,
-      is_active: isActive,
-      auto_reply_enabled: autoReplyEnabled,
-      auto_reply_max_per_conversation: maxPerConversation,
-      handoff_agent_id: handoffAgentId || null,
-    };
-    // Opción A: solo Business con enforcement ON envía el override.
-    // Igual al default del plan ⇒ null para heredar el default.
-    if (quota?.enforcement_enabled && quota.can_override_max_per_conversation) {
-      const planMax = quota.plan_max_per_conversation ?? 10;
-      common.ai_max_per_conversation_override =
-        businessMaxPerConversation === planMax
-          ? null
-          : businessMaxPerConversation;
-    }
-    if (aiMode === 'platform') return common;
-    return {
-      ...common,
+  const buildBody = () =>
+    buildAiConfigPayload({
+      allowByok,
+      aiMode,
+      embeddingsKeyEdited,
+      embeddingsKey,
+      systemPrompt,
+      isActive,
+      autoReplyEnabled,
+      maxPerConversation,
+      handoffAgentId,
+      quota,
+      businessMaxPerConversation,
       provider,
-      model: model.trim(),
-      base_url: provider === 'openai_compatible' ? baseUrl.trim() : null,
-      api_key: keyPayload(),
-    };
-  };
+      model,
+      baseUrl,
+      keyEdited,
+      apiKey,
+    });
 
   const handleTest = async () => {
+    if (!allowByok) return;
     setTesting(true);
     try {
       const res = await fetch('/api/ai/test', {
@@ -303,7 +308,13 @@ export function AiConfig() {
         invalidateAiAccountStatus();
         toast.success(t('removeSuccess'));
         setConfigured(false);
-        setAiMode(platformAvailable ? 'platform' : 'byok');
+        setAiMode(
+          resolveAiUiMode({
+            allowByok,
+            platformAvailable,
+            storedMode: null,
+          }),
+        );
         setBaseUrl('');
         setHasStoredKey(false);
         setApiKey('');
@@ -366,7 +377,17 @@ export function AiConfig() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            {!allowByok && (
+              <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                {t('planIncludedNote')}
+              </p>
+            )}
+            <div
+              className={cn(
+                'grid gap-3',
+                allowByok && 'sm:grid-cols-2',
+              )}
+            >
               <button
                 type="button"
                 onClick={() => setAiMode('platform')}
@@ -391,29 +412,31 @@ export function AiConfig() {
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setAiMode('byok')}
-                disabled={disabled}
-                aria-pressed={aiMode === 'byok'}
-                className={cn(
-                  'rounded-lg border p-3 text-left transition-colors',
-                  aiMode === 'byok'
-                    ? 'border-primary bg-primary/5'
-                    : 'border-border hover:bg-muted/40',
-                )}
-              >
-                <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <KeyRound className="h-4 w-4" />
-                  {t('advancedByok')}
-                </span>
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  {t('byokModeDesc')}
-                </span>
-              </button>
+              {allowByok && (
+                <button
+                  type="button"
+                  onClick={() => setAiMode('byok')}
+                  disabled={disabled}
+                  aria-pressed={aiMode === 'byok'}
+                  className={cn(
+                    'rounded-lg border p-3 text-left transition-colors',
+                    aiMode === 'byok'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-border hover:bg-muted/40',
+                  )}
+                >
+                  <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <KeyRound className="h-4 w-4" />
+                    {t('advancedByok')}
+                  </span>
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {t('byokModeDesc')}
+                  </span>
+                </button>
+              )}
             </div>
 
-            {aiMode === 'byok' && (
+            {allowByok && aiMode === 'byok' && (
               <>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
@@ -655,9 +678,10 @@ export function AiConfig() {
           accountId={accountId}
           canEdit={canEdit}
           hasEmbeddingsKey={
-            embeddingsKeyEdited
+            allowByok &&
+            (embeddingsKeyEdited
               ? embeddingsKey.trim().length > 0
-              : hasStoredEmbeddingsKey
+              : hasStoredEmbeddingsKey)
           }
         />
 

@@ -20,6 +20,7 @@ import { currentPeriodKey } from "./usage";
 export type AddonEligibilityReason =
   | "ok"
   | "business_unlimited"
+  | "packs_not_allowed"
   | "no_live_subscription"
   | "no_ai_module";
 
@@ -144,7 +145,7 @@ export async function checkAddonEligibility(
 
     const { data: planRow, error: planErr } = await db
       .from("plans")
-      .select("id, name, modules, ai_conversations_mo")
+      .select("id, name, modules, ai_conversations_mo, allow_ai_packs")
       .eq("id", sub.plan_id)
       .maybeSingle();
     if (planErr) {
@@ -156,6 +157,7 @@ export async function checkAddonEligibility(
       name?: unknown;
       modules?: unknown;
       ai_conversations_mo?: unknown;
+      allow_ai_packs?: unknown;
     } | null;
     if (!plan || typeof plan.id !== "string") {
       return ineligible("no_live_subscription");
@@ -172,6 +174,15 @@ export async function checkAddonEligibility(
     }
     if (plan.ai_conversations_mo === null || plan.ai_conversations_mo === undefined) {
       return ineligible("business_unlimited", {
+        subscriptionId: sub.id,
+        planId: plan.id,
+        planName: typeof plan.name === "string" ? plan.name : null,
+      });
+    }
+    // Packs IA solo en planes con allow_ai_packs = true (Starter/Pro).
+    // Free (y cualquier plan con packs deshabilitados) queda bloqueado.
+    if (plan.allow_ai_packs !== true) {
+      return ineligible("packs_not_allowed", {
         subscriptionId: sub.id,
         planId: plan.id,
         planName: typeof plan.name === "string" ? plan.name : null,

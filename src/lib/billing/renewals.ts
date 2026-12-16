@@ -105,6 +105,7 @@ interface PlanRow {
   id: string;
   name: string;
   price_cop_monthly: number;
+  is_free?: boolean | null;
 }
 
 async function getPlanRow(
@@ -113,7 +114,7 @@ async function getPlanRow(
 ): Promise<PlanRow | null> {
   const { data } = await db
     .from("plans")
-    .select("id, name, price_cop_monthly")
+    .select("id, name, price_cop_monthly, is_free")
     .eq("id", planId)
     .maybeSingle();
   return (data as PlanRow | null) ?? null;
@@ -191,12 +192,13 @@ export async function runDailyBilling(
     account_id: string;
     plan_id: string;
   }[]) {
+    const plan = await getPlanRow(db, row.plan_id);
+    if (plan?.is_free === true) continue;
     await db
       .from("subscriptions")
       .update({ status: "past_due" })
       .eq("id", row.id);
     expiredTrialIds.add(row.id);
-    const plan = await getPlanRow(db, row.plan_id);
     await notifyOwner(
       db,
       row.account_id,
@@ -249,6 +251,8 @@ export async function runDailyBilling(
       if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
         continue;
       }
+      const plan = await getPlanRow(db, row.plan_id);
+      if (plan?.is_free === true) continue;
       const { data: alreadyNotified } = await db
         .from("notifications")
         .select("id")
@@ -256,7 +260,6 @@ export async function runDailyBilling(
         .eq("type", "billing_trial_reminder")
         .gte("created_at", reminderDedupeSince);
       if ((alreadyNotified ?? []).length > 0) continue;
-      const plan = await getPlanRow(db, row.plan_id);
       await notifyOwner(
         db,
         row.account_id,
@@ -302,6 +305,11 @@ export async function runDailyBilling(
   for (const sub of dueSubs) {
     if (expiredTrialIds.has(sub.id)) continue; // ya procesada como trial
     try {
+      // Free es active rodante sin cobro: nunca generar invoice, dunning,
+      // past_due ni notificaciones de pago.
+      const subPlan = await getPlanRow(db, sub.plan_id);
+      if (subPlan?.is_free === true) continue;
+
       // 2) Cancelación programada al vencer el período.
       if (sub.cancel_at_period_end) {
         await db
@@ -409,6 +417,7 @@ export async function runDailyBilling(
             .insert({
               account_id: sub.account_id,
               subscription_id: sub.id,
+              plan_id: sub.plan_id,
               number: await nextInvoiceNumber(db, now),
               amount_cop: plan.price_cop_monthly,
               status: "open",

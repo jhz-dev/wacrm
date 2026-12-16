@@ -48,6 +48,7 @@ export async function GET() {
       plan_max_per_conversation: planQuota.plan_max,
       max_per_conversation_override: planQuota.override,
       can_override_max_per_conversation: planQuota.can_override,
+      allow_byok: planQuota.allow_byok === true,
       renewal_period: currentPeriodKey(),
     }
 
@@ -69,11 +70,14 @@ export async function GET() {
       )
     }
 
+    const allowByok = planQuota.allow_byok === true
+
     if (!data) {
       return NextResponse.json({
         configured: false,
         ai_mode: 'platform',
         platform_available: platformAvailable,
+        allow_byok: allowByok,
         has_key: false,
         has_embeddings_key: false,
         quota,
@@ -81,13 +85,15 @@ export async function GET() {
     }
 
     const { api_key, embeddings_api_key, ...safe } = data
-    const aiMode: AiMode = safe.ai_mode === 'byok' ? 'byok' : 'platform'
+    const aiMode: AiMode =
+      allowByok && safe.ai_mode === 'byok' ? 'byok' : 'platform'
     const shared = {
       configured: true,
       ai_mode: aiMode,
       platform_available: platformAvailable,
-      has_key: !!api_key,
-      has_embeddings_key: !!embeddings_api_key,
+      allow_byok: allowByok,
+      has_key: allowByok && !!api_key,
+      has_embeddings_key: allowByok && !!embeddings_api_key,
       system_prompt: safe.system_prompt,
       is_active: safe.is_active,
       auto_reply_enabled: safe.auto_reply_enabled,
@@ -146,6 +152,33 @@ export async function POST(request: Request) {
     }
     const aiMode: AiMode = rawMode === 'platform' ? 'platform' : 'byok'
 
+    // Plan policy (106): BYOK is Business-only. Fetch the live plan quota
+    // once; reuse it for the Business override check below.
+    const planQuota = await getAiPlanQuota(supabase, accountId)
+    const allowByok = planQuota.allow_byok === true
+    if (!allowByok) {
+      const byokFields = [
+        'provider',
+        'model',
+        'base_url',
+        'api_key',
+        'embeddings_api_key',
+        'embedding_model',
+        'embedding_dims',
+      ]
+      const attemptsByok =
+        aiMode !== 'platform' ||
+        byokFields.some((field) =>
+          Object.prototype.hasOwnProperty.call(body, field),
+        )
+      if (attemptsByok) {
+        return NextResponse.json(
+          { error: t('ai.byokNotAllowed'), code: 'byok_not_allowed' },
+          { status: 403 },
+        )
+      }
+    }
+
     // Per-account Business override of replies per conversation. Only
     // accepted while quota enforcement is on and the live plan is
     // Business (1..50 or null to clear). Validated before any provider
@@ -175,7 +208,6 @@ export async function POST(request: Request) {
       } else {
         return bad(t('ai.overrideInvalid'))
       }
-      const planQuota = await getAiPlanQuota(supabase, accountId)
       if (planQuota.plan_id !== 'business' || !planQuota.can_override) {
         return NextResponse.json(
           { error: t('ai.overrideNotAllowed') },
@@ -421,11 +453,22 @@ export async function POST(request: Request) {
     }
 
     if (existing) {
-      // Platform mode clears any stored BYOK chat key: the account is no
-      // longer using it (switching back to BYOK asks for it again).
+      // Platform mode clears the stored BYOK chat key. Plans without
+      // BYOK also purge any legacy embeddings key/model/dims (Business
+      // preserves its current behavior for embeddings).
       const patch =
         aiMode === 'platform'
-          ? { ...shared, api_key: null }
+          ? {
+              ...shared,
+              api_key: null,
+              ...(allowByok
+                ? {}
+                : {
+                    embeddings_api_key: null,
+                    embedding_model: null,
+                    embedding_dims: null,
+                  }),
+            }
           : encryptedKey
             ? { ...shared, api_key: encryptedKey }
             : shared
@@ -444,9 +487,19 @@ export async function POST(request: Request) {
       const { error: insErr } = await supabase.from('ai_configs').insert({
         account_id: accountId,
         created_by: userId,
-        // BYOK guarantees a key here; platform mode stores NULL.
-        api_key: aiMode === 'byok' ? encryptedKey : null,
         ...shared,
+        // BYOK guarantees a key here; platform mode stores NULL. Plans
+        // without BYOK also clear any stray embeddings material.
+        ...(aiMode === 'platform'
+          ? { api_key: null }
+          : { api_key: encryptedKey }),
+        ...(aiMode === 'platform' && !allowByok
+          ? {
+              embeddings_api_key: null,
+              embedding_model: null,
+              embedding_dims: null,
+            }
+          : {}),
       })
       if (insErr) {
         console.error('[ai/config POST] insert error:', insErr)

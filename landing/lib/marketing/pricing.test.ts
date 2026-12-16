@@ -36,6 +36,12 @@ function starterRow(overrides: Partial<PlanRow> = {}): PlanRow {
     ai_conversations_mo: 30,
     ai_messages_mo: null,
     ai_max_per_conversation: 10,
+    is_free: false,
+    allow_byok: false,
+    allow_ai_packs: true,
+    included_seats: 2,
+    extra_seat_price_cop_monthly: null,
+    extra_seat_price_cop_yearly: null,
     sort_order: 1,
     ...overrides,
   };
@@ -56,6 +62,12 @@ describe('toPricingTier', () => {
       aiMessagesMo: null,
       aiMaxPerConversation: 10,
       trialDays: TRIAL_DAYS.starter,
+      isFree: false,
+      allowByok: false,
+      allowAiPacks: true,
+      includedSeats: 2,
+      extraSeatPriceCopMonthly: null,
+      extraSeatPriceCopYearly: null,
       sortOrder: 1,
     });
   });
@@ -205,19 +217,72 @@ describe('catalogTiers (fallback sin DB)', () => {
     }
   });
 
-  it('incluye los límites IA de los planes aprobados (30/10, 100/10, null/10)', () => {
+  it('incluye los límites IA y flags de los 4 planes aprobados', () => {
     expect(
       catalogTiers().map((t) => [
         t.id,
         t.aiConversationsMo,
         t.aiMessagesMo,
         t.aiMaxPerConversation,
+        t.isFree,
+        t.allowByok,
+        t.allowAiPacks,
       ])
     ).toEqual([
-      ['starter', 30, null, 10],
-      ['pro', 100, null, 10],
-      ['business', null, 10_000, 10],
+      ['free', 5, null, 10, true, false, false],
+      ['starter', 30, null, 10, false, false, true],
+      ['pro', 100, null, 10, false, false, true],
+      ['business', null, 10_000, 10, false, true, false],
     ]);
+  });
+
+  it('mapea Free (is_free) y Business híbrido (2 asientos + extra)', () => {
+    const free = toPricingTier(
+      starterRow({
+        id: 'free',
+        name: 'Free',
+        price_cop_monthly: 0,
+        price_cop_yearly: 0,
+        modules: ['crm_ai'],
+        max_agents: 1,
+        max_conversations_mo: 50,
+        ai_conversations_mo: 5,
+        is_free: true,
+        allow_ai_packs: false,
+        included_seats: 1,
+        sort_order: 0,
+      })
+    );
+    expect(free).toMatchObject({
+      id: 'free',
+      isFree: true,
+      trialDays: 0,
+      includedSeats: 1,
+    });
+    const business = toPricingTier(
+      starterRow({
+        id: 'business',
+        name: 'Business',
+        modules: ['crm_ai', 'collections', 'scheduling', 'dian', 'parser'],
+        max_agents: null,
+        max_conversations_mo: null,
+        ai_conversations_mo: null,
+        ai_messages_mo: 10_000,
+        is_free: false,
+        allow_byok: true,
+        allow_ai_packs: false,
+        included_seats: 2,
+        extra_seat_price_cop_monthly: 69_000,
+        extra_seat_price_cop_yearly: 690_000,
+        sort_order: 3,
+      })
+    );
+    expect(business).toMatchObject({
+      allowByok: true,
+      includedSeats: 2,
+      extraSeatPriceCopMonthly: 69_000,
+      extraSeatPriceCopYearly: 690_000,
+    });
   });
 });
 
@@ -379,6 +444,12 @@ describe('planRowsSource (adaptador del cliente anon)', () => {
     expect(calls[1]).toContain('ai_conversations_mo');
     expect(calls[1]).toContain('ai_messages_mo');
     expect(calls[1]).toContain('ai_max_per_conversation');
+    expect(calls[1]).toContain('is_free');
+    expect(calls[1]).toContain('allow_byok');
+    expect(calls[1]).toContain('allow_ai_packs');
+    expect(calls[1]).toContain('included_seats');
+    expect(calls[1]).toContain('extra_seat_price_cop_monthly');
+    expect(calls[1]).toContain('extra_seat_price_cop_yearly');
     expect(calls).toContain('eq(is_active,true)');
     expect(calls).toContain('order(sort_order)');
   });

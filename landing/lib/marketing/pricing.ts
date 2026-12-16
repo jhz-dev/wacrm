@@ -37,6 +37,12 @@ export interface PlanRow {
   ai_conversations_mo: number | null;
   ai_messages_mo: number | null;
   ai_max_per_conversation: number | null;
+  is_free?: boolean | null;
+  allow_byok?: boolean | null;
+  allow_ai_packs?: boolean | null;
+  included_seats?: number | null;
+  extra_seat_price_cop_monthly?: number | null;
+  extra_seat_price_cop_yearly?: number | null;
   sort_order: number;
 }
 
@@ -58,8 +64,14 @@ export interface PricingTier {
   aiMessagesMo: number | null;
   /** Tope de respuestas por conversación; null defensivo. */
   aiMaxPerConversation: number | null;
-  /** 15 Starter / 20 Pro y Business (D3) — siempre del catálogo. */
+  /** 0 Free, 15 Starter, 20 Pro y Business — siempre del catálogo. */
   trialDays: number;
+  isFree: boolean;
+  allowByok: boolean;
+  allowAiPacks: boolean;
+  includedSeats: number;
+  extraSeatPriceCopMonthly: number | null;
+  extraSeatPriceCopYearly: number | null;
   sortOrder: number;
 }
 
@@ -88,6 +100,15 @@ export function toPricingTier(row: PlanRow): PricingTier | null {
     aiMessagesMo: finiteOrNull(row.ai_messages_mo),
     aiMaxPerConversation: finiteOrNull(row.ai_max_per_conversation),
     trialDays: TRIAL_DAYS[row.id],
+    isFree: row.is_free === true,
+    allowByok: row.allow_byok === true,
+    allowAiPacks: row.allow_ai_packs === true,
+    includedSeats:
+      finiteOrNull(row.included_seats) ??
+      finiteOrNull(row.max_agents) ??
+      1,
+    extraSeatPriceCopMonthly: finiteOrNull(row.extra_seat_price_cop_monthly),
+    extraSeatPriceCopYearly: finiteOrNull(row.extra_seat_price_cop_yearly),
     sortOrder: finiteOrNull(row.sort_order) ?? 0,
   };
 }
@@ -121,7 +142,13 @@ export function catalogTiers(): PricingTier[] {
     aiMessagesMo: plan.aiMessagesMo,
     aiMaxPerConversation: plan.aiMaxPerConversation,
     trialDays: TRIAL_DAYS[plan.id],
-    sortOrder: index + 1,
+    isFree: plan.isFree,
+    allowByok: plan.allowByok,
+    allowAiPacks: plan.allowAiPacks,
+    includedSeats: plan.includedSeats,
+    extraSeatPriceCopMonthly: plan.extraSeatPriceCopMonthly,
+    extraSeatPriceCopYearly: plan.extraSeatPriceCopYearly,
+    sortOrder: index,
   }));
 }
 
@@ -156,7 +183,7 @@ export interface PlanRowsClient {
 }
 
 const PLAN_COLUMNS =
-  'id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, sort_order';
+  'id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, is_free, allow_byok, allow_ai_packs, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly, sort_order';
 
 /**
  * Adaptador cliente → fuente. Cliente null (env ausente, ver

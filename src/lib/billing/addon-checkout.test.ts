@@ -48,6 +48,7 @@ function makeDb(overrides: Partial<FakeTables> = {}) {
         ai_conversations_mo: 30,
         ai_messages_mo: null,
         ai_max_per_conversation: 10,
+        allow_ai_packs: true,
       },
     ],
     ai_addon_packs: [
@@ -434,6 +435,7 @@ describe("runAddonCheckout — elegibilidad", () => {
           ai_conversations_mo: null,
           ai_messages_mo: 10000,
           ai_max_per_conversation: 10,
+          allow_ai_packs: false,
         },
       ],
     });
@@ -447,6 +449,31 @@ describe("runAddonCheckout — elegibilidad", () => {
     ).rejects.toMatchObject({
       status: 409,
       message: copy.addonNotApplicable,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("Free / allow_ai_packs false → 409 addonNotAllowedForPlan sin gateway", async () => {
+    const { db, tables } = makeDb({
+      plans: [
+        {
+          id: "free",
+          name: "Free",
+          modules: ["crm_ai"],
+          ai_conversations_mo: 5,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+          allow_ai_packs: false,
+        },
+      ],
+    });
+    tables.subscriptions[0] = { ...tables.subscriptions[0], plan_id: "free" };
+    const { gateway, calls } = makeGateway();
+    await expect(
+      runAddonCheckout({ ...BASE_ARGS, db: db as never, gateway }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: copy.addonNotAllowedForPlan,
     });
     expect(calls).toHaveLength(0);
   });

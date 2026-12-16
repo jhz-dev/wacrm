@@ -58,7 +58,8 @@ type Phase =
   | "approved"
   | "declined"
   | "pending"
-  | "error";
+  | "error"
+  | "free-not-needed";
 
 interface CheckoutConfig {
   configured: boolean;
@@ -120,8 +121,23 @@ function CheckoutPageInner() {
           : { plans: [] };
         if (cancelled) return;
         setConfig(cfg);
-        setPlans(plansData.plans ?? []);
-        setPhase(!cfg.configured ? "not-configured" : cfg.acceptance ? "form" : "config-error");
+        const loadedPlans = plansData.plans ?? [];
+        setPlans(loadedPlans);
+        const selectedId: PlanId = isPlanId(requestedPlan)
+          ? requestedPlan
+          : "starter";
+        const selectedPlan = loadedPlans.find((p) => p.id === selectedId);
+        const freeSelected =
+          selectedId === "free" || selectedPlan?.is_free === true;
+        setPhase(
+          freeSelected
+            ? "free-not-needed"
+            : !cfg.configured
+              ? "not-configured"
+              : !cfg.acceptance
+                ? "config-error"
+                : "form",
+        );
       } catch (err) {
         console.error("[checkout] config load failed:", err);
         if (!cancelled) setPhase("config-error");
@@ -210,6 +226,7 @@ function CheckoutPageInner() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (planId === "free" || plan?.is_free === true) return;
     if (!acceptTerms || !acceptHabeas || !config?.acceptance) {
       setError(t("checkout.mustAccept"));
       return;
@@ -308,6 +325,20 @@ function CheckoutPageInner() {
         </Card>
       )}
 
+      {phase === "free-not-needed" && (
+        <Card className="mt-6 border-emerald-800/30 bg-emerald-800/5">
+          <CardHeader>
+            <CardTitle>{t("checkout.freePlanTitle")}</CardTitle>
+            <CardDescription>{t("checkout.freePlanDesc")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/settings/billing">
+              <Button variant="outline">{t("checkout.backToBilling")}</Button>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
       {phase === "approved" && (
         <Card className="mt-6 border-emerald-800/30 bg-emerald-800/5">
           <CardHeader className="items-center text-center">
@@ -369,7 +400,11 @@ function CheckoutPageInner() {
         </Card>
       )}
 
-      {(phase === "form" || busy) && config?.configured && plan && (
+      {(phase === "form" || busy) &&
+        config?.configured &&
+        plan &&
+        planId !== "free" &&
+        plan.is_free !== true && (
         <Card className="mt-6">
           <CardHeader>
             <CardTitle className="text-base">

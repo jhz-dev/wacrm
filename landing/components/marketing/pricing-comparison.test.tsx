@@ -43,7 +43,7 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain('min-w-');
   });
 
-  it('compara los límites y el trial de los 3 planes', async () => {
+  it('compara los límites y el trial de los 4 planes', async () => {
     const html = await renderComparison();
     for (const row of [
       pricing.rows.seats,
@@ -54,9 +54,13 @@ describe('PricingComparison (tabla comparativa)', () => {
     ]) {
       expect(html).toContain(row);
     }
+    expect(html).toContain('1 team user');
     expect(html).toContain('2 team users');
-    expect(html).toContain('Unlimited users');
-    expect(html).toContain('1,000 WhatsApp conversations per month');
+    expect(html).toContain('5 team users');
+    expect(html).toContain('2 users included · additional $69.000/mo');
+    expect(html).toContain('50 WhatsApp conversations per month');
+    expect(html).toContain('200 WhatsApp conversations per month');
+    expect(html).toContain('500 WhatsApp conversations per month');
     expect(html).toContain('Unlimited WhatsApp conversations');
     expect(html).toContain('30 AI conversations per month');
     expect(html).toContain('100 AI conversations per month');
@@ -65,8 +69,10 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain(
       'Configurable replies per conversation (10 by default)'
     );
+    expect(html).toContain(pricing.freeForever);
     expect(html).toContain('15 days');
     expect(html).toContain('20 days');
+    expect(html).not.toContain('Unlimited users');
     expect(html).not.toMatch(/agents? included/i);
   });
 
@@ -85,8 +91,8 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain(pricing.comparisonIncluded);
     expect(html).toContain(pricing.comparisonNotIncluded);
     expect(html).toContain('aria-hidden="true"');
-    // 10 checks (2+3+5 módulos) y 5 X (3+2+0) en el catálogo espejo.
-    expect(html.split(`>${pricing.comparisonIncluded}<`)).toHaveLength(11);
-    expect(html.split(`>${pricing.comparisonNotIncluded}<`)).toHaveLength(6);
+    // 11 checks (1+2+3+5 módulos) y 9 X (4+3+2+0) en el catálogo espejo.
+    expect(html.split(`>${pricing.comparisonIncluded}<`)).toHaveLength(12);
+    expect(html.split(`>${pricing.comparisonNotIncluded}<`)).toHaveLength(10);
   });
 });

@@ -30,8 +30,8 @@ export function isModuleId(value: unknown): value is ModuleId {
   return typeof value === "string" && (MODULE_IDS as readonly string[]).includes(value);
 }
 
-/** Planes del catálogo — `plans.id` (061). */
-export const PLAN_IDS = ["starter", "pro", "business"] as const;
+/** Planes del catálogo — `plans.id` (061/106). */
+export const PLAN_IDS = ["free", "starter", "pro", "business"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
 export function isPlanId(value: unknown): value is PlanId {
@@ -94,7 +94,18 @@ export interface Plan {
   /** Tope de respuestas del bot por conversación (default por plan; Business
    *  puede sobrescribirlo por cuenta 1..50). */
   aiMaxPerConversation: number | null;
-  /** D3: 15 días Starter, 20 días Pro/Business. */
+  /** Free: suscripción activa rodante sin trial ni cobro (106). */
+  isFree: boolean;
+  /** BYOK (clave propia) permitido solo en Business (106). */
+  allowByok: boolean;
+  /** Packs IA one-time comprables (Starter/Pro; 106). */
+  allowAiPacks: boolean;
+  /** Asientos incluidos en el precio base (Business híbrido = 2). */
+  includedSeats: number;
+  /** Precio mensual/anual del asiento extra (NULL = no se venden asientos). */
+  extraSeatPriceCopMonthly: number | null;
+  extraSeatPriceCopYearly: number | null;
+  /** 0 Free, 15 Starter, 20 Pro/Business. */
   trialDays: number;
 }
 

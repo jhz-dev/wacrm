@@ -35,7 +35,9 @@ export function BillingAddonPacksCard({ addons }: { addons: AddonsPayload }) {
     disabledReason =
       addons.reason === "business_unlimited"
         ? t("buyDisabledBusiness")
-        : t("buyDisabledNoPlan");
+        : addons.reason === "packs_not_allowed"
+          ? t("buyDisabledPacksNotAllowed")
+          : t("buyDisabledNoPlan");
   }
 
   return (

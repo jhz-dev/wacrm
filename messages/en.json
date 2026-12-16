@@ -2426,7 +2426,8 @@
       "planPerConversationLimit": "Your {plan} plan allows up to {limit} replies per conversation; renews on the 1st of each month.",
       "planPerConversationLimitDesc": "This limit is set by your plan. Upgrade to change it.",
       "businessPerConversationLabel": "Max replies per conversation",
-      "businessPerConversationHint": "Between 1 and 50; default is 10."
+      "businessPerConversationHint": "Between 1 and 50; default is 10.",
+      "planIncludedNote": "Chatteo AI is included in your plan. Using your own key (BYOK) is available only on Business."
     },
     "aiKnowledge": {
       "loadFailed": "Failed to load knowledge base",
@@ -2526,7 +2527,9 @@
     "haveAccount": "Already have an account?",
     "signIn": "Sign in",
     "planLabel": "Choose your plan",
-    "planDesc": "Start with your free trial; you can switch plans anytime."
+    "planDesc": "Start free forever or try the paid plans; you can switch plans anytime.",
+    "freePrice": "Free",
+    "freeForever": "Free forever"
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Check your email",
@@ -3238,7 +3241,8 @@
       },
       "overrideNotAllowed": "Your plan does not allow configuring replies per conversation.",
       "overrideInvalid": "Max replies per conversation must be a whole number between 1 and 50.",
-      "overrideUnavailable": "Per-conversation limits can only be configured while AI quota enforcement is enabled."
+      "overrideUnavailable": "Per-conversation limits can only be configured while AI quota enforcement is enabled.",
+      "byokNotAllowed": "Your plan does not allow using your own AI key (BYOK). It is available only on Business."
     },
     "automations": {
       "copyName": "{name} (Copy)",
@@ -3583,7 +3587,20 @@
       "subscribe": "Subscribe",
       "currentPlanBadge": "Current plan",
       "payPlan": "Pay plan",
-      "activatePlan": "Activate plan"
+      "activatePlan": "Activate plan",
+      "freePlanPrice": "Free",
+      "freeForever": "Free forever",
+      "businessSeatsNote": "Includes {included} users · additional user {extra}/mo",
+      "businessYearlyNote": "{price}/year includes {included} users · additional {extra}/year",
+      "businessSeatsIncluded": "{included} users included",
+      "maxAiConversationsValue": "{max} AI conversations per month",
+      "maxAiConversationsUnlimited": "Unlimited AI conversations (fair use)",
+      "aiRepliesValue": "{max} replies per conversation",
+      "aiRepliesConfigurable": "Configurable replies per conversation ({default} by default)",
+      "byokIncluded": "Your own AI key (BYOK) available",
+      "aiPlatformIncluded": "Chatteo AI included in your plan",
+      "freePlanNoCheckout": "Free forever; no payment required.",
+      "maxAgentsValueOne": "1 team user included"
     },
     "checkoutErrors": {
       "planNotFound": "The chosen plan doesn't exist or is unavailable.",
@@ -3602,7 +3619,9 @@
       "purchaseInProgress": "A purchase for this pack is already in progress. Wait a few minutes and try again.",
       "purchaseNotFound": "The purchase doesn't exist, is no longer pending or has expired. Please start the purchase again.",
       "addonPacksDisabled": "AI pack purchases are disabled right now.",
-      "packNotFound": "The chosen pack doesn't exist or is unavailable."
+      "packNotFound": "The chosen pack doesn't exist or is unavailable.",
+      "freePlanNoCheckout": "The Free plan is free and does not require checkout.",
+      "addonNotAllowedForPlan": "AI packs are available only on the Starter and Pro plans."
     },
     "checkout": {
       "pageTitle": "Checkout",
@@ -3635,7 +3654,9 @@
       "mustAccept": "You must accept the terms and the personal data authorization to continue.",
       "tokenFailed": "Could not tokenize the card: {message}",
       "loadFailed": "Could not load the payment configuration.",
-      "expInvalid": "Check the expiry date (MM/YY format)."
+      "expInvalid": "Check the expiry date (MM/YY format).",
+      "freePlanTitle": "The Free plan does not require payment",
+      "freePlanDesc": "You can use Chatteo free forever, with no card or checkout. If you need more limits or modules, pick a paid plan from Billing."
     },
     "notifications": {
       "trialReminder": {
@@ -3677,7 +3698,8 @@
       "checkoutSuccessTitle": "Pack activated!",
       "checkoutSuccessDesc": "You now have {name} available until {date}. It is consumed after your plan quota.",
       "checkoutNotEligibleTitle": "This pack is not available for your account",
-      "checkoutNotEligibleDesc": "AI packs apply to plans with a monthly conversation quota (Starter or Pro) and an active subscription or unexpired trial. Previous packs remain visible in your usage."
+      "checkoutNotEligibleDesc": "AI packs apply to plans with a monthly conversation quota (Starter or Pro) and an active subscription or unexpired trial. Previous packs remain visible in your usage.",
+      "buyDisabledPacksNotAllowed": "AI packs are available only on the Starter and Pro plans."
     }
   },
   "Payments": {

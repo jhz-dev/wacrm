@@ -11,7 +11,28 @@ Chatteo supports two credential sources, resolved per account by
   platform key and never shares the platform circuit breaker.
 
 With `AI_PLATFORM_ENABLED` off/unset, the legacy BYOK-only behavior is
-unchanged.
+unchanged for BYOK-allowed plans.
+
+### Plan policy: BYOK is Business-only (migration 106)
+
+`plans.allow_byok` is true only for Business; Free, Starter and Pro are
+platform-only.
+
+- Runtime: `loadAiConfig` and `resolveEmbeddingsConfig` consult
+  `account_allows_byok(account_id)` (SECURITY DEFINER, service_role-only,
+  fail-closed) before using stored BYOK keys. When false, stored chat and
+  embeddings keys are ignored and never decrypted; platform config is used, or
+  `null` if platform AI is disabled. A Business account is the only way to get
+  `source: 'byok'`, and BYOK still never falls back to a platform key.
+- API: `GET /api/ai/config` returns `allow_byok` (top-level and in `quota`) and
+  reports `ai_mode: 'platform'` (with no BYOK fields and `has_*_key: false`)
+  when a stored row is BYOK but the plan disallows it. `POST /api/ai/config`
+  returns 403 `byok_not_allowed` for BYOK mode or any BYOK field on plans
+  without BYOK; platform saves clear stored BYOK columns. `POST /api/ai/test`
+  returns 403 before validating/decrypting for plans without BYOK.
+- UI: Settings → AI Assistant hides the BYOK mode/provider/model/base_url/key/
+  embeddings/test controls and shows that Chatteo AI is included in the plan;
+  Business keeps the advanced BYOK flow.
 
 ## Commercial architecture (defaults in code)
 

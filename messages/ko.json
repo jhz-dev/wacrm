@@ -2426,7 +2426,8 @@
       "planPerConversationLimit": "{plan} 요금제는 대화당 최대 {limit}개의 응답을 허용하며, 매월 1일에 갱신됩니다.",
       "planPerConversationLimitDesc": "이 한도는 요금제에 의해 설정됩니다. 변경하려면 요금제를 업그레이드하세요.",
       "businessPerConversationLabel": "대화당 최대 응답 수",
-      "businessPerConversationHint": "1~50 사이, 기본값은 10입니다."
+      "businessPerConversationHint": "1~50 사이, 기본값은 10입니다.",
+      "planIncludedNote": "Chatteo AI가 요금제에 포함되어 있습니다. 자체 키(BYOK) 사용은 Business 요금제에서만 가능합니다."
     },
     "aiKnowledge": {
       "loadFailed": "지식베이스를 불러오지 못했습니다",
@@ -2526,7 +2527,9 @@
     "haveAccount": "이미 계정이 있으신가요?",
     "signIn": "로그인",
     "planLabel": "플랜 선택",
-    "planDesc": "무료 체험으로 시작하세요. 플랜은 언제든지 변경할 수 있습니다."
+    "planDesc": "영원히 무료로 시작하거나 유료 요금제를 체험해 보세요. 언제든지 요금제를 변경할 수 있습니다.",
+    "freePrice": "무료",
+    "freeForever": "영원히 무료"
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "이메일을 확인하세요",
@@ -3238,7 +3241,8 @@
       },
       "overrideNotAllowed": "현재 요금제에서는 대화당 응답 수를 설정할 수 없습니다.",
       "overrideInvalid": "대화당 최대 응답 수는 1~50 사이의 정수여야 합니다.",
-      "overrideUnavailable": "대화당 최대 응답 수는 AI 할당량 적용이 활성화된 경우에만 설정할 수 있습니다."
+      "overrideUnavailable": "대화당 최대 응답 수는 AI 할당량 적용이 활성화된 경우에만 설정할 수 있습니다.",
+      "byokNotAllowed": "현재 요금제에서는 자체 AI 키(BYOK)를 사용할 수 없습니다. Business 요금제에서만 사용할 수 있습니다."
     },
     "automations": {
       "copyName": "{name} (복사본)",
@@ -3583,7 +3587,20 @@
       "subscribe": "구독하기",
       "currentPlanBadge": "현재 플랜",
       "payPlan": "결제하기",
-      "activatePlan": "플랜 활성화"
+      "activatePlan": "플랜 활성화",
+      "freePlanPrice": "무료",
+      "freeForever": "영원히 무료",
+      "businessSeatsNote": "{included}명 사용자 포함 · 추가 사용자 {extra}/월",
+      "businessYearlyNote": "{price}/년 {included}명 사용자 포함 · 추가 {extra}/년",
+      "businessSeatsIncluded": "{included}명 사용자 포함",
+      "maxAiConversationsValue": "월 {max}회 AI 대화",
+      "maxAiConversationsUnlimited": "무제한 AI 대화(공정 사용)",
+      "aiRepliesValue": "대화당 {max}개 답변",
+      "aiRepliesConfigurable": "대화당 답변 수 구성 가능(기본 {default}개)",
+      "byokIncluded": "자체 AI 키(BYOK) 사용 가능",
+      "aiPlatformIncluded": "요금제에 Chatteo AI 포함",
+      "freePlanNoCheckout": "영원히 무료이며 결제가 필요 없습니다.",
+      "maxAgentsValueOne": "팀 사용자 1명 포함"
     },
     "checkoutErrors": {
       "planNotFound": "선택한 플랜이 존재하지 않거나 사용할 수 없습니다.",
@@ -3602,7 +3619,9 @@
       "purchaseInProgress": "이 패키지의 구매가 이미 진행 중입니다. 몇 분 후에 다시 시도하세요.",
       "purchaseNotFound": "구매가 존재하지 않거나 더 이상 대기 중이 아니거나 만료되었습니다. 구매를 다시 시작하세요.",
       "addonPacksDisabled": "현재 AI 패키지 구매가 비활성화되어 있습니다.",
-      "packNotFound": "선택한 패키지가 존재하지 않거나 사용할 수 없습니다."
+      "packNotFound": "선택한 패키지가 존재하지 않거나 사용할 수 없습니다.",
+      "freePlanNoCheckout": "Free 요금제는 무료이며 결제가 필요 없습니다.",
+      "addonNotAllowedForPlan": "AI 팩은 Starter 및 Pro 요금제에서만 사용할 수 있습니다."
     },
     "checkout": {
       "pageTitle": "체크아웃",
@@ -3635,7 +3654,9 @@
       "mustAccept": "계속하려면 이용약관과 개인정보 처리에 동의해야 합니다.",
       "tokenFailed": "카드를 토큰화할 수 없습니다: {message}",
       "loadFailed": "결제 설정을 불러올 수 없습니다.",
-      "expInvalid": "만료일을 확인하세요 (MM/YY 형식)."
+      "expInvalid": "만료일을 확인하세요 (MM/YY 형식).",
+      "freePlanTitle": "Free 요금제는 결제가 필요 없습니다",
+      "freePlanDesc": "카드나 결제 없이 Chatteo를 영원히 무료로 사용할 수 있습니다. 더 많은 한도나 모듈이 필요하면 결제 설정에서 유료 요금제를 선택하세요."
     },
     "notifications": {
       "trialReminder": {
@@ -3677,7 +3698,8 @@
       "checkoutSuccessTitle": "패키지 활성화 완료!",
       "checkoutSuccessDesc": "{name}을(를) {date}까지 사용할 수 있습니다. 요금제 할당량 이후에 차감됩니다.",
       "checkoutNotEligibleTitle": "이 패키지는 계정에서 사용할 수 없습니다",
-      "checkoutNotEligibleDesc": "AI 패키지는 월간 대화 할당량이 있는 요금제(Starter 또는 Pro)와 활성 구독 또는 유효한 체험에 적용됩니다. 이전 패키지는 사용량에 계속 표시됩니다."
+      "checkoutNotEligibleDesc": "AI 패키지는 월간 대화 할당량이 있는 요금제(Starter 또는 Pro)와 활성 구독 또는 유효한 체험에 적용됩니다. 이전 패키지는 사용량에 계속 표시됩니다.",
+      "buyDisabledPacksNotAllowed": "AI 팩은 Starter 및 Pro 요금제에서만 사용할 수 있습니다."
     }
   },
   "Payments": {

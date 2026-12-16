@@ -37,7 +37,7 @@ export async function GET() {
     const { data, error } = await ctx.supabase
       .from("plans")
       .select(
-        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, sort_order",
+        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, is_free, allow_byok, allow_ai_packs, trial_days, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly, sort_order",
       )
       .eq("is_active", true)
       .order("sort_order");

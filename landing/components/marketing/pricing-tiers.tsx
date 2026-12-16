@@ -7,6 +7,7 @@ import {
   hasFairUse,
   localizePricingValues,
   tierLimitMessages,
+  trialMessage,
 } from '@/lib/marketing/pricing-format';
 import type { PricingTier } from '@/lib/marketing/pricing';
 
@@ -38,7 +39,7 @@ export async function PricingTiers({
 
   return (
     <div>
-      <div className="grid gap-6 md:grid-cols-3">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {tiers.map((tier) => {
           const featured = tier.id === 'pro';
           const titleClass = 'text-lg font-semibold text-[#065F46]';
@@ -62,22 +63,56 @@ export async function PricingTiers({
               ) : (
                 <h2 className={titleClass}>{tier.name}</h2>
               )}
-              <p className="mt-3 text-3xl font-extrabold tracking-tight text-[#065F46]">
-                {formatCop(tier.priceCopMonthly)}
-                <span className="text-sm font-medium text-[#92400E]">
-                  {t('pricing.perMonth')}
-                </span>
-              </p>
-              {tier.priceCopYearly != null ? (
-                <p className="mt-1 text-xs text-[#92400E]">
-                  {t('pricing.yearlyNote', {
-                    price: formatCop(tier.priceCopYearly),
-                  })}
+              {tier.isFree ? (
+                <p className="mt-3 text-3xl font-extrabold tracking-tight text-[#065F46]">
+                  {t('pricing.freePrice')}
                 </p>
+              ) : (
+                <>
+                  <p className="mt-3 text-3xl font-extrabold tracking-tight text-[#065F46]">
+                    {formatCop(tier.priceCopMonthly)}
+                    <span className="text-sm font-medium text-[#92400E]">
+                      {t('pricing.perMonth')}
+                    </span>
+                  </p>
+                  {tier.extraSeatPriceCopMonthly != null ? (
+                    <p className="mt-1 text-xs text-[#92400E]">
+                      {t('pricing.businessMonthlyNote', {
+                        included: tier.includedSeats,
+                        extra: formatCop(tier.extraSeatPriceCopMonthly),
+                      })}
+                    </p>
+                  ) : null}
+                </>
+              )}
+              {!tier.isFree && tier.priceCopYearly != null ? (
+                tier.extraSeatPriceCopYearly != null ? (
+                  <p className="mt-1 text-xs text-[#92400E]">
+                    {t('pricing.businessYearlyNote', {
+                      price: formatCop(tier.priceCopYearly),
+                      included: tier.includedSeats,
+                      extra: formatCop(tier.extraSeatPriceCopYearly),
+                    })}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-[#92400E]">
+                    {t('pricing.yearlyNote', {
+                      price: formatCop(tier.priceCopYearly),
+                    })}
+                  </p>
+                )
               ) : null}
-              <p className="mt-3 inline-flex w-fit rounded-full bg-[#D97706]/10 px-3 py-1 text-xs font-semibold text-[#92400E]">
-                {t('pricing.trialNote', { days: tier.trialDays })}
-              </p>
+              {(() => {
+                const trial = trialMessage(tier);
+                return (
+                  <p className="mt-3 inline-flex w-fit rounded-full bg-[#D97706]/10 px-3 py-1 text-xs font-semibold text-[#92400E]">
+                    {t(
+                      trial.key,
+                      localizePricingValues(trial.values, locale)
+                    )}
+                  </p>
+                );
+              })()}
 
               <p className="mt-6 text-xs font-semibold tracking-wide text-[#92400E] uppercase">
                 {t('pricing.modulesTitle')}
@@ -123,6 +158,11 @@ export async function PricingTiers({
       {hasFairUse(tiers) ? (
         <p className="mx-auto mt-6 max-w-2xl text-center text-xs leading-relaxed text-[#92400E]">
           {t('pricing.fairUseNote')}
+        </p>
+      ) : null}
+      {tiers.some((tier) => tier.allowByok) ? (
+        <p className="mx-auto mt-2 max-w-2xl text-center text-xs leading-relaxed text-[#92400E]">
+          {t('pricing.byokBusinessOnly')}
         </p>
       ) : null}
     </div>
