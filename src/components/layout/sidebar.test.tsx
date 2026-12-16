@@ -55,6 +55,32 @@ function render(ui: React.ReactNode): string {
   );
 }
 
+describe("Sidebar — link Facturación DIAN con gating fail-closed", () => {
+  it("oculta Facturación DIAN sin grant del módulo dian", () => {
+    h.grants = { scheduling: true, parser: true, dian: false };
+    const html = render(<Sidebar />);
+    expect(html).not.toContain('href="/facturacion"');
+    expect(html).not.toContain(esMessages.Sidebar.invoicesDian);
+    expect(html).toContain('href="/documentos"');
+  });
+
+  it("muestra Facturación DIAN cuando el módulo dian está contratado", () => {
+    h.grants = { scheduling: true, parser: false, dian: true };
+    const html = render(<Sidebar />);
+    expect(html).toContain('href="/facturacion"');
+    expect(html).toContain(esMessages.Sidebar.invoicesDian);
+    expect(html).not.toContain('href="/documentos"');
+  });
+});
+
+describe("Header — título de /facturacion", () => {
+  it("mapea /facturacion y su detalle a invoicesDian", () => {
+    expect(getPageTitleKey("/facturacion")).toBe("invoicesDian");
+    expect(getPageTitleKey("/facturacion/inv-1")).toBe("invoicesDian");
+    expect(esMessages.Header.invoicesDian).toBe(esMessages.Sidebar.invoicesDian);
+  });
+});
+
 describe("Sidebar — link Documentos con gating fail-closed", () => {
   it("oculta Documentos sin grant del módulo parser y mantiene el resto del nav", () => {
     h.grants = { scheduling: true, parser: false };

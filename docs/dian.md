@@ -97,8 +97,10 @@ secretos, ciphertext ni certificado.
   creación de borrador (totales 100% servidor, idempotency key →
   replay 200).
 - `GET/PATCH/DELETE /api/dian/invoices/[id]` — detalle con
-  items/events; edición sólo `draft` recalculando totales; delete sólo
-  `draft` admin+.
+  items/events más un resumen aditivo `config` (`status`,
+  `environment`, `legalName`, `nit`, `dv`; sin secretos) para la
+  vista previa de confirmación de roles `agent+`; edición sólo `draft`
+  recalculando totales; delete sólo `draft` admin+.
 - `POST /api/dian/invoices/[id]/confirm` (agent+, body
   `{ confirmed: true }`) — valida config/ambiente/cert/perfil/items/
   totales y llama la RPC atómica `dian_confirm_invoice`
@@ -202,12 +204,28 @@ secretos, ciphertext ni certificado.
   clientes, `retention_until` default +5 años; no existe endpoint para
   borrar documentos aceptados.
 
-## Límites del MVP (fuera de D3)
+## UI (D4)
 
-- UI `/settings/dian`, `/facturacion` y navegación/i18n quedan para D4.
+- `/settings/dian` (admin+, módulo `dian` + `DIAN_ENABLED`):
+  configuración fiscal/numeración/proveedor/credenciales enmascaradas,
+  certificado `.p12`, probar conexión, marcar lista y suspender.
+- `/facturacion` (viewer+ lectura; agent+ crear/editar/confirmar/
+  cancelar): listado con filtros/paginación y polling de estados
+  `queued/submitted`, alta de borrador con perfil fiscal del contacto.
+- `/facturacion/[id]`: detalle, edición de borrador, confirmación
+  explícita con checkbox obligatorio, CUFE/descargas XML/PDF, timeline,
+  retry/reconcile/cancel/delete según rol/estado.
+- Sidebar "Facturación DIAN" con `useModuleGrant('dian')`, enlace admin
+  a `/settings/dian` y `/facturacion` en `protectedPaths` del
+  middleware. i18n `Dian.*` + `Sidebar/Header.invoicesDian` en los 4
+  locales.
+
+## Límites del MVP (fuera de D3-D4)
+
 - Entrega WhatsApp/email, nota crédito y diálogos de envío quedan para
   D5 (`send_whatsapp`/`send_email` en el worker devuelven
-  `delivery_unavailable` hasta esa slice).
+  `delivery_unavailable` hasta esa slice). En la UI accepted se muestra
+  un aviso de próximamente sin botones que llamen endpoints ausentes.
 - RADIAN (030–034), POS, nómina, documento soporte, tool IA, API
   pública, auto-envío y enforcement de cupo quedan para D6.
 

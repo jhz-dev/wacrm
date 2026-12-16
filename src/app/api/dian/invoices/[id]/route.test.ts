@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   updateCalls: [] as Record<string, unknown>[],
   deleteCalls: [] as Record<string, unknown>[],
   updateError: null as Error | null,
+  config: null as Record<string, unknown> | null,
 }));
 
 vi.mock("next/server", () => ({
@@ -47,6 +48,14 @@ vi.mock("@/lib/billing/subscription", () => ({
 vi.mock("@/lib/automations/admin-client", () => ({
   supabaseAdmin: () => ({ tag: "admin-db" }),
 }));
+
+vi.mock("@/lib/dian/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/dian/config")>();
+  return {
+    ...actual,
+    getDianConfig: vi.fn(async () => h.config),
+  };
+});
 
 vi.mock("@/lib/dian/invoices", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/dian/invoices")>();
@@ -110,6 +119,14 @@ beforeEach(() => {
   h.updateCalls = [];
   h.deleteCalls = [];
   h.updateError = null;
+  h.config = {
+    status: "validated",
+    environment: "test",
+    legalName: "Emisor SAS",
+    nit: "900123456",
+    dv: "8",
+    providerToken: "must-not-leak",
+  };
 });
 
 describe("/api/dian/invoices/[id]", () => {
@@ -135,11 +152,26 @@ describe("/api/dian/invoices/[id]", () => {
     h.ctx = makeCtx("viewer", TEST_ACCOUNT_ID);
     const res = await (GET(req("GET"), params()) as unknown as Promise<Res>);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(h.detail);
+    expect(res.body).toEqual({
+      ...h.detail,
+      config: {
+        status: "validated",
+        environment: "test",
+        legalName: "Emisor SAS",
+        nit: "900123456",
+        dv: "8",
+      },
+    });
+    expect(JSON.stringify(res.body)).not.toContain("must-not-leak");
     expect(h.getCalls[0]).toEqual({
       accountId: TEST_ACCOUNT_ID,
       id: TEST_INVOICE_ID,
     });
+
+    h.config = null;
+    const noConfig = await (GET(req("GET"), params()) as unknown as Promise<Res>);
+    expect(noConfig.status).toBe(200);
+    expect(noConfig.body.config).toBeNull();
 
     h.detail = null;
     const missing = await (GET(req("GET"), params()) as unknown as Promise<Res>);
