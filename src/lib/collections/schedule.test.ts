@@ -12,11 +12,8 @@
  *  - vie 19:30 → sáb 08:00; sáb 15:01 → lun 07:00; dom → lun 07:00
  *    (los tres ejemplos del brief de la tarea).
  *  - preferredHour dentro/fuera de la ventana del día destino.
- *  - FESTIVO NO CONTEMPLADO: Fase 1 usa la ventana SEMANAL FIJA de la
- *    ley; los festivos colombianos (p. ej. lunes 8 de diciembre de
- *    2026, Inmaculada Concepción) se tratan como día hábil normal.
- *    Documentado como riesgo R5 del plan — el test de abajo fija esa
- *    decisión a propósito para que un cambio futuro sea explícito.
+ *  - FESTIVOS: los festivos colombianos cargados (holidays.ts, 2026–2027)
+ *    no tienen ventana legal; nextLegalSlot salta al siguiente día hábil.
  *  - Independencia del reloj local del server: mismos resultados con
  *    TZ del proceso en UTC+14 y UTC+5:30.
  */
@@ -54,9 +51,11 @@ const SUN_12_00 = new Date("2026-12-13T17:00:00.000Z"); // dom 12:00
 const MON_06_59 = new Date("2026-12-14T11:59:00.000Z"); // lun 06:59
 const MON_07_00 = new Date("2026-12-14T12:00:00.000Z"); // lun 07:00
 
-// Festivo colombiano NO contemplado en Fase 1 (riesgo R5):
-// lunes 8 de diciembre de 2026 = Inmaculada Concepción.
+// Festivo colombiano: lunes 8 de diciembre de 2026 = Inmaculada Concepción.
 const HOLIDAY_MON_10_00 = new Date("2026-12-08T15:00:00.000Z"); // lun 10:00
+// Festivo trasladado: lunes 12 de enero de 2026 = Reyes Magos.
+const HOLIDAY_REYES_10_00 = new Date("2026-01-12T15:00:00.000Z"); // lun 10:00
+const TUE_AFTER_REYES_07_00 = new Date("2026-01-13T12:00:00.000Z"); // mar 07:00
 
 describe("COLLECTIONS_TIMEZONE", () => {
   it("está fijada explícitamente a America/Bogota (Fase 1: hora del deudor = Colombia)", () => {
@@ -91,12 +90,22 @@ describe("isWithinLegalWindow", () => {
     }
   });
 
-  it("FESTIVO NO CONTEMPLADO (riesgo R5): el lunes 8-dic-2026 (Inmaculada Concepción, festivo en Colombia) se trata como lunes hábil — Fase 1 usa la ventana semanal FIJA", () => {
-    // Decisión deliberada: la Fase 1 implementa SOLO la ventana semanal
-    // de la Ley 2300 (lun-vie 7-19, sáb 8-15). El calendario de festivos
-    // colombianos queda documentado como riesgo R5 del plan; si este
-    // test cambia, el cambio debe ser explícito (soporte de festivos).
-    expect(isWithinLegalWindow(HOLIDAY_MON_10_00)).toBe(true);
+  it("FESTIVO colombiano: el lunes 8-dic-2026 (Inmaculada Concepción) no tiene ventana legal", () => {
+    expect(isWithinLegalWindow(HOLIDAY_MON_10_00)).toBe(false);
+    // Barrido horario del festivo completo: ningún instante es legal.
+    for (let hour = 0; hour < 24; hour++) {
+      const at = new Date(Date.UTC(2026, 11, 8, hour + 5, 30));
+      expect(isWithinLegalWindow(at), `festivo ${hour}:30 Bogotá`).toBe(false);
+    }
+  });
+
+  it("festivo trasladado (lunes 12-ene-2026, Reyes) tampoco tiene ventana legal", () => {
+    expect(isWithinLegalWindow(HOLIDAY_REYES_10_00)).toBe(false);
+  });
+
+  it("una zona distinta de America/Bogota no aplica festivos colombianos", () => {
+    // Misma fecha/hora de pared en UTC: fuera de festivos CO.
+    expect(isWithinLegalWindow(new Date("2026-12-08T15:00:00.000Z"), "UTC")).toBe(true);
   });
 
   it("fecha inválida → false (función total, no lanza)", () => {
@@ -120,6 +129,28 @@ describe("nextLegalSlot", () => {
 
   it("ejemplo del brief: domingo → lun 07:00", () => {
     expect(nextLegalSlot(SUN_12_00).toISOString()).toBe(MON_07_00.toISOString());
+  });
+
+  it("festivo lunes 8-dic-2026 10:00 → martes 9-dic 07:00", () => {
+    expect(nextLegalSlot(HOLIDAY_MON_10_00).toISOString()).toBe(
+      "2026-12-09T12:00:00.000Z",
+    );
+  });
+
+  it("festivo lunes 12-ene-2026 con preferredHour 9 → martes 13-ene 09:00", () => {
+    expect(nextLegalSlot(HOLIDAY_REYES_10_00, 9).toISOString()).toBe(
+      "2026-01-13T14:00:00.000Z",
+    );
+    expect(nextLegalSlot(HOLIDAY_REYES_10_00).toISOString()).toBe(
+      TUE_AFTER_REYES_07_00.toISOString(),
+    );
+  });
+
+  it("festivo viernes 3-abr-2026 (Viernes Santo) → sábado 4-abr 09:00 (sábado no es festivo)", () => {
+    const goodFriday = new Date("2026-04-03T15:00:00.000Z"); // vie 10:00 Bogotá
+    expect(nextLegalSlot(goodFriday, 9).toISOString()).toBe(
+      "2026-04-04T14:00:00.000Z", // sáb 09:00 Bogotá
+    );
   });
 
   it("cierre exacto mié 19:00 → jue 07:00", () => {

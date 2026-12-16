@@ -190,6 +190,30 @@ export async function resumePendingExecution(pending: {
     return
   }
 
+  // Runtime guard de cobranza: los recordatorios de collections se
+  // materializan como automations time_based ancladas al deal en
+  // trigger_config (source='collections_reminder', deal_id, reminder).
+  // Si el deal cambió a won/lost o fue borrado entre la programación y
+  // el drenaje (y la cancelación best-effort no llegó a correr), NO se
+  // envía el mensaje: se expira el pending y se desactiva la automation.
+  const collectionsGuard = await checkCollectionsReminderDeal(
+    db,
+    automation as Automation,
+  )
+  if (!collectionsGuard.allowed) {
+    await markPending(pending.id, 'expired')
+    await deactivateCollectionsReminderAutomation(
+      db,
+      automation as Automation,
+      collectionsGuard.reason,
+    )
+    await setLogError(
+      pending.log_id,
+      `collections reminder skipped: ${collectionsGuard.reason}`,
+    )
+    return
+  }
+
   try {
     const resumePoint = await resolveResumePoint(pending, pending.automation_id)
     if (!resumePoint) {
@@ -209,6 +233,77 @@ export async function resumePendingExecution(pending: {
   } catch (err) {
     console.error('[automations] resume failed:', err)
     await markPending(pending.id, 'failed')
+  }
+}
+
+/**
+ * Guard de runtime para recordatorios de cobranza (`collections_reminder`).
+ * Otras automations no se tocan (allowed: true sin queries).
+ */
+async function checkCollectionsReminderDeal(
+  db: ReturnType<typeof supabaseAdmin>,
+  automation: Automation,
+): Promise<{ allowed: true } | { allowed: false; reason: string }> {
+  const cfg = automation.trigger_config as
+    | { source?: unknown; deal_id?: unknown }
+    | null
+    | undefined
+  if (!cfg || cfg.source !== 'collections_reminder') return { allowed: true }
+  const dealId = typeof cfg.deal_id === 'string' && cfg.deal_id ? cfg.deal_id : null
+  if (!dealId) return { allowed: false, reason: 'deal_missing' }
+  try {
+    const { data, error } = await db
+      .from('deals')
+      .select('id, status')
+      .eq('id', dealId)
+      .eq('account_id', automation.account_id)
+      .maybeSingle()
+    if (error) {
+      console.error('[automations] collections deal guard lookup failed:', error.message)
+      return { allowed: false, reason: 'deal_lookup_failed' }
+    }
+    if (!data) return { allowed: false, reason: 'deal_deleted' }
+    const status = (data as { status?: unknown }).status
+    if (status === 'won') return { allowed: false, reason: 'deal_won' }
+    if (status === 'lost') return { allowed: false, reason: 'deal_lost' }
+    return { allowed: true }
+  } catch (err) {
+    console.error(
+      '[automations] collections deal guard threw:',
+      err instanceof Error ? err.message : err,
+    )
+    return { allowed: false, reason: 'deal_lookup_failed' }
+  }
+}
+
+async function deactivateCollectionsReminderAutomation(
+  db: ReturnType<typeof supabaseAdmin>,
+  automation: Automation,
+  reason: string,
+): Promise<void> {
+  try {
+    const cfg =
+      (automation.trigger_config as Record<string, unknown> | null | undefined) ?? {}
+    const { error } = await db
+      .from('automations')
+      .update({
+        is_active: false,
+        trigger_config: {
+          ...cfg,
+          canceled: reason,
+          canceled_at: new Date().toISOString(),
+        },
+      })
+      .eq('id', automation.id)
+      .eq('account_id', automation.account_id)
+    if (error) {
+      console.error('[automations] collections reminder deactivate failed:', error.message)
+    }
+  } catch (err) {
+    console.error(
+      '[automations] collections reminder deactivate threw:',
+      err instanceof Error ? err.message : err,
+    )
   }
 }
 

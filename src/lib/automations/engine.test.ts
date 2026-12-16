@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
     pendingUpdateError: null as { message: string } | null,
     pendingInsertError: null as { message: string } | null,
     pendingInsertErrorsOnce: [] as { message: string; code?: string }[],
+    deals: [] as Record<string, unknown>[],
   },
 }));
 
@@ -107,9 +108,18 @@ vi.mock("./admin-client", () => {
     if (table === "automations") {
       // The dispatch list query (no id filter) keeps returning every row,
       // as it always has; a by-id lookup (resume) gets the matching row.
+      if (type === "update") {
+        const hit = state.automations.filter((r) => matches(r, ops.filters));
+        hit.forEach((r) => Object.assign(r, ops.payload as Record<string, unknown>));
+        return { data: one(hit), error: null };
+      }
       const byId = ops.filters.some(([, k]) => k === "id");
       if (!byId) return { data: state.automations, error: null };
       return { data: one(state.automations.filter((r) => matches(r, ops.filters))), error: null };
+    }
+    if (table === "deals") {
+      const hit = state.deals.filter((r) => matches(r, ops.filters));
+      return { data: one(hit), error: null };
     }
     if (table === "automation_logs") {
       if (type === "insert") {
@@ -208,6 +218,7 @@ beforeEach(() => {
   h.state.pendingUpdateError = null;
   h.state.pendingInsertError = null;
   h.state.pendingInsertErrorsOnce = [];
+  h.state.deals = [];
   vi.clearAllMocks();
 });
 
@@ -579,6 +590,161 @@ describe("triggerMatches — time_based", () => {
     expect(triggerMatches(automation("first_inbound_message"), {})).toBe(true);
     expect(triggerMatches(automation("new_contact_created"), {})).toBe(true);
     expect(triggerMatches(automation("conversation_assigned"), { agent_id: "u9" })).toBe(true);
+  });
+});
+
+describe("collections reminder runtime guard (deal won/lost/deleted)", () => {
+  function seedCollectionPending(dealStatus: string | null) {
+    h.state.ownedConversation = { id: "conv-col" };
+    h.state.deals =
+      dealStatus === null
+        ? []
+        : [{ id: "deal-col", account_id: ACCOUNT, status: dealStatus }];
+    h.state.automations = [
+      {
+        id: "auto-col",
+        account_id: ACCOUNT,
+        user_id: "u1",
+        name: "Cobranza",
+        trigger_type: "time_based",
+        trigger_config: {
+          source: "collections_reminder",
+          deal_id: "deal-col",
+          reminder: "pre_due",
+          schedule: "2026-12-14T14:00:00.000Z",
+          timezone: "America/Bogota",
+        },
+        is_active: true,
+        execution_count: 0,
+        created_at: "",
+        updated_at: "",
+      },
+    ];
+    h.state.steps = [
+      {
+        id: "s-col",
+        automation_id: "auto-col",
+        step_type: "send_message",
+        position: 0,
+        parent_step_id: null,
+        branch: null,
+        step_config: { text: "Recordatorio" },
+      },
+    ];
+    h.state.pending = [
+      {
+        id: "p-col",
+        automation_id: "auto-col",
+        account_id: ACCOUNT,
+        user_id: "u1",
+        contact_id: "c1",
+        log_id: null,
+        parent_step_id: null,
+        branch: null,
+        parked_step_id: null,
+        next_step_position: 0,
+        context: { conversation_id: "conv-col" },
+        status: "pending",
+        run_at: "2026-12-14T14:00:00.000Z",
+      },
+    ];
+  }
+
+  function resumeCol() {
+    const row = h.state.pending[0];
+    return resumePendingExecution({
+      id: row.id as string,
+      automation_id: row.automation_id as string,
+      account_id: ACCOUNT,
+      user_id: "u1",
+      contact_id: "c1",
+      log_id: null,
+      parent_step_id: null,
+      branch: null,
+      next_step_position: 0,
+      parked_step_id: null,
+      context: (row.context as Record<string, unknown>) ?? {},
+    });
+  }
+
+  it.each([
+    ["won", "deal_won"],
+    ["lost", "deal_lost"],
+  ])("deal %s → no envía, expira pending y desactiva la automation", async (status, reason) => {
+    seedCollectionPending(status);
+    await resumeCol();
+    expect(engineSendText).not.toHaveBeenCalled();
+    expect(h.state.pending[0].status).toBe("expired");
+    const auto = h.state.automations[0] as Record<string, unknown>;
+    expect(auto.is_active).toBe(false);
+    const cfg = auto.trigger_config as Record<string, unknown>;
+    expect(cfg.canceled).toBe(reason);
+  });
+
+  it("deal borrado → no envía y expira pending", async () => {
+    seedCollectionPending(null);
+    await resumeCol();
+    expect(engineSendText).not.toHaveBeenCalled();
+    expect(h.state.pending[0].status).toBe("expired");
+    expect((h.state.automations[0] as Record<string, unknown>).is_active).toBe(false);
+  });
+
+  it("deal open → envía normal y completa el pending", async () => {
+    seedCollectionPending("open");
+    await resumeCol();
+    expect(engineSendText).toHaveBeenCalledTimes(1);
+    expect(h.state.pending[0].status).toBe("done");
+    expect((h.state.automations[0] as Record<string, unknown>).is_active).toBe(true);
+  });
+
+  it("automations que NO son collections no consultan deals ni se bloquean", async () => {
+    h.state.ownedConversation = { id: "conv-col" };
+    h.state.automations = [
+      {
+        id: "auto-plain",
+        account_id: ACCOUNT,
+        user_id: "u1",
+        name: "plain",
+        trigger_type: "time_based",
+        trigger_config: { schedule: "2026-12-14T14:00:00.000Z" },
+        is_active: true,
+        execution_count: 0,
+        created_at: "",
+        updated_at: "",
+      },
+    ];
+    h.state.steps = [
+      {
+        id: "s-plain",
+        automation_id: "auto-plain",
+        step_type: "send_message",
+        position: 0,
+        parent_step_id: null,
+        branch: null,
+        step_config: { text: "Hola" },
+      },
+    ];
+    h.state.pending = [
+      {
+        id: "p-plain",
+        automation_id: "auto-plain",
+        account_id: ACCOUNT,
+        user_id: "u1",
+        contact_id: "c1",
+        log_id: null,
+        parent_step_id: null,
+        branch: null,
+        parked_step_id: null,
+        next_step_position: 0,
+        context: { conversation_id: "conv-col" },
+        status: "pending",
+        run_at: "2026-12-14T14:00:00.000Z",
+      },
+    ];
+    h.state.deals = [];
+    await resumeCol();
+    expect(engineSendText).toHaveBeenCalledTimes(1);
+    expect(h.state.pending[0].status).toBe("done");
   });
 });
 

@@ -28,12 +28,11 @@
 // Escritura admin-only: espejo de la RLS de `payment_links` (065),
 // fallando en claro (403) antes que con un error críptico de RLS.
 //
-// Decisión pendiente de producto (expiresAt): los links se crean SIN
-// expiración — quedan abiertos indefinidamente y no hay cancelación
-// local. Cuando producto defina la política de vencimiento, agregar
-// `expiresAt` al createPaymentLink y extender el ciclo de vida de
-// `status` (open | expired | canceled | paid) con su reconciliación
-// por webhook.
+// Ciclo de vida local (migración 105): los links nacen con
+// `expires_at` (30 días por defecto, también enviado a Wompi) y pueden
+// cancelarse localmente vía POST /api/wompi/payment-links/[id]/cancel.
+// Estados app-managed: open | paid | expired | cancelled. GET aplica
+// expiración perezosa antes de responder.
 // ============================================================
 
 import { NextResponse } from "next/server";
@@ -41,6 +40,11 @@ import { NextResponse } from "next/server";
 import { ForbiddenError, toErrorResponse, type AccountContext } from "@/lib/auth/account";
 import { hasMinRole } from "@/lib/auth/roles";
 import { requireModule } from "@/lib/billing/require-module";
+import {
+  expireOverduePaymentLinks,
+  getEffectivePaymentLinkStatus,
+  type PaymentLinkLifecycleRow,
+} from "@/lib/collections/lifecycle";
 import {
   buildLinkSku,
   createCollectionLink,
@@ -169,6 +173,8 @@ export async function POST(request: Request) {
           url: result.url,
           gatewayLinkId: result.gatewayLinkId,
           sent: result.sent,
+          expiresAt: result.expiresAt ?? null,
+          status: "open",
         },
         // 201 creación nueva; 200 replay idempotente (request_id, 067).
         { status: result.status === "created" ? 201 : 200 },
@@ -209,7 +215,7 @@ export async function GET(request: Request) {
     const { data, error } = await ctx.supabase
       .from("payment_links")
       .select(
-        "id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status, paid_at, sent_at, created_at",
+        "id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status, paid_at, sent_at, expires_at, cancelled_at, created_at",
       )
       .eq("account_id", ctx.accountId)
       .order("created_at", { ascending: false })
@@ -220,10 +226,27 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: t("loadFailed") }, { status: 500 });
     }
 
-    const rows = data ?? [];
-    const hasMore = rows.length > limit;
+    const now = new Date();
+    const pageRows = (data ?? []) as Array<Record<string, unknown>>;
+    const hasMore = pageRows.length > limit;
+    const rows = hasMore ? pageRows.slice(0, limit) : pageRows;
+    // Expiración perezosa: marca open vencidos y reporta estado efectivo
+    // aunque el update no haya podido aplicarse (p. ej. viewer).
+    await expireOverduePaymentLinks(
+      ctx.supabase,
+      ctx.accountId,
+      rows as PaymentLinkLifecycleRow[],
+      now,
+    );
+    const links = rows.map((row) => ({
+      ...row,
+      status: getEffectivePaymentLinkStatus(
+        row as PaymentLinkLifecycleRow,
+        now,
+      ),
+    }));
     return NextResponse.json({
-      links: hasMore ? rows.slice(0, limit) : rows,
+      links,
       limit,
       offset,
       hasMore,

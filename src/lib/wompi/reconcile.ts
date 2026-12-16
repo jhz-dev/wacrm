@@ -29,8 +29,10 @@
 //      VOIDED sobre un link ya pagado → log CRÍTICO: `paid` no se
 //      pisa (espejo de la regla de invoice voidada del flujo de
 //      suscripciones); requiere revisión manual. APPROVED sobre un
-//      estado terminal NO-paid (canceled/expired) → log CRÍTICO:
-//      plata entrando sobre un link que el negocio ya cerró.
+//      estado terminal NO-paid (canceled/expired) → log CRÍTICO +
+//      notificación in-app `payment_link_late_paid` al owner: plata
+//      entrando sobre un link que el negocio ya cerró, no se pierde
+//      en silencio (requiere reembolso o reapertura manual).
 //
 // Runbook (T6.4) — dos marcas greppables para re-proceso manual:
 //   - `LEDGER_INSERT_FAILED`: el INSERT a wompi_events falló y el
@@ -307,6 +309,10 @@ async function approveLink(
       console.error(
         `[wompi webhook][BYOA][CRÍTICO] APPROVED (txn ${String(txn.id)}) sobre link ${link.id} en estado TERMINAL '${link.status}' (cuenta ${link.account_id}) — no se marca paid; requiere revisión manual (reembolso o reapertura)`
       );
+      // No perder la plata en silencio: alerta in-app al owner con el
+      // monto y nombre del link para que revise en Wompi (reembolso o
+      // reapertura manual). Best-effort: nunca revierte ni bloquea.
+      await notifyBusinessLate(db, link);
     }
     return;
   }
@@ -463,6 +469,47 @@ async function notifyPayer(db: Db, link: ByoaLinkRow): Promise<string | null> {
       })
     );
     return conversationId;
+  }
+}
+
+/** Alerta in-app de pago tardío sobre link cancelled/expired: plata
+ *  real que llegó cuando el negocio ya había cerrado el link. El link NO
+ *  se marca paid; el owner decide reembolso/reapertura con este aviso. */
+async function notifyBusinessLate(db: Db, link: ByoaLinkRow): Promise<void> {
+  try {
+    const { data: account } = await db
+      .from('accounts')
+      .select('owner_user_id')
+      .eq('id', link.account_id)
+      .maybeSingle();
+    const ownerId = (account as { owner_user_id?: string } | null)
+      ?.owner_user_id;
+    if (!ownerId) {
+      console.log(
+        `[wompi webhook][BYOA] cuenta ${link.account_id} sin owner — alerta de pago tardío omitida (link ${link.id})`
+      );
+      return;
+    }
+    const amount = formatCop(link.amount_cents / 100);
+    const { error } = await db.from('notifications').insert({
+      account_id: link.account_id,
+      user_id: ownerId,
+      type: 'payment_link_late_paid',
+      title: t('lateTitle'),
+      body: t('lateBody', { name: link.name, amount }),
+      contact_id: link.contact_id,
+    });
+    if (error) {
+      console.error(
+        `[wompi webhook][BYOA] alerta de pago tardío falló (link ${link.id}):`,
+        error
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[wompi webhook][BYOA] alerta de pago tardío lanzó (link ${link.id}):`,
+      err
+    );
   }
 }
 

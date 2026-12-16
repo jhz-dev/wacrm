@@ -3760,11 +3760,15 @@
       "loadFailed": "We could not load the payment links",
       "linkDescription": "Payment for {name}",
       "chatMessage": "Here is your payment link: {url}",
-      "appointmentNotFound": "The appointment does not exist in this account."
+      "appointmentNotFound": "The appointment does not exist in this account.",
+      "linkNotFound": "Payment link not found or does not belong to your account",
+      "linkNotOpen": "This payment link is no longer open"
     },
     "webhook": {
       "paidTitle": "Payment received",
-      "paidBody": "Payment link {name} was paid: {amount}."
+      "paidBody": "Payment link {name} was paid: {amount}.",
+      "lateTitle": "Late payment on closed link",
+      "lateBody": "A payment of {amount} arrived for payment link \"{name}\", which was already cancelled or expired. It was not reconciled automatically; check Wompi to decide whether to refund or reopen it."
     },
     "panel": {
       "title": "Collect",
@@ -3780,7 +3784,17 @@
       "copy": "Copy link",
       "createFailed": "We could not create the payment link",
       "cancel": "Cancel",
-      "invalidAmount": "Enter a valid amount greater than zero"
+      "invalidAmount": "Enter a valid amount greater than zero",
+      "linksTitle": "Payment links",
+      "statusOpen": "Open",
+      "statusPaid": "Paid",
+      "statusExpired": "Expired",
+      "statusCancelled": "Cancelled",
+      "expiresAt": "Expires {date}",
+      "cancelLink": "Cancel link",
+      "cancelling": "Cancelling…",
+      "cancelLinkFailed": "We could not cancel the payment link",
+      "linkCancelled": "Payment link cancelled"
     },
     "reminders": {
       "names": {

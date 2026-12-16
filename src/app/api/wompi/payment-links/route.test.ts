@@ -119,6 +119,7 @@ type Res = {
     url?: string;
     gatewayLinkId?: string;
     sent?: boolean;
+    expiresAt?: string | null;
     links?: Record<string, unknown>[];
     hasMore?: boolean;
     limit?: number;
@@ -725,5 +726,92 @@ describe("/api/wompi/payment-links — rate limit de ruta de dinero (T6.2)", () 
     const limited = await get();
     expect(limited.status).toBe(429);
     expect(String(limited.headers?.["Retry-After"])).toMatch(/^\d+$/);
+  });
+});
+
+describe("payment links — lifecycle/expiry (migración 105)", () => {
+  const link = (id: string, account = "acc-1", createdAt = "2026-12-01") => ({
+    id,
+    account_id: account,
+    contact_id: "c-1",
+    deal_id: null,
+    gateway_link_id: `wlink-${id}`,
+    name: `Link ${id}`,
+    amount_cents: 1000,
+    currency: "COP",
+    status: "open",
+    paid_at: null,
+    created_at: createdAt,
+  });
+
+  it("POST: crea con expires_at a 30 días y envía expiresAt a Wompi", async () => {
+    const before = Date.now();
+    const res = await post(VALID_BODY);
+    expect(res.status).toBe(201);
+    const input = h.createLinkInputs[0];
+    expect(typeof input.expiresAt).toBe("string");
+    const wompiExpiry = new Date(String(input.expiresAt)).getTime();
+    expect(wompiExpiry).toBeGreaterThanOrEqual(before + 30 * 86_400_000 - 5_000);
+    expect(wompiExpiry).toBeLessThanOrEqual(Date.now() + 30 * 86_400_000 + 5_000);
+    const row = tables.payment_links[0] as Record<string, unknown>;
+    expect(row.expires_at).toBe(input.expiresAt);
+    expect(res.body.expiresAt).toBe(input.expiresAt);
+  });
+
+  it("GET: un link open vencido se marca expired y la respuesta reporta expired", async () => {
+    const expired = {
+      ...link("l-exp"),
+      expires_at: "2020-01-01T00:00:00.000Z",
+      cancelled_at: null,
+    };
+    const stillOpen = {
+      ...link("l-open"),
+      expires_at: "2099-01-01T00:00:00.000Z",
+      cancelled_at: null,
+    };
+    const cancelled = {
+      ...link("l-cancel"),
+      status: "cancelled",
+      expires_at: "2020-01-01T00:00:00.000Z",
+      cancelled_at: "2026-12-02T00:00:00.000Z",
+    };
+    setCtx("admin", setupDb([expired, stillOpen, cancelled]));
+    const res = await get();
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(
+      (res.body.links ?? []).map((l) => [l.id, l.status]),
+    );
+    expect(byId["l-exp"]).toBe("expired");
+    expect(byId["l-open"]).toBe("open");
+    expect(byId["l-cancel"]).toBe("cancelled");
+    // Persistido en DB por el admin.
+    expect(
+      (tables.payment_links.find((l) => l.id === "l-exp") as Record<string, unknown>)
+        .status,
+    ).toBe("expired");
+    expect(
+      (tables.payment_links.find((l) => l.id === "l-cancel") as Record<string, unknown>)
+        .status,
+    ).toBe("cancelled");
+  });
+
+  it("GET: expone expires_at, cancelled_at y status en el payload", async () => {
+    setCtx(
+      "admin",
+      setupDb([
+        {
+          ...link("l-1"),
+          expires_at: "2099-01-01T00:00:00.000Z",
+          cancelled_at: null,
+        },
+      ]),
+    );
+    const res = await get();
+    expect(res.body.links?.[0]).toMatchObject({
+      id: "l-1",
+      status: "open",
+      expires_at: "2099-01-01T00:00:00.000Z",
+      cancelled_at: null,
+    });
   });
 });

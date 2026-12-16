@@ -150,6 +150,81 @@ export function derivePaymentLinkRequestId(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+interface DealCandidate {
+  id?: unknown
+  title?: unknown
+  status?: unknown
+  expected_close_date?: unknown
+  conversation_id?: unknown
+  created_at?: unknown
+}
+
+function dealTimestamp(row: DealCandidate): number {
+  const raw = typeof row.created_at === 'string' ? row.created_at : ''
+  const ms = Date.parse(raw)
+  return Number.isFinite(ms) ? ms : 0
+}
+
+/**
+ * Resuelve el deal abierto del contacto para asociar el link creado por
+ * la IA (y así programar recordatorios si el deal tiene fecha).
+ *
+ * Preferencia determinística, SIEMPRE acotada a la cuenta + contacto:
+ *   1. deals `status='open'` con `expected_close_date` presente
+ *   2. título `Lead WhatsApp` (el deal de lead del bot)
+ *   3. mismo `conversation_id` del turno
+ *   4. más reciente por `created_at`
+ *
+ * Solo devuelve el id; no expone datos de otros deals al modelo. Un
+ * error de DB o un fake sin query builder → null (el link se crea
+ * igual, sin deal). La tenancy se revalida de todos modos en
+ * createCollectionLink (deal debe pertenecer a la cuenta Y al contacto).
+ */
+export async function resolvePaymentLinkDealId(
+  db: SupabaseClient,
+  args: { accountId: string; contactId: string; conversationId: string },
+): Promise<string | null> {
+  try {
+    const query = db
+      ?.from?.('deals')
+      ?.select('id, title, status, expected_close_date, conversation_id, created_at')
+      ?.eq('account_id', args.accountId)
+      ?.eq('contact_id', args.contactId)
+      ?.eq('status', 'open')
+      ?.order('created_at', { ascending: false })
+      ?.limit(20)
+    if (!query) return null
+    const { data, error } = await query
+    if (error || !Array.isArray(data)) return null
+    const candidates = (data as DealCandidate[]).filter(
+      (row) =>
+        typeof row?.id === 'string' &&
+        row.id.length > 0 &&
+        row.status === 'open',
+    )
+    if (candidates.length === 0) return null
+    const rank = (row: DealCandidate): [number, number, number, number] => [
+      typeof row.expected_close_date === 'string' && row.expected_close_date
+        ? 1
+        : 0,
+      row.title === 'Lead WhatsApp' ? 1 : 0,
+      row.conversation_id === args.conversationId ? 1 : 0,
+      dealTimestamp(row),
+    ]
+    candidates.sort((a, b) => {
+      const ra = rank(a)
+      const rb = rank(b)
+      for (let i = 0; i < ra.length; i += 1) {
+        if (ra[i] !== rb[i]) return rb[i] - ra[i]
+      }
+      return 0
+    })
+    return candidates[0].id as string
+  } catch {
+    return null
+  }
+}
+
 /** Monto en centavos → "$ 50.000" (es-CO, sin decimales: los centavos
  *  ya vienen enteros y el peso colombiano no usa fracción en la
  *  práctica). */
@@ -335,12 +410,17 @@ export async function executeCreatePaymentLink(
     amountCents,
     name: linkName,
   })
+  const dealId = await resolvePaymentLinkDealId(deps.db, {
+    accountId: deps.accountId,
+    contactId,
+    conversationId: deps.conversationId,
+  })
 
   const result = await createCollectionLink({
     db: deps.db,
     accountId: deps.accountId,
     contactId,
-    dealId: null,
+    dealId,
     conversationId: deps.conversationId,
     amountCents,
     name: linkName,

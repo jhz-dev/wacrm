@@ -741,4 +741,57 @@ BEGIN
 END;
 $$;
 
+-- ============================================================
+-- Collections hardening (105) lifecycle/late payment checks
+-- ============================================================
+RESET ROLE;
+
+INSERT INTO payment_links (
+  id, account_id, contact_id, gateway_link_id, name, amount_cents
+) VALUES (
+  '55000000-0000-4000-8000-0000000000a2',
+  current_setting('ci.account_a')::uuid,
+  'c0000000-0000-4000-8000-00000000000a',
+  'gw-a-105', 'Link A 105', 100000
+);
+
+SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+  v_count INTEGER;
+BEGIN
+  UPDATE payment_links
+  SET status = 'cancelled', cancelled_at = now()
+  WHERE id = '55000000-0000-4000-8000-0000000000a2';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'account B cancelled account A payment link';
+  END IF;
+END;
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE service_role;
+
+DO $$
+DECLARE
+  v_status TEXT;
+  v_expires TIMESTAMPTZ;
+BEGIN
+  SELECT status, expires_at INTO v_status, v_expires
+  FROM payment_links
+  WHERE id = '55000000-0000-4000-8000-0000000000a2';
+  IF v_status <> 'open' THEN
+    RAISE EXCEPTION 'cross-tenant payment link status changed';
+  END IF;
+  IF v_expires IS NULL THEN
+    RAISE EXCEPTION 'payment_links.expires_at default is missing';
+  END IF;
+END;
+$$;
+
+RESET ROLE;
+
 ROLLBACK;

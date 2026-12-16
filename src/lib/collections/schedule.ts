@@ -19,14 +19,14 @@
  *   - Apertura INCLUSIVA, cierre EXCLUSIVO (un mensaje a las 19:00:00
  *     en punto ya está fuera; a las 18:59:59 todavía vale).
  *
- * LIMITACIÓN FASE 1 (riesgo R5 del plan): la ventana es SEMANAL FIJA.
- * Los festivos colombianos NO se contemplan — p. ej. el lunes 8 de
- * diciembre de 2026 (Inmaculada Concepción) se trata como lunes hábil
- * normal. La Ley 2300 no lista festivos de forma explícita, pero las
- * prácticas de cobranza abusiva sí pueden leerse en clave de días
- * inhábiles; el calendario de festivos por deudor queda como trabajo
- * futuro y está fijado por un test deliberado en schedule.test.ts.
+ * Festivos: para America/Bogota también se excluyen los festivos
+ * colombianos cargados en ./holidays (2026–2027). Un día festivo no
+ * tiene ventana legal: isWithinLegalWindow → false y nextLegalSlot
+ * salta al siguiente día hábil. Para otras zonas (timeZone explícita)
+ * el calendario de festivos de Colombia no aplica.
  */
+
+import { isColombianHoliday } from "./holidays";
 
 /** Hora del deudor en Fase 1 (Colombia). Zona IANA explícita, siempre. */
 export const COLLECTIONS_TIMEZONE = "America/Bogota";
@@ -49,6 +49,16 @@ function windowFor(dayOfWeek: number): DayWindow | null {
   if (dayOfWeek === 0) return null;
   if (dayOfWeek === 6) return SATURDAY_WINDOW;
   return WEEKDAY_WINDOW;
+}
+
+/**
+ * Día de pared (`dayStart` = medianoche de pared empaquetada como ms
+ * UTC) es festivo colombiano? Solo aplica a la zona de Colombia.
+ */
+function isHolidayForTimeZone(dayStartWallMs: number, timeZone: string): boolean {
+  if (timeZone !== COLLECTIONS_TIMEZONE) return false;
+  const dateKey = new Date(dayStartWallMs).toISOString().slice(0, 10);
+  return isColombianHoliday(dateKey);
 }
 
 /**
@@ -117,6 +127,7 @@ export function isWithinLegalWindow(
   if (!(at instanceof Date) || Number.isNaN(at.getTime())) return false;
   const wall = wallClockMs(at, timeZone);
   const dayStart = Math.floor(wall / DAY_MS) * DAY_MS;
+  if (isHolidayForTimeZone(dayStart, timeZone)) return false;
   const win = windowFor(new Date(dayStart).getUTCDay());
   if (!win) return false;
   const minuteOfDay = (wall - dayStart) / MINUTE_MS;
@@ -148,6 +159,7 @@ export function nextLegalSlot(
 ): Date {
   assertValidDate(from, "nextLegalSlot");
   if (isWithinLegalWindow(from, timeZone)) return new Date(from.getTime());
+  // `from` sobre un festivo cae acá: isWithinLegalWindow ya dio false.
 
   const preferred =
     typeof preferredHour === "number" &&
@@ -160,8 +172,10 @@ export function nextLegalSlot(
   const wall = wallClockMs(from, timeZone);
   const day0 = Math.floor(wall / DAY_MS) * DAY_MS;
 
-  for (let i = 0; i <= 7; i++) {
+  // 21 días cubren con holgura puentes de festivos + fines de semana.
+  for (let i = 0; i <= 21; i++) {
     const dayStart = day0 + i * DAY_MS;
+    if (isHolidayForTimeZone(dayStart, timeZone)) continue; // festivo
     const win = windowFor(new Date(dayStart).getUTCDay());
     if (!win) continue; // domingo: sin ventana
     const open = dayStart + win.open * MINUTE_MS;
@@ -177,8 +191,8 @@ export function nextLegalSlot(
     }
     return instantFromWallClock(open, timeZone);
   }
-  // inalcanzable: no existen 8 días consecutivos sin ventana legal.
-  throw new Error("nextLegalSlot: no se encontró slot legal en 7 días");
+  // inalcanzable: no existen 22 días consecutivos sin ventana legal.
+  throw new Error("nextLegalSlot: no se encontró slot legal en 21 días");
 }
 
 /**

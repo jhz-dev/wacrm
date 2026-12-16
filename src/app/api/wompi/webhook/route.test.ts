@@ -484,6 +484,8 @@ beforeEach(() => {
       currency: "COP",
       status: "open",
       paid_at: null,
+      expires_at: null,
+      cancelled_at: null,
     },
     {
       id: "pl-2",
@@ -1101,24 +1103,33 @@ describe("POST /api/wompi/webhook — fix-round I1b", () => {
     expect(h.usageSettled).toBe(true);
   });
 
-  it("(L2) APPROVED sobre link en estado terminal NO-paid (canceled) → CRÍTICO, nunca paid", async () => {
-    h.paymentLinks[0].status = "canceled";
+  it("(L2) APPROVED sobre link cancelled → CRÍTICO + alerta late_paid, nunca paid", async () => {
+    h.paymentLinks[0].status = "cancelled";
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const ev = signedEvent(byoaTxn(), "transaction.updated", SECRET_BYOA_A);
     const res = await postEvent(ev);
 
     expect(res.status).toBe(200);
-    expect(h.paymentLinks[0].status).toBe("canceled"); // no se marca paid
+    expect(h.paymentLinks[0].status).toBe("cancelled"); // no se marca paid
     expect(h.linkUpdates).toHaveLength(0);
     expect(h.dealUpdates).toHaveLength(0);
     expect(h.sendCalls).toHaveLength(0);
-    expect(h.notifications).toHaveLength(0);
+    // No se pierde la plata en silencio: alerta in-app al owner.
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      account_id: "acc-byoa-a",
+      user_id: "owner-a",
+      type: "payment_link_late_paid",
+      contact_id: "c-1",
+    });
+    expect(String(h.notifications[0].body)).toContain("Camiseta Chatteo");
+    expect(String(h.notifications[0].body)).toContain("$1.500");
     // Plata entrando sobre un link cancelado = revisión manual.
     const critical = errSpy.mock.calls.some((c) =>
       c.some(
         (arg) =>
           String(arg).includes("CRÍTICO") &&
-          String(arg).includes("canceled") &&
+          String(arg).includes("cancelled") &&
           String(arg).includes("pl-1"),
       ),
     );
@@ -1126,6 +1137,55 @@ describe("POST /api/wompi/webhook — fix-round I1b", () => {
     // La decisión terminal SÍ se procesó (no queda para el runbook).
     expect(h.events).toHaveLength(1);
     expect(h.events[0].processed_at).toBeTruthy();
+  });
+
+  it("APPROVED sobre link expired → CRÍTICO + alerta late_paid, nunca paid ni deal won", async () => {
+    h.paymentLinks[0].status = "expired";
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ev = signedEvent(
+      byoaTxn({ id: "txn-pl-exp" }),
+      "transaction.updated",
+      SECRET_BYOA_A,
+    );
+    const res = await postEvent(ev);
+
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("expired");
+    expect(h.linkUpdates).toHaveLength(0);
+    expect(h.dealUpdates).toHaveLength(0);
+    expect(h.usageCalls).toHaveLength(0);
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      type: "payment_link_late_paid",
+      account_id: "acc-byoa-a",
+      user_id: "owner-a",
+    });
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some(
+        (arg) =>
+          String(arg).includes("CRÍTICO") &&
+          String(arg).includes("expired") &&
+          String(arg).includes("pl-1"),
+      ),
+    );
+    expect(critical).toBe(true);
+    expect(h.events[0].processed_at).toBeTruthy();
+  });
+
+  it("APPROVED sobre link open con expires_at vencido (sin marcar aún) → concilia paid (la plata entró)", async () => {
+    h.paymentLinks[0].status = "open";
+    h.paymentLinks[0].expires_at = "2026-01-01T00:00:00Z";
+    const ev = signedEvent(
+      byoaTxn({ id: "txn-pl-open-exp" }),
+      "transaction.updated",
+      SECRET_BYOA_A,
+    );
+    const res = await postEvent(ev);
+    expect(res.status).toBe(200);
+    expect(h.paymentLinks[0].status).toBe("paid");
+    expect(h.linkUpdates).toHaveLength(1);
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({ type: "payment_link_paid" });
   });
 
   it("(L3) 401 sin secret y 401 firma inválida → MISMO body (no se puede sondear existencia)", async () => {

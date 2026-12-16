@@ -3760,11 +3760,15 @@
       "loadFailed": "결제 링크를 불러오지 못했습니다",
       "linkDescription": "{name} 결제",
       "chatMessage": "결제 링크를 보내드립니다: {url}",
-      "appointmentNotFound": "이 계정에 예약이 없습니다."
+      "appointmentNotFound": "이 계정에 예약이 없습니다.",
+      "linkNotFound": "결제 링크가 없거나 계정에 속하지 않습니다",
+      "linkNotOpen": "이 결제 링크는 더 이상 열려 있지 않습니다"
     },
     "webhook": {
       "paidTitle": "결제 수신",
-      "paidBody": "결제 링크 {name} 결제 완료: {amount}."
+      "paidBody": "결제 링크 {name} 결제 완료: {amount}.",
+      "lateTitle": "닫힌 링크에 대한 지연 결제",
+      "lateBody": "\"{name}\" 결제 링크(이미 취소되었거나 만료됨)에 {amount} 결제가 도착했습니다. 자동으로 정산되지 않았습니다. Wompi에서 환불 또는 재개 여부를 확인하세요."
     },
     "panel": {
       "title": "결제 요청",
@@ -3780,7 +3784,17 @@
       "copy": "링크 복사",
       "createFailed": "결제 링크를 만들지 못했습니다",
       "cancel": "취소",
-      "invalidAmount": "0보다 큰 유효한 금액을 입력하세요"
+      "invalidAmount": "0보다 큰 유효한 금액을 입력하세요",
+      "linksTitle": "결제 링크",
+      "statusOpen": "열림",
+      "statusPaid": "결제 완료",
+      "statusExpired": "만료됨",
+      "statusCancelled": "취소됨",
+      "expiresAt": "만료일 {date}",
+      "cancelLink": "링크 취소",
+      "cancelling": "취소 중…",
+      "cancelLinkFailed": "결제 링크를 취소하지 못했습니다",
+      "linkCancelled": "결제 링크가 취소되었습니다"
     },
     "reminders": {
       "names": {

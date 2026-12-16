@@ -3760,11 +3760,15 @@
       "loadFailed": "Não foi possível carregar os links de pagamento",
       "linkDescription": "Pagamento de {name}",
       "chatMessage": "Compartilhamos seu link de pagamento: {url}",
-      "appointmentNotFound": "A consulta não existe nesta conta."
+      "appointmentNotFound": "A consulta não existe nesta conta.",
+      "linkNotFound": "O link de pagamento não existe ou não pertence à sua conta",
+      "linkNotOpen": "Este link de pagamento não está mais aberto"
     },
     "webhook": {
       "paidTitle": "Pagamento recebido",
-      "paidBody": "O link de pagamento {name} foi pago: {amount}."
+      "paidBody": "O link de pagamento {name} foi pago: {amount}.",
+      "lateTitle": "Pagamento atrasado em link encerrado",
+      "lateBody": "Chegou um pagamento de {amount} para o link de pagamento \"{name}\", que já estava cancelado ou expirado. Ele não foi conciliado automaticamente; verifique na Wompi se é necessário reembolsar ou reabri-lo."
     },
     "panel": {
       "title": "Cobrar",
@@ -3780,7 +3784,17 @@
       "copy": "Copiar link",
       "createFailed": "Não foi possível criar o link de pagamento",
       "cancel": "Cancelar",
-      "invalidAmount": "Informe um valor válido maior que zero"
+      "invalidAmount": "Informe um valor válido maior que zero",
+      "linksTitle": "Links de pagamento",
+      "statusOpen": "Aberto",
+      "statusPaid": "Pago",
+      "statusExpired": "Expirado",
+      "statusCancelled": "Cancelado",
+      "expiresAt": "Expira em {date}",
+      "cancelLink": "Cancelar link",
+      "cancelling": "Cancelando…",
+      "cancelLinkFailed": "Não foi possível cancelar o link de pagamento",
+      "linkCancelled": "Link de pagamento cancelado"
     },
     "reminders": {
       "names": {
