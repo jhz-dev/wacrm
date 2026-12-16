@@ -2,17 +2,18 @@
 
 Módulo `parser` del plan Business: convierte facturas electrónicas DIAN
 (XML UBL 2.1 / ZIP con un XML) y PDF/fotos (extracción IA + revisión
-humana) en documentos canónicos con validación aritmética y export
-futuro (S4/S5).
+humana) en documentos canónicos con validación aritmética, APIs de
+gestión y export XLSX/CSV.
 
 ## Estado de slices
 
-- **S1–S2 (este cambio)**: migración `101_parser_core.sql`, parser XML
-  determinista, validación, sniff/límites, extracción IA PDF/imagen,
-  worker/cola y cron `/api/parser/cron`. Sin APIs de documentos, UI ni
-  export todavía.
-- S3–S5: endpoints `/api/parser/documents*`, hook WhatsApp, export
-  XLSX/CSV y UI `/documentos`.
+- **S1–S2**: migración `101_parser_core.sql`, parser XML determinista,
+  validación, sniff/límites, extracción IA PDF/imagen, worker/cola y
+  cron `/api/parser/cron`.
+- **S3–S4 (este cambio)**: APIs `/api/parser/documents*`, upload web,
+  hook WhatsApp inbound, cupos/roles, export XLSX/CSV con
+  `parser_exports` y descarga privada.
+- S5: UI `/documentos` y claves de navegación/i18n de UI.
 
 ## Migración
 
@@ -103,7 +104,78 @@ Topes mensuales por cuenta (mes UTC, conteo derivado de
 `parser_documents`): `PARSER_AI_MONTHLY_CAP` (default 300) para
 PDF/imagen y `PARSER_XML_MONTHLY_CAP` (default 2000) para XML/ZIP.
 `isWithinParserMonthlyCap` / `parserMonthlyCap` viven en
-`src/lib/parser/limits.ts`.
+`src/lib/parser/limits.ts`. Se aplican tanto en upload web como en el
+hook WhatsApp; al exceder, el upload devuelve `429 parser_cap_reached`
+sin escribir storage/fila y el hook WhatsApp es no-op.
+
+## APIs, roles y upload web
+
+Todos los endpoints `/api/parser/*` (salvo el cron con secreto) pasan
+por `requireParserContext(minRole)`: sesión + `hasModule('parser')`
+fail-closed + rol mínimo + `PARSER_ENABLED=true`. Errores con códigos
+estables (`Api.parser.*` en los 4 locales) y rate limit por usuario
+(`RATE_LIMITS.parserUpload` 20/min, `parserAction` 60/min,
+`parserExport` 10/min).
+
+| Endpoint | Método | Rol mínimo | Comportamiento |
+| --- | --- | --- | --- |
+| `/api/parser/documents` | GET | viewer | Lista de la cuenta con `status`, `doc_type`, `source_channel`, `from`, `to` (fecha UTC de carga), `q` (archivo/CUFE), `limit≤100`, `offset`. |
+| `/api/parser/documents` | POST | agent | Upload multipart campo `file` (un archivo por request; el cliente puede subir varios secuencialmente). Sniff por bytes, límites por tipo, sha256, dedupe `(account_id, sha256)` en estados no `failed` → `200 {duplicate:true}`, cupo, upload a `parser-documents` y fila `queued`; responde `202`. Nunca procesa sincrónicamente. |
+| `/api/parser/documents/[id]` | GET | viewer | Detalle con `extracted`, `validation`, `lines` y `file_url`. ID inválido/ajeno → 404 genérico. |
+| `/api/parser/documents/[id]` | PATCH | agent | Edita `extracted`/`lines`/`review_note` solo en `needs_review`/`parsed`; normaliza, recalcula validación y reemplaza líneas; campos de estado/tenant/CUFE top-level rechazados (400); otro estado → 409. |
+| `/api/parser/documents/[id]/approve` | POST | agent | `needs_review`/`parsed` → `approved` con `reviewed_by/at` y nota opcional ≤1000; otro estado → 409. |
+| `/api/parser/documents/[id]/retry` | POST | agent | Solo `failed` → `queued`, `attempts=0`, limpia error/lock/lease; otro estado → 409. |
+| `/api/parser/documents/[id]/file` | GET | viewer | Proxy del original desde `parser-documents`/`chat-media` usando solo el `storage_path` de la fila de la cuenta; `no-store`, `nosniff`, `Content-Disposition` sanitizado; 404 cross-tenant. |
+| `/api/parser/documents/[id]` | DELETE | admin | Borra fila (cascade líneas) y objeto `parser-documents` best-effort; en `chat-media` no borra el objeto compartido del inbox. |
+| `/api/parser/export` | POST | agent | Genera XLSX/CSV (ver abajo) y responde `201 {export}`. |
+| `/api/parser/exports/[id]/download` | GET | viewer | Descarga el export de la cuenta desde `parser-documents` con `attachment`, `no-store`, `nosniff`; 404 cross-tenant. |
+
+El upload web valida `Content-Length` (~21 MiB), rechaza archivo vacío
+(400), tipo no soportado (415), XML con DOCTYPE/ENTITY (422
+`xml_unsafe`), tamaño por tipo (413) y cupo (429). Un insert fallido
+remueve el objeto subido best-effort.
+
+## Hook WhatsApp inbound
+
+`src/lib/parser/inbound.ts` (`maybeEnqueueParserFromWhatsApp`) se
+invoca en el webhook tras persistir un mensaje `image`/`document` no
+replay. Es best-effort y nunca lanza ni bloquea el webhook:
+
+- exige `PARSER_ENABLED=true` + `hasModule('parser')` (fail-closed);
+- solo acepta `media_url` durable `parseMediaUrl` con bucket
+  `chat-media` y owner `account-<accountId>` (nunca proxy de Meta);
+- allowlist MIME/archivo: XML, ZIP, PDF, JPEG/PNG/WEBP (MIME explícito
+  no permitido como docx/xlsx es no-op);
+- dedupe por `message_id` interno (pre-check + unique parcial);
+- respeta cupo mensual del bucket;
+- inserta fila `queued` `source_channel='whatsapp_media'` con
+  `storage_bucket='chat-media'`, contact/conversation/message id y
+  `size_bytes=0`; **no** descarga bytes ni llama IA.
+
+## Export XLSX/CSV
+
+`POST /api/parser/export` body `{format:'xlsx'|'csv', filters?}`.
+Selecciona solo documentos de la cuenta en estados
+`parsed|approved|exported`, aplica filtros (`from`/`to` fecha de carga
+UTC, `status`, `doc_type`, `document_ids` UUID) y deduplica por CUFE
+(preferencia `approved > parsed > exported`, luego más reciente; sin
+CUFE se conservan todos). Límite: 2000 documentos / 10000 líneas →
+`400 export_too_large` sin archivo ni fila.
+
+- **XLSX** (`exceljs`, import dinámico server-only): hojas exactas
+  `Documentos`, `Líneas`, `Impuestos`, `Avisos`. Montos como strings
+  decimales fijos (sin floats para dinero); notas crédito con signo -1
+  en totales/líneas/impuestos y aviso `credit_note_negative`; fila
+  `TOTAL <MONEDA>` al pie de Documentos; Avisos incluye issues de
+  validación, notas de revisión y descartes `duplicate_cufe`.
+- **CSV**: hoja Documentos plana, UTF-8 con BOM, separador `;`, comillas
+  escapadas.
+- Archivo en `parser-documents` path `account-<id>/exports/<exportId>.<ext>`;
+  inserta `parser_exports` (`format`, `filters`, `file_name`,
+  `storage_path`, `size_bytes`, `row_count`, `document_count`,
+  `created_by`, `expires_at=null`) y marca `parsed|approved` →
+  `exported` (los ya `exported` no se tocan). Responde `201` con
+  `download_url` relativo al endpoint autenticado.
 
 ## Privacidad, IA y ZDR
 

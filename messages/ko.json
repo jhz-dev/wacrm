@@ -3403,6 +3403,32 @@
         "webhookInvalid": "유효하지 않은 캘린더 알림입니다.",
         "staffLookupFailed": "직원을 확인하지 못했습니다."
       }
+    },
+    "parser": {
+      "invalidForm": "요청은 'file' 필드가 포함된 multipart/form-data여야 합니다.",
+      "missingFile": "파일이 제공되지 않았습니다.",
+      "emptyFile": "파일이 비어 있습니다.",
+      "tooLarge": "파일이 허용된 최대 크기를 초과합니다.",
+      "unsupportedType": "지원되지 않는 파일 형식입니다.",
+      "xmlUnsafe": "XML에 안전하지 않은 선언이 포함되어 처리할 수 없습니다.",
+      "capReached": "월간 문서 한도에 도달했습니다.",
+      "notFound": "문서를 찾을 수 없습니다.",
+      "invalidId": "식별자가 유효하지 않습니다.",
+      "invalidBody": "요청 본문이 유효한 JSON이 아닙니다.",
+      "validationFailed": "제출된 데이터가 유효하지 않습니다.",
+      "invalidStatus": "문서 상태에서 이 작업을 허용하지 않습니다.",
+      "saveFailed": "문서를 저장할 수 없습니다.",
+      "deleteFailed": "문서를 삭제할 수 없습니다.",
+      "loadFailed": "문서를 불러올 수 없습니다.",
+      "storageFailed": "저장된 파일에 접근할 수 없습니다.",
+      "duplicateCufe": "이 계정에 동일한 CUFE의 문서가 이미 있습니다.",
+      "moduleDisabled": "문서 파서 모듈을 사용할 수 없습니다.",
+      "exportFailed": "내보내기를 생성할 수 없습니다.",
+      "exportTooLarge": "선택 항목이 내보내기 한도({maxDocs}개 문서 또는 {maxLines}개 라인)를 초과합니다.",
+      "exportNotFound": "내보내기를 찾을 수 없습니다.",
+      "invalidFormat": "형식은 xlsx 또는 csv여야 합니다.",
+      "invalidFilters": "내보내기 필터가 유효하지 않습니다.",
+      "conflict": "현재 문서 상태와 충돌하는 작업입니다."
     }
   },
   "Billing": {

@@ -229,6 +229,18 @@ export const RATE_LIMITS = {
    *  IP+token and per appointment. 10/min is plenty for a customer
    *  retrying under flaky connectivity while bounding abuse. */
   portalAction: { limit: 10, windowMs: 60_000 },
+  /** Document parser uploads, per user. 20/min gives an agent room to
+   *  upload a batch of invoices sequentially after a client-side
+   *  selection while bounding scripted abuse/spend. */
+  parserUpload: { limit: 20, windowMs: 60_000 },
+  /** Document parser reads/actions (list, detail, patch, approve,
+   *  retry, file, export download), per user. One bucket per route so
+   *  a busy dashboard does not starve a single action. */
+  parserAction: { limit: 60, windowMs: 60_000 },
+  /** Document parser exports (XLSX/CSV generation), per user. 10/min
+   *  is plenty for an accountant downloading reports while capping
+   *  repeated workbook generation. */
+  parserExport: { limit: 10, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

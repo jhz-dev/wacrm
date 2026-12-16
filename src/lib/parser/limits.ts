@@ -25,6 +25,8 @@ export const VISION_TIMEOUT_MS = 45_000;
 export const TEXT_TIMEOUT_MS = 30_000;
 export const AI_MONTHLY_CAP = 300;
 export const XML_MONTHLY_CAP = 2000;
+export const EXPORT_MAX_DOCUMENTS = 2000;
+export const EXPORT_MAX_LINES = 10_000;
 export const BACKOFF_MS: readonly number[] = [60_000, 300_000, 900_000];
 
 export type ParserQuotaBucket = "ai" | "xml";

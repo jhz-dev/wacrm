@@ -3403,6 +3403,32 @@
         "webhookInvalid": "Invalid calendar notification.",
         "staffLookupFailed": "Could not verify the staff member."
       }
+    },
+    "parser": {
+      "invalidForm": "The request must be multipart/form-data with a 'file' field.",
+      "missingFile": "No file was provided.",
+      "emptyFile": "The file is empty.",
+      "tooLarge": "The file exceeds the maximum allowed size.",
+      "unsupportedType": "The file type is not supported.",
+      "xmlUnsafe": "The XML contains unsafe declarations and cannot be processed.",
+      "capReached": "The monthly document limit has been reached.",
+      "notFound": "Document not found.",
+      "invalidId": "The identifier is not valid.",
+      "invalidBody": "The request body is not valid JSON.",
+      "validationFailed": "The submitted data is not valid.",
+      "invalidStatus": "The document status does not allow this action.",
+      "saveFailed": "Could not save the document.",
+      "deleteFailed": "Could not delete the document.",
+      "loadFailed": "Could not load the documents.",
+      "storageFailed": "Could not access the stored file.",
+      "duplicateCufe": "A document with this CUFE already exists in this account.",
+      "moduleDisabled": "The document parser module is not available.",
+      "exportFailed": "Could not generate the export.",
+      "exportTooLarge": "The selection exceeds the export limit ({maxDocs} documents or {maxLines} lines).",
+      "exportNotFound": "Export not found.",
+      "invalidFormat": "Format must be xlsx or csv.",
+      "invalidFilters": "The export filters are not valid.",
+      "conflict": "The operation conflicts with the current document state."
     }
   },
   "Billing": {
