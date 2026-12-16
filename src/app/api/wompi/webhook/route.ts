@@ -71,6 +71,7 @@ interface InvoiceRow {
   account_id: string;
   subscription_id: string | null;
   plan_id: string | null;
+  seats?: number | null;
   status: string;
   period_start: string;
   period_end: string;
@@ -365,7 +366,7 @@ async function processTransaction(
   const { data: invoice } = await db
     .from("billing_invoices")
     .select(
-      "id, number, account_id, subscription_id, plan_id, status, period_start, period_end",
+      "id, number, account_id, subscription_id, plan_id, seats, status, period_start, period_end",
     )
     .eq("number", reference)
     .maybeSingle();
@@ -472,10 +473,16 @@ async function activateSubscription(invoice: InvoiceRow, db: Db): Promise<void> 
     return;
   }
 
+  const invoiceSeats = Number(invoice.seats ?? 1);
+  const seats =
+    Number.isFinite(invoiceSeats) && invoiceSeats >= 1
+      ? Math.floor(invoiceSeats)
+      : 1;
   const patch: Record<string, unknown> = {
     status: "active",
     current_period_start: invoice.period_start,
     current_period_end: invoice.period_end,
+    seats,
   };
   if (targetPlanId) patch.plan_id = targetPlanId;
   await db

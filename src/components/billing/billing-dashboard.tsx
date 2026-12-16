@@ -31,11 +31,17 @@ import type {
 //      hasta que exista el checkout (E3A), con tooltip que lo dice.
 // ============================================================
 
+interface SeatStatePayload {
+  seatsUsed: number;
+  seatLimit: number | null;
+}
+
 interface BillingData {
   subscription: SubscriptionPayload | null;
   usage: UsagePayload;
   invoices: InvoicePayload[];
   plans: PlanPayload[];
+  seats: SeatStatePayload | null;
 }
 
 type State =
@@ -44,26 +50,34 @@ type State =
   | { status: "ready"; data: BillingData };
 
 async function loadBilling(): Promise<BillingData> {
-  const [subRes, usageRes, invoicesRes, plansRes] = await Promise.all([
+  const [subRes, usageRes, invoicesRes, plansRes, seatsRes] = await Promise.all([
     fetch("/api/billing/subscription"),
     fetch("/api/billing/usage"),
     fetch("/api/billing/invoices"),
     fetch("/api/billing/plans"),
+    fetch("/api/account/seats"),
   ]);
   if (!subRes.ok || !usageRes.ok || !invoicesRes.ok || !plansRes.ok) {
     throw new Error(`billing endpoints: ${subRes.status}/${usageRes.status}/${invoicesRes.status}/${plansRes.status}`);
   }
-  const [sub, usage, invoices, plans] = await Promise.all([
+  const [sub, usage, invoices, plans, seats] = await Promise.all([
     subRes.json(),
     usageRes.json(),
     invoicesRes.json(),
     plansRes.json(),
+    seatsRes.ok ? seatsRes.json() : Promise.resolve(null),
   ]);
   return {
     subscription: sub.subscription ?? null,
     usage,
     invoices: invoices.invoices ?? [],
     plans: plans.plans ?? [],
+    seats: seats
+      ? {
+          seatsUsed: Number(seats.seatsUsed ?? 0),
+          seatLimit: seats.seatLimit ?? null,
+        }
+      : null,
   };
 }
 
@@ -118,6 +132,10 @@ export function BillingDashboard() {
     setReloadKey((k) => k + 1);
   }, []);
 
+  const refresh = useCallback(() => {
+    setReloadKey((k) => k + 1);
+  }, []);
+
   return (
     <div>
       <div>
@@ -146,7 +164,13 @@ export function BillingDashboard() {
 
       {state.status === "ready" ? (
         <div className="mt-6 flex flex-col gap-6">
-          <BillingSubscriptionCard subscription={state.data.subscription} />
+          <BillingSubscriptionCard
+            subscription={state.data.subscription}
+            canManageSeats={canManageAddons}
+            canDowngrade={accountRole === "owner"}
+            seatsUsed={state.data.seats?.seatsUsed ?? 0}
+            onChanged={refresh}
+          />
           <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
             <BillingUsageCard usage={state.data.usage} />
             <BillingInvoicesTable invoices={state.data.invoices} />

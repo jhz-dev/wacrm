@@ -552,14 +552,14 @@
       "xhRemaining": "{hours}h remaining",
       "xmRemaining": "{minutes}m remaining",
       "noCustomerMessages": "No customer messages",
-      "windowHint": "24 h window to reply on WhatsApp"
+      "windowHint": "Meta only allows free-form replies within 24 h of the customer's last message"
     },
     "composer": {
       "draftHint": "Tap the ✨ to draft a reply with AI — you can edit it before sending",
-      "sessionExpiredHint": "24-hour session expired. Use a template to re-engage.",
+      "sessionExpiredHint": "Meta only allows free-form replies within 24 hours of the customer's last message. After that, the session expires: use an approved template to re-engage.",
       "templates": "Templates",
       "readOnlyPlaceholder": "Read-only — viewers can browse but not reply",
-      "sessionExpiredPlaceholder": "Session expired - use a template",
+      "sessionExpiredPlaceholder": "24 h session expired - use a template",
       "typeMessagePlaceholder": "Type a message... (Shift+Enter for new line)",
       "readOnlyTitle": "Read-only — your role can't send messages",
       "recording": "Recording… {current} / {max}",
@@ -1874,7 +1874,20 @@
       "leaveDialogDesc": "You'll lose access to this account's conversations, contacts and settings right away, and conversations assigned to you will be unassigned. You'll continue in your own personal account. To come back, an admin has to invite you again.",
       "leaving": "Leaving...",
       "leaveFailed": "Failed to leave the account",
-      "leftToast": "You left {account}"
+      "leftToast": "You left {account}",
+      "seatsTitle": "Seats",
+      "seatsUsedOfLimit": "{used} of {limit} seats used",
+      "seatsUnlimited": "Unlimited seats (legacy account)",
+      "seatsBreakdown": "{members} members + {pending} pending invitations",
+      "seatsFull": "No seats left.",
+      "seatsFullNonAdmin": "Ask an administrator to buy seats or upgrade the plan.",
+      "buySeats": "Buy seats",
+      "manageSeats": "Manage seats",
+      "upgradePlan": "Upgrade plan",
+      "seatsTrialFreeHint": "Extra seats are free during the trial.",
+      "seatsLoadFailed": "Could not load seat status",
+      "removeFreesSeatHint": "Removing this member will free their seat.",
+      "revokeFreesSeatHint": "Revoking this invitation will free its seat."
     },
     "invite": {
       "inviteCreated": "Invite created",
@@ -1905,7 +1918,11 @@
       "copied": "Invite link copied",
       "clipboardBlocked": "Clipboard blocked — copy the link manually",
       "whatsappMessage": "Join {accountName} on Chatteo using this link (valid for {expiresInDays} days): {url}",
-      "createFailed": "Failed to create invitation"
+      "createFailed": "Failed to create invitation",
+      "seatLimitTitle": "No seats available",
+      "seatLimitHint": "Revoke an invitation or remove a member, or buy more seats for your plan.",
+      "buySeats": "Buy seats",
+      "upgradePlan": "Upgrade plan"
     },
     "tagsAndFields": {
       "title": "Fields & tags",
@@ -3156,7 +3173,7 @@
         "roleInvalid": "'role' must be one of admin, agent, viewer",
         "labelTooLong": "Label must be {max} characters or fewer",
         "createFailed": "Failed to create invitation",
-        "seatLimit": "The {plan} plan allows up to {max} members. Upgrade your plan under Settings → Billing to invite more."
+        "seatLimit": "The {plan} plan allows up to {max} seats (members and pending invitations). Upgrade your plan or buy more seats in Settings → Billing."
       },
       "members": {
         "loadFailed": "Failed to load members",
@@ -3177,7 +3194,8 @@
     },
     "invitations": {
       "redeemFailed": "Failed to redeem invitation",
-      "missingToken": "Missing invitation token"
+      "missingToken": "Missing invitation token",
+      "noSeatsAvailable": "There are no seats available in this account anymore."
     },
     "ai": {
       "pausedRequired": "paused (boolean) is required",
@@ -3345,7 +3363,22 @@
       "syncFailed": "Failed to sync templates"
     },
     "billing": {
-      "loadFailed": "Failed to load billing information"
+      "loadFailed": "Failed to load billing information",
+      "seats": {
+        "forbidden": "Only an administrator can change seats.",
+        "invalid": "Seat count must be an integer between 1 and 100.",
+        "notBusiness": "Only the Business plan allows changing seats.",
+        "belowIncluded": "Business includes at least {included} seats.",
+        "belowUsage": "You cannot reduce below {used} occupied seats.",
+        "notAllowed": "You cannot change seats in the current subscription state.",
+        "updateFailed": "Could not update seats."
+      },
+      "downgrade": {
+        "forbidden": "Only the account owner can switch to Free.",
+        "noSubscription": "There is no active subscription to switch to Free.",
+        "alreadyFree": "Your account is already on the Free plan.",
+        "failed": "Could not schedule the switch to Free."
+      }
     },
     "scheduling": {
       "invalidBody": "The request body is not valid JSON.",
@@ -3600,7 +3633,32 @@
       "byokIncluded": "Your own AI key (BYOK) available",
       "aiPlatformIncluded": "Chatteo AI included in your plan",
       "freePlanNoCheckout": "Free forever; no payment required.",
-      "maxAgentsValueOne": "1 team user included"
+      "maxAgentsValueOne": "1 team user included",
+      "seatsPurchased": "{seats} seats purchased",
+      "seatsIncludedNote": "Includes {included} seats in the base price",
+      "manageSeats": "Manage seats",
+      "seatsDialogTitle": "Manage seats",
+      "seatsDialogDesc": "Choose how many seats your account needs. Additional seats cost {price}/month each.",
+      "seatsCountLabel": "Seats",
+      "seatsCurrentTotal": "Estimated total: {total}/month",
+      "seatsBaseIncluded": "Includes {included} seats",
+      "seatsExtraLine": "Additional seats: {count} × {price}/month",
+      "seatsRuleNoProrate": "Changes apply immediately. Increasing is billed in full at the next renewal (no proration); reducing gives no refund and requires enough seats for your current members and pending invitations.",
+      "seatsTrialFree": "During the trial, seat changes are free. When you activate the plan you will be charged the selected total.",
+      "seatsOccupiedMin": "Minimum for current usage: {used} seats.",
+      "seatsMaxHint": "Maximum {max} seats.",
+      "seatsUpdateFailed": "Could not update seats.",
+      "seatsUpdatedToast": "Seats updated to {seats}.",
+      "downgradeToFree": "Switch to Free",
+      "downgradeScheduled": "Your plan will switch to Free on {date}. Other members will lose access to this account; you keep your data.",
+      "downgradeDialogTitle": "Switch to Free?",
+      "downgradeDialogDesc": "At the end of the current period your account will move to Free (1 user and Free limits). Other members will lose access to this account and get a personal account; you keep all data and conversations. It does not apply immediately and you can cancel before that date.",
+      "downgradeConfirm": "Schedule switch to Free",
+      "downgradeCancel": "Cancel switch",
+      "downgradeCanceledToast": "Free switch canceled.",
+      "downgradeScheduledToast": "Free switch scheduled.",
+      "downgradeFailed": "Could not schedule the switch to Free.",
+      "cancel": "Cancel"
     },
     "checkoutErrors": {
       "planNotFound": "The chosen plan doesn't exist or is unavailable.",
@@ -3621,7 +3679,9 @@
       "addonPacksDisabled": "AI pack purchases are disabled right now.",
       "packNotFound": "The chosen pack doesn't exist or is unavailable.",
       "freePlanNoCheckout": "The Free plan is free and does not require checkout.",
-      "addonNotAllowedForPlan": "AI packs are available only on the Starter and Pro plans."
+      "addonNotAllowedForPlan": "AI packs are available only on the Starter and Pro plans.",
+      "invalidSeats": "Invalid seat count for this plan (Business: minimum 2, maximum 100).",
+      "seatsBelowUsage": "This account has {used} occupied seats (members and pending invitations); choose at least that many."
     },
     "checkout": {
       "pageTitle": "Checkout",
@@ -3656,7 +3716,12 @@
       "loadFailed": "Could not load the payment configuration.",
       "expInvalid": "Check the expiry date (MM/YY format).",
       "freePlanTitle": "The Free plan does not require payment",
-      "freePlanDesc": "You can use Chatteo free forever, with no card or checkout. If you need more limits or modules, pick a paid plan from Billing."
+      "freePlanDesc": "You can use Chatteo free forever, with no card or checkout. If you need more limits or modules, pick a paid plan from Billing.",
+      "seatsLabel": "Seats",
+      "seatsHint": "Minimum {min} seats. Each additional seat costs {price}/month.",
+      "seatsBaseLine": "{plan} plan (includes {included} seats): {price}",
+      "seatsExtraLine": "Additional seats ({count} × {price}): {total}",
+      "seatsOutOfRange": "Seats must be between {min} and {max}."
     },
     "notifications": {
       "trialReminder": {

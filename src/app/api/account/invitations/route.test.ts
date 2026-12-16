@@ -1,22 +1,21 @@
 /**
- * POST /api/account/invitations — límite de asientos por plan (T2.6).
+ * POST /api/account/invitations — creación vía RPC atómica 107.
  *
- * Starter = 2 miembros (max_agents del seed 061). La ruta pregunta la
- * suscripción viva al núcleo de billing y cuenta los perfiles actuales;
- * si el siguiente invitado excedería el techo → 403 con mensaje claro
- * (plan + máximo). Cuentas legacy SIN suscripción no tienen techo: el
- * gating comercial no puede romper usuarios existentes.
- *
- * Mocks mínimos: requireRole (auth) y getCurrentSubscription (billing);
- * toErrorResponse y los helpers de token siguen siendo los reales.
+ * La ruta ya no cuenta perfiles en TS: delega en
+ * `create_account_invitation` (lock de cuenta + reserva de asiento) y
+ * mapea `seat_limit_reached` (P0001) a 403 con copy localizado.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   throwUnauthorized: false,
-  sub: null as Record<string, unknown> | null,
-  profileCount: 1 as number | null,
-  inserted: null as Record<string, unknown> | null,
+  rpcData: null as unknown,
+  rpcError: null as {
+    code?: string;
+    message?: string;
+    details?: string;
+  } | null,
+  rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
 }));
 
 vi.mock("next/server", () => ({
@@ -36,28 +35,9 @@ vi.mock("@/lib/auth/account", async (importOriginal) => {
       if (h.throwUnauthorized) throw new actual.UnauthorizedError();
       return {
         supabase: {
-          from(table: string) {
-            if (table === "profiles") {
-              return {
-                select: () => ({
-                  eq: async () => ({ count: h.profileCount, error: null }),
-                }),
-              };
-            }
-            // account_invitations
-            return {
-              insert: (row: Record<string, unknown>) => {
-                h.inserted = row;
-                return {
-                  select: () => ({
-                    single: async () => ({
-                      data: { id: "inv-1", ...row },
-                      error: null,
-                    }),
-                  }),
-                };
-              },
-            };
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            h.rpcCalls.push({ name, args });
+            return { data: h.rpcData, error: h.rpcError };
           },
         },
         userId: "user-1",
@@ -71,10 +51,6 @@ vi.mock("@/lib/auth/account", async (importOriginal) => {
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({}),
-}));
-
-vi.mock("@/lib/billing/subscription", () => ({
-  getCurrentSubscription: vi.fn(async () => h.sub),
 }));
 
 import { POST } from "./route";
@@ -93,84 +69,67 @@ function post(role = "agent") {
   ) as unknown as Promise<Res>;
 }
 
-function starterSub() {
-  return {
-    id: "sub-1",
-    accountId: "acc-1",
-    planId: "starter",
-    status: "active",
-    trialEndsAt: null,
-    currentPeriodStart: "2026-12-01T00:00:00Z",
-    currentPeriodEnd: "2027-01-01T00:00:00Z",
-    cancelAtPeriodEnd: false,
-    paymentProvider: "wompi",
-    plan: {
-      id: "starter",
-      name: "Starter",
-      priceCopMonthly: 90000,
-      priceCopYearly: 900000,
-      modules: ["crm_ai", "collections"],
-      maxAgents: 2,
-      maxConversationsMo: 200,
-      aiConversationsMo: 30,
-      aiMessagesMo: null,
-      aiMaxPerConversation: 10,
-      isFree: false,
-      allowByok: false,
-      allowAiPacks: true,
-      includedSeats: 2,
-      extraSeatPriceCopMonthly: null,
-      extraSeatPriceCopYearly: null,
-      trialDays: 15,
-    },
-  };
-}
+const INVITATION = {
+  id: "inv-1",
+  role: "agent",
+  label: null,
+  expires_at: "2026-12-23T00:00:00Z",
+  created_at: "2026-12-16T00:00:00Z",
+};
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.throwUnauthorized = false;
-  h.sub = null;
-  h.profileCount = 1;
-  h.inserted = null;
+  h.rpcData = [INVITATION];
+  h.rpcError = null;
+  h.rpcCalls = [];
 });
 
-describe("POST /api/account/invitations — max_agents", () => {
-  it("rechaza con 403 cuando el plan ya está lleno (Starter = 2)", async () => {
-    h.sub = starterSub();
-    h.profileCount = 2;
+describe("POST /api/account/invitations — seat RPC 107", () => {
+  it("rechaza con 403 cuando la RPC devuelve seat_limit_reached (plan/max del detail)", async () => {
+    h.rpcError = {
+      code: "P0001",
+      message: "seat_limit_reached",
+      details: JSON.stringify({ limit: 2, used: 2, plan: "Starter" }),
+    };
     const res = await post();
     expect(res.status).toBe(403);
-    // Catálogo activo en tests = en: el mensaje nombra plan y máximo.
     expect(res.body.error).toContain("Starter");
     expect(res.body.error).toContain("2");
-    expect(h.inserted).toBeNull();
+    expect(h.rpcCalls[0].name).toBe("create_account_invitation");
   });
 
-  it("permite invitar mientras haya asientos", async () => {
-    h.sub = starterSub();
-    h.profileCount = 1;
+  it("permite invitar cuando la RPC crea la fila (reserva atómica de asiento)", async () => {
     const res = await post();
     expect(res.status).toBe(201);
     expect(res.body.invitation?.id).toBe("inv-1");
     expect(res.body.token).toBeTruthy();
+    expect(h.rpcCalls[0].name).toBe("create_account_invitation");
+    expect(h.rpcCalls[0].args).toMatchObject({
+      p_role: "agent",
+      p_label: null,
+    });
+    expect(typeof h.rpcCalls[0].args.p_token_hash).toBe("string");
+    expect(typeof h.rpcCalls[0].args.p_expires_at).toBe("string");
   });
 
-  it("plan sin límite de agentes (Pro) → no cuenta perfiles", async () => {
-    h.sub = {
-      ...starterSub(),
-      planId: "pro",
-      plan: { ...starterSub().plan, id: "pro", name: "Pro", maxAgents: null },
-    };
-    h.profileCount = 50;
+  it("propaga 403 de la RPC si el caller no es admin", async () => {
+    h.rpcError = { code: "42501", message: "Forbidden" };
     const res = await post();
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(403);
   });
 
-  it("cuenta legacy sin suscripción → sin techo (no rompe existentes)", async () => {
-    h.sub = null;
-    h.profileCount = 25;
+  it("error inesperado de la RPC → 500 localizado", async () => {
+    h.rpcError = { code: "XX000", message: "boom" };
     const res = await post();
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBeTruthy();
+  });
+
+  it("rechaza role owner antes de llamar la RPC", async () => {
+    const res = await post("owner");
+    expect(res.status).toBe(400);
+    expect(h.rpcCalls).toHaveLength(0);
   });
 
   it("sin sesión → 401", async () => {

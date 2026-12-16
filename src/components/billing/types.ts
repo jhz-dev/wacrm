@@ -22,6 +22,9 @@ export interface SubscriptionPayload {
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
   paymentProvider: string;
+  seats?: number;
+  pendingPlanId?: PlanId | null;
+  pendingPlanAt?: string | null;
   plan: {
     id: PlanId;
     name: string;
@@ -80,6 +83,8 @@ export interface UsagePayload {
   counters: { metric: BillingMetric; used: number }[];
   plan_id: PlanId | null;
   limits: {
+    /** Cupo efectivo de asientos: max_agents del plan fijo o seats
+     *  efectivos de Business híbrido (107). NULL = legacy ilimitado. */
     max_agents: number | null;
     max_conversations_mo: number | null;
   };

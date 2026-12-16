@@ -127,6 +127,22 @@ describe("getCurrentSubscription", () => {
     });
   });
 
+  it("expone seats y downgrade programado (107)", async () => {
+    h.subRow = {
+      ...SUB_ROW,
+      seats: 4,
+      pending_plan_id: "free",
+      pending_plan_at: "2027-01-10T00:00:00Z",
+    };
+    h.planRow = PLAN_ROW;
+    const sub = await getCurrentSubscription("acc-1");
+    expect(sub).toMatchObject({
+      seats: 4,
+      pendingPlanId: "free",
+      pendingPlanAt: "2027-01-10T00:00:00Z",
+    });
+  });
+
   it("filtra por la cuenta y los estados vivos (trialing/active/past_due)", async () => {
     h.subRow = SUB_ROW;
     h.planRow = PLAN_ROW;

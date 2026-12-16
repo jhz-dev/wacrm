@@ -85,6 +85,8 @@ export interface DbState {
   subscriptions: Record<string, unknown>[];
   invoices: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
+  profiles: Record<string, unknown>[];
+  account_invitations: Record<string, unknown>[];
   subInsertError: { code: string; message: string } | null;
   /** Inyecta fallo en el UPDATE de subscriptions (activación, M3a). */
   subUpdateError: { code: string; message: string } | null;
@@ -130,6 +132,8 @@ export function makeCheckoutDb(state: Partial<DbState> = {}) {
     ],
     invoices: [],
     sessions: [],
+    profiles: [],
+    account_invitations: [],
     subInsertError: null,
     subUpdateError: null,
     invoicePaidUpdateError: null,
@@ -147,6 +151,11 @@ export function makeCheckoutDb(state: Partial<DbState> = {}) {
         rows.filter((r) =>
           filters.every(([c, v, op]) => {
             if (op === "in") return (v as unknown[]).includes(r[c]);
+            if (op === "is") {
+              return v === null ? r[c] === null || r[c] === undefined : r[c] === v;
+            }
+            if (op === "gt") return String(r[c] ?? "") > String(v);
+            if (op === "lt") return String(r[c] ?? "") < String(v);
             if (op === "like")
               return likeToRegex(String(v)).test(String(r[c] ?? ""));
             return r[c] === v;
@@ -162,6 +171,10 @@ export function makeCheckoutDb(state: Partial<DbState> = {}) {
             return s.sessions;
           case "billing_invoices":
             return s.invoices;
+          case "profiles":
+            return s.profiles;
+          case "account_invitations":
+            return s.account_invitations;
           default:
             throw new Error(`tabla inesperada: ${table}`);
         }
@@ -184,6 +197,18 @@ export function makeCheckoutDb(state: Partial<DbState> = {}) {
         },
         like: (c: string, p: unknown) => {
           filters.push([c, p, "like"]);
+          return builder;
+        },
+        is: (c: string, v: unknown) => {
+          filters.push([c, v, "is"]);
+          return builder;
+        },
+        gt: (c: string, v: unknown) => {
+          filters.push([c, v, "gt"]);
+          return builder;
+        },
+        lt: (c: string, v: unknown) => {
+          filters.push([c, v, "lt"]);
           return builder;
         },
         order: () => builder,

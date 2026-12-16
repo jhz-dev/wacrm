@@ -602,6 +602,17 @@ describe("POST /api/wompi/webhook", () => {
     });
   });
 
+  it("APPROVED activa con los asientos snapshoteados en la invoice (107)", async () => {
+    h.invoices[0].seats = 4;
+    const res = await postEvent(signedEvent(approvedTxn({ id: "txn-seats-4" })));
+    expect(res.status).toBe(200);
+    expect(h.subscriptionUpdates).toHaveLength(1);
+    expect(h.subscriptionUpdates[0].patch).toMatchObject({
+      status: "active",
+      seats: 4,
+    });
+  });
+
   it("evento duplicado → no doble-activa (ledger + guarda de estado)", async () => {
     const ev = signedEvent(approvedTxn());
     await postEvent(ev);

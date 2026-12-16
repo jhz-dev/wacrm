@@ -24,6 +24,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/billing/admin-client";
+import { seatLimitFor } from "@/lib/billing/seats";
 import { getCurrentSubscription } from "@/lib/billing/subscription";
 import { currentPeriodKey, getMonthlyUsage } from "@/lib/billing/usage";
 import {
@@ -53,7 +54,11 @@ export async function GET() {
       counters,
       plan_id: sub?.planId ?? null,
       limits: {
-        max_agents: sub?.plan?.maxAgents ?? null,
+        // Cupo efectivo de asientos: max_agents del plan fijo o
+        // max(seats, included_seats) en Business híbrido (107).
+        max_agents: seatLimitFor(
+          sub ? { seats: sub.seats, plan: sub.plan } : null,
+        ),
         max_conversations_mo: sub?.plan?.maxConversationsMo ?? null,
       },
     });

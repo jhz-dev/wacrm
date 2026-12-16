@@ -248,6 +248,23 @@ describe("POST /api/billing/checkout", () => {
     const res = await post(VALID_BODY);
     expect(res.status).toBe(403);
   });
+
+  it("seats válido viaja a runCheckout", async () => {
+    const res = await post({ ...VALID_BODY, planId: "business", seats: 3 });
+    expect(res.status).toBe(200);
+    expect(h.checkoutArgs[0]).toMatchObject({
+      planId: "business",
+      seats: 3,
+    });
+  });
+
+  it("seats inválido (no entero / fuera de 1..100) → 400 sin llamar runCheckout", async () => {
+    for (const seats of [0, 101, 2.5, "3", true]) {
+      const res = await post({ ...VALID_BODY, seats });
+      expect(res.status).toBe(400);
+    }
+    expect(h.checkoutArgs).toHaveLength(0);
+  });
 });
 
 describe("/api/billing/checkout — rate limit de ruta de dinero (T6.2)", () => {

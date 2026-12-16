@@ -36,6 +36,12 @@ import {
   plusDays,
   plusOneMonth,
 } from "./checkout";
+import {
+  billedSeatsFor,
+  checkoutAmountCop,
+  isHybridSeatPlan,
+  type SeatPlan,
+} from "./seats";
 import { trialDaysLeft } from "./trial-banner";
 import { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS } from "./types";
 
@@ -69,6 +75,8 @@ export interface RenewalReport {
   /** Avisos preventivos D-3/D-1 enviados en esta corrida (T5.2). */
   trialReminders: number;
   canceled: number;
+  /** Downgrades programados a Free aplicados al vencer el período (107). */
+  downgraded: number;
   renewalsApproved: number;
   pendingCharges: number;
   retries: number;
@@ -85,6 +93,9 @@ interface SubRow {
   cancel_at_period_end: boolean;
   gateway_source_token: string | null;
   gateway_customer_id: string | null;
+  seats?: number | null;
+  pending_plan_id?: string | null;
+  pending_plan_at?: string | null;
 }
 
 interface InvoiceRow {
@@ -105,7 +116,23 @@ interface PlanRow {
   id: string;
   name: string;
   price_cop_monthly: number;
+  price_cop_yearly?: number | null;
+  max_agents?: number | null;
+  included_seats?: number | null;
+  extra_seat_price_cop_monthly?: number | null;
+  extra_seat_price_cop_yearly?: number | null;
   is_free?: boolean | null;
+}
+
+function toSeatPlan(row: PlanRow): SeatPlan {
+  return {
+    maxAgents: row.max_agents ?? null,
+    includedSeats: row.included_seats ?? row.max_agents ?? 1,
+    extraSeatPriceCopMonthly: row.extra_seat_price_cop_monthly ?? null,
+    extraSeatPriceCopYearly: row.extra_seat_price_cop_yearly ?? null,
+    priceCopMonthly: row.price_cop_monthly,
+    priceCopYearly: row.price_cop_yearly ?? null,
+  };
 }
 
 async function getPlanRow(
@@ -114,10 +141,36 @@ async function getPlanRow(
 ): Promise<PlanRow | null> {
   const { data } = await db
     .from("plans")
-    .select("id, name, price_cop_monthly, is_free")
+    .select(
+      "id, name, price_cop_monthly, price_cop_yearly, max_agents, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly, is_free",
+    )
     .eq("id", planId)
     .maybeSingle();
   return (data as PlanRow | null) ?? null;
+}
+
+/** Aplica el downgrade programado (RPC service_role de 107). */
+async function applyScheduledDowngrade(
+  db: SupabaseClient,
+  subscriptionId: string,
+): Promise<void> {
+  const { error } = await db.rpc("apply_scheduled_downgrade", {
+    p_subscription_id: subscriptionId,
+  });
+  if (error) {
+    throw new Error(
+      `apply_scheduled_downgrade failed for ${subscriptionId}: ${error.message}`,
+    );
+  }
+}
+
+function isDowngradeDue(
+  sub: Pick<SubRow, "pending_plan_id" | "pending_plan_at">,
+  now: Date,
+): boolean {
+  if (!sub.pending_plan_id) return false;
+  if (!sub.pending_plan_at) return true;
+  return new Date(sub.pending_plan_at).getTime() <= now.getTime();
 }
 
 /** Notificación in-app al owner de la cuenta (mecanismo de 027; los
@@ -165,6 +218,7 @@ export async function runDailyBilling(
     trialsExpired: 0,
     trialReminders: 0,
     canceled: 0,
+    downgraded: 0,
     renewalsApproved: 0,
     pendingCharges: 0,
     retries: 0,
@@ -174,11 +228,12 @@ export async function runDailyBilling(
   const nowIso = now.toISOString();
 
   // ------------------------------------------------------------
-  // 1) Trials vencidos → past_due (no hay tarjeta que cobrar).
+  // 1) Trials vencidos → downgrade programado a Free o past_due
+  //    (no hay tarjeta que cobrar).
   // ------------------------------------------------------------
   const { data: trialRows } = await db
     .from("subscriptions")
-    .select("id, account_id, plan_id")
+    .select("id, account_id, plan_id, pending_plan_id, pending_plan_at")
     .eq("status", "trialing")
     .lt("trial_ends_at", nowIso);
 
@@ -191,9 +246,24 @@ export async function runDailyBilling(
     id: string;
     account_id: string;
     plan_id: string;
+    pending_plan_id?: string | null;
+    pending_plan_at?: string | null;
   }[]) {
     const plan = await getPlanRow(db, row.plan_id);
     if (plan?.is_free === true) continue;
+    if (isDowngradeDue(row, now)) {
+      try {
+        await applyScheduledDowngrade(db, row.id);
+        expiredTrialIds.add(row.id);
+        report.downgraded++;
+      } catch (err) {
+        console.error(
+          `[renewals] downgrade programado falló para sub ${row.id}:`,
+          err,
+        );
+      }
+      continue;
+    }
     await db
       .from("subscriptions")
       .update({ status: "past_due" })
@@ -231,7 +301,7 @@ export async function runDailyBilling(
   ).toISOString();
   const { data: upcomingRows } = await db
     .from("subscriptions")
-    .select("id, account_id, plan_id, trial_ends_at")
+    .select("id, account_id, plan_id, trial_ends_at, pending_plan_id")
     .eq("status", "trialing")
     .gt("trial_ends_at", nowIso);
 
@@ -240,6 +310,7 @@ export async function runDailyBilling(
     account_id: string;
     plan_id: string;
     trial_ends_at: string | null;
+    pending_plan_id?: string | null;
   }[]) {
     // L2: try/catch POR FILA (patrón del loop 2-5): un error transitorio
     // del dedupe SELECT no aborta la corrida — sin él, las cuentas
@@ -247,6 +318,7 @@ export async function runDailyBilling(
     // daysLeft ya no está en {3,1}).
     try {
       if (!row.trial_ends_at) continue;
+      if (row.pending_plan_id) continue; // ya agendó downgrade a Free
       const daysLeft = trialDaysLeft(row.trial_ends_at, now);
       if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
         continue;
@@ -305,6 +377,14 @@ export async function runDailyBilling(
   for (const sub of dueSubs) {
     if (expiredTrialIds.has(sub.id)) continue; // ya procesada como trial
     try {
+      // Downgrade programado al final del período: se aplica antes de
+      // cobrar/renovar; pasa a Free sin cargo ni past_due.
+      if (isDowngradeDue(sub, now)) {
+        await applyScheduledDowngrade(db, sub.id);
+        report.downgraded++;
+        continue;
+      }
+
       // Free es active rodante sin cobro: nunca generar invoice, dunning,
       // past_due ni notificaciones de pago.
       const subPlan = await getPlanRow(db, sub.plan_id);
@@ -405,6 +485,13 @@ export async function runDailyBilling(
         const dueDate = dateOnly(
           plusDays(new Date(sub.current_period_end), 5),
         );
+        const seatPlan = toSeatPlan(plan);
+        const invoiceSeats = billedSeatsFor(seatPlan, sub.seats);
+        const invoiceAmount = checkoutAmountCop(
+          seatPlan,
+          isHybridSeatPlan(seatPlan) ? invoiceSeats : 1,
+          "monthly",
+        );
         // FIX M2: el número secuencial no es atómico — dos renovaciones
         // concurrentes (o una invoice manual) pueden calcular el mismo y
         // chocar contra UNIQUE(number). Chequeamos el error del INSERT:
@@ -419,7 +506,8 @@ export async function runDailyBilling(
               subscription_id: sub.id,
               plan_id: sub.plan_id,
               number: await nextInvoiceNumber(db, now),
-              amount_cop: plan.price_cop_monthly,
+              amount_cop: invoiceAmount,
+              seats: Math.max(1, Math.floor(invoiceSeats)),
               status: "open",
               period_start: periodStartDate,
               period_end: periodEnd,

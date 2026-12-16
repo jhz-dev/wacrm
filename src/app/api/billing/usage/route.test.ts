@@ -132,6 +132,49 @@ describe("GET /api/billing/usage", () => {
     });
   });
 
+  it("Business híbrido: max_agents es el cupo efectivo de asientos (seats)", async () => {
+    h.db = createFakeDb({
+      usage_counters: [],
+      subscriptions: [
+        {
+          id: "sub-1",
+          account_id: "acc-1",
+          plan_id: "business",
+          status: "active",
+          trial_ends_at: null,
+          current_period_start: "2026-12-01T00:00:00Z",
+          current_period_end: "2027-01-01T00:00:00Z",
+          cancel_at_period_end: false,
+          payment_provider: "wompi",
+          seats: 4,
+        },
+      ],
+      plans: [
+        {
+          id: "business",
+          name: "Business",
+          price_cop_monthly: 249000,
+          price_cop_yearly: 2490000,
+          modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
+          max_agents: null,
+          max_conversations_mo: null,
+          is_free: false,
+          allow_byok: true,
+          allow_ai_packs: false,
+          included_seats: 2,
+          extra_seat_price_cop_monthly: 69000,
+          extra_seat_price_cop_yearly: 690000,
+          trial_days: 20,
+        },
+      ],
+    });
+    const res = (await GET()) as unknown as Res;
+    expect(res.status).toBe(200);
+    expect(res.body.plan_id).toBe("business");
+    expect(res.body.limits?.max_agents).toBe(4);
+    expect(res.body.limits?.max_conversations_mo).toBeNull();
+  });
+
   it("cuenta legacy sin suscripción → límites null", async () => {
     h.db = createFakeDb({ usage_counters: [], subscriptions: [], plans: [] });
     const res = (await GET()) as unknown as Res;

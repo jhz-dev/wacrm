@@ -29,13 +29,33 @@ function subscription(
   };
 }
 
-function render(sub: SubscriptionPayload | null): string {
+function render(
+  sub: SubscriptionPayload | null,
+  props: Partial<React.ComponentProps<typeof BillingSubscriptionCard>> = {},
+): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="es" messages={esMessages} timeZone="UTC">
-      <BillingSubscriptionCard subscription={sub} />
+      <BillingSubscriptionCard subscription={sub} {...props} />
     </NextIntlClientProvider>,
   );
 }
+
+const BUSINESS_PLAN = {
+  id: "business" as const,
+  name: "Business",
+  priceCopMonthly: 249000,
+  priceCopYearly: 2490000,
+  modules: ["crm_ai" as const],
+  maxAgents: null,
+  maxConversationsMo: null,
+  isFree: false,
+  allowByok: true,
+  allowAiPacks: false,
+  includedSeats: 2,
+  extraSeatPriceCopMonthly: 69000,
+  extraSeatPriceCopYearly: 690000,
+  trialDays: 20,
+};
 
 describe("BillingSubscriptionCard — inline CTA", () => {
   it("past_due: muestra Pagar plan destructivo con href al checkout del plan", () => {
@@ -84,6 +104,50 @@ describe("BillingSubscriptionCard — inline CTA", () => {
     expect(html).not.toContain("/settings/billing/checkout");
     expect(html).not.toContain(copy.activatePlan);
     expect(html).not.toContain(copy.payPlan);
+  });
+
+  it("Business: muestra asientos contratados y botón Gestionar asientos para admin", () => {
+    const sub = subscription("active", {
+      planId: "business",
+      seats: 3,
+      plan: BUSINESS_PLAN,
+    });
+    const html = render(sub, { canManageSeats: true, seatsUsed: 2 });
+    expect(html).toContain("3 asientos contratados");
+    expect(html).toContain(copy.manageSeats);
+    expect(html).toContain("Incluye 2 asientos en el precio base");
+  });
+
+  it("Business sin permiso admin no muestra Gestionar asientos", () => {
+    const sub = subscription("active", {
+      planId: "business",
+      seats: 3,
+      plan: BUSINESS_PLAN,
+    });
+    const html = render(sub);
+    expect(html).toContain("3 asientos contratados");
+    expect(html).not.toContain(copy.manageSeats);
+  });
+
+  it("owner ve CTA Cambiar a Free en plan pago; downgrade programado muestra fecha y cancelar", () => {
+    const html = render(subscription("active", { planId: "pro" }), {
+      canDowngrade: true,
+    });
+    expect(html).toContain(copy.downgradeToFree);
+
+    const pending = render(
+      subscription("active", {
+        planId: "business",
+        seats: 2,
+        plan: BUSINESS_PLAN,
+        pendingPlanId: "free",
+        pendingPlanAt: "2027-01-10T00:00:00.000Z",
+      }),
+      { canDowngrade: true },
+    );
+    expect(pending).toContain(copy.downgradeCancel);
+    expect(pending).toContain("Free");
+    expect(pending).not.toContain(copy.downgradeToFree);
   });
 
   it("Free active: muestra Gratis para siempre, sin fecha de período ni CTA", () => {
