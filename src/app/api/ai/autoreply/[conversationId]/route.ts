@@ -4,6 +4,7 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 import { getT } from '@/lib/i18n/translate'
 import { getAiQuotaSnapshot, isQuotaEnforcementEnabled } from '@/lib/ai/quota'
 import { supabaseAdmin } from '@/lib/billing/admin-client'
+import { canUseAiUnderConversationQuota } from '@/lib/billing/conversation-quota'
 import { currentPeriodKey } from '@/lib/billing/usage'
 
 const t = getT('Api')
@@ -126,7 +127,16 @@ export async function POST(request: Request, { params }: Params) {
           conversationsExhausted ||
           conversationExhausted
 
-        if (quotaPausedCurrentPeriod || quotaExhausted) {
+        const conversationQuotaAllowed =
+          !quotaPausedCurrentPeriod &&
+          !quotaExhausted &&
+          (await canUseAiUnderConversationQuota(
+            admin,
+            accountId,
+            conversationId,
+          ))
+
+        if (quotaPausedCurrentPeriod || quotaExhausted || !conversationQuotaAllowed) {
           return NextResponse.json(
             { error: t('ai.quotaResumeBlocked') },
             { status: 409 },

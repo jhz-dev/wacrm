@@ -276,6 +276,7 @@ const ARGS = {
   conversationId: 'conv-1',
   contactId: 'contact-1',
   configOwnerUserId: 'user-1',
+  conversationQuotaAllowed: true,
   inboundMessageId: 'wamid.inbound-1',
 }
 
@@ -1253,6 +1254,32 @@ describe('dispatchInboundToAiReply — memoria del agente (S3)', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.updateConversationMemory).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatchInboundToAiReply — conversation quota gate (migration 093)', () => {
+  it('skips auto-reply when the conversation is over the monthly conversation quota', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    await dispatchInboundToAiReply({
+      ...ARGS,
+      conversationQuotaAllowed: false,
+    })
+
+    expect(h.loadAiConfig).not.toHaveBeenCalled()
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.sendTypingIndicator).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toEqual([])
+    expect(info).toHaveBeenCalledWith(
+      '[ai auto-reply] conversation quota blocks new conversations',
+    )
+    info.mockRestore()
+  })
+
+  it('keeps the current AI flow when the conversation is within quota', async () => {
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalled()
   })
 })
 

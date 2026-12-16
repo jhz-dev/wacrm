@@ -64,6 +64,8 @@ function seedAdmin({
   messagesUsed = 0,
   conversationReplies = null as number | null,
   extraConversationRows = 0,
+  conversationsUsed = 0,
+  conversationQuotaRows = [] as Record<string, unknown>[],
 } = {}) {
   const period = currentPeriodKey()
   const usageRows = [
@@ -97,6 +99,11 @@ function seedAdmin({
       {
         id: 'starter',
         name: 'Starter',
+        modules: ['crm_ai'],
+        max_agents: 2,
+        max_conversations_mo: 1000,
+        price_cop_monthly: 90000,
+        price_cop_yearly: null,
         ai_conversations_mo: 30,
         ai_messages_mo: null,
         ai_max_per_conversation: 10,
@@ -104,8 +111,15 @@ function seedAdmin({
     ],
     usage_counters: [
       { account_id: 'acc-1', period, metric: 'ai_messages', used: messagesUsed },
+      {
+        account_id: 'acc-1',
+        period,
+        metric: 'conversations',
+        used: conversationsUsed,
+      },
     ],
     ai_conversation_usage: usageRows,
+    conversation_quota_usage: conversationQuotaRows,
     conversations: [{ id: 'conv-1', account_id: 'acc-1' }],
   })
 }
@@ -189,6 +203,62 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(200)
     expect(h.updates).toHaveLength(1)
+  })
+
+  it('rejects resume with 409 when the conversation is blocked by the monthly conversation quota', async () => {
+    h.conv = {
+      id: 'conv-1',
+      ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
+    }
+    h.admin = seedAdmin({
+      conversationQuotaRows: [
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-1',
+          period: currentPeriodKey(),
+          within_quota: false,
+        },
+      ],
+    })
+    const res = await call(POST, { paused: false })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
+    expect(h.updates).toEqual([])
+  })
+
+  it('allows resume when the conversation row is within the monthly conversation quota', async () => {
+    h.conv = {
+      id: 'conv-1',
+      ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
+    }
+    h.admin = seedAdmin({
+      conversationQuotaRows: [
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-1',
+          period: currentPeriodKey(),
+          within_quota: true,
+        },
+      ],
+    })
+    const res = await call(POST, { paused: false })
+    expect(res.status).toBe(200)
+    expect(h.updates).toHaveLength(1)
+  })
+
+  it('rejects resume with 409 when the conversation has no row yet and the monthly conversation limit is full', async () => {
+    h.conv = {
+      id: 'conv-1',
+      ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
+    }
+    h.admin = seedAdmin({ conversationsUsed: 1000 })
+    const res = await call(POST, { paused: false })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
+    expect(h.updates).toEqual([])
   })
 
   it('resumes a handoff pause without touching monthly counters', async () => {

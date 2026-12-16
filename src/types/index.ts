@@ -215,7 +215,8 @@ export interface Conversation {
 
 export type NotificationType =
   | 'conversation_assigned'
-  | 'ai_quota_exhausted';
+  | 'ai_quota_exhausted'
+  | 'conversation_quota_exhausted';
 
 export interface Notification {
   id: string;

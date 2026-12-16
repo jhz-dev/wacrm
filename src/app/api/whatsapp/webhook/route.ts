@@ -24,7 +24,7 @@ import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
-import { incrementUsage } from '@/lib/billing/usage'
+import { recordConversationInboundUsage } from '@/lib/billing/conversation-quota'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   applyBroadcastRecipientStatus,
@@ -663,12 +663,6 @@ async function processMessage(
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
     })
-    // Metering Chatteo (T2.5): la conversación nueva cuenta contra la
-    // cuota mensual `conversations` del plan. Best-effort estricto —
-    // `incrementUsage` jamás lanza, así el conteo nunca afecta el
-    // procesamiento del inbound ni el 200 a Meta. Fire-and-forget:
-    // ya estamos dentro del after(), no vale la pena esperarla.
-    void incrementUsage(supabaseAdmin(), accountId, 'conversations')
   }
 
   // Reactions short-circuit here — they aren't messages. We never insert
@@ -794,6 +788,19 @@ async function processMessage(
     )
     return
   }
+
+  // Cuota mensual de conversaciones (migración 093): cuenta la
+  // conversación una sola vez por período UTC ante su primer inbound
+  // de cliente persistido (no replay, no reacciones). La RPC gestiona
+  // lock/idempotencia, promoción por upgrade y la notificación de cupo
+  // agotado. Ante error la IA de este inbound falla cerrada
+  // (`withinQuota=false`), pero el mensaje ya quedó guardado y la
+  // bandeja humana/flows/automatizaciones siguen operando.
+  const quotaUsage = await recordConversationInboundUsage(
+    supabaseAdmin(),
+    accountId,
+    conversation.id
+  )
 
   const isFirstInboundMessage = await claimFirstInboundMessage(
     supabaseAdmin(),
@@ -973,6 +980,10 @@ async function processMessage(
       conversationId: conversation.id,
       contactId: contactRecord.id,
       configOwnerUserId,
+      // La cuota de conversaciones del período decide si esta
+      // conversación puede usar IA; las conversaciones ya contadas
+      // dentro de cuota siguen sujetas solo a su cupo IA.
+      conversationQuotaAllowed: quotaUsage.withinQuota,
       // Lets the bot show "typing…" (and mark the message read) while
       // the reply is generated.
       inboundMessageId: message.id,

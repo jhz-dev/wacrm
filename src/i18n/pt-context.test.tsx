@@ -184,5 +184,15 @@ describe('Portuguese messages in their UI context', () => {
       'Alguém atribuiu a você uma conversa com um contato'
     );
     expect(notification.body).toBe('Original English body');
+
+    const quotaNotification = {
+      type: 'conversation_quota_exhausted' as const,
+      title: 'Conversation quota reached',
+      body: 'Stored English body',
+    };
+    expect(notificationText(quotaNotification, {}, t)).toEqual({
+      title: 'Limite de conversas atingido',
+      body: 'Você atingiu o limite mensal de conversas do seu plano. Novas conversas não receberão respostas automáticas de IA até o próximo mês; sua caixa de entrada continua funcionando normalmente. Revise o uso em Faturamento.',
+    });
   });
 });

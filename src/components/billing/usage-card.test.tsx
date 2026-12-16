@@ -1,0 +1,74 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it } from "vitest";
+
+import enMessages from "../../../messages/en.json";
+import { BillingUsageCard } from "./usage-card";
+import type { UsagePayload } from "./types";
+
+function render(usage: UsagePayload): string {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
+      <BillingUsageCard usage={usage} />
+    </NextIntlClientProvider>,
+  );
+}
+
+function payload(
+  used: number,
+  limit: number | null,
+  overrides: Partial<UsagePayload> = {},
+): UsagePayload {
+  return {
+    period: "2026-12-01",
+    plan_id: limit === null ? "business" : "starter",
+    counters: [
+      { metric: "conversations", used },
+      { metric: "ai_messages", used: 0 },
+      { metric: "payment_links", used: 0 },
+      { metric: "invoices_dian", used: 0 },
+      { metric: "appointments", used: 0 },
+    ],
+    limits: { max_agents: null, max_conversations_mo: limit },
+    ...overrides,
+  };
+}
+
+describe("BillingUsageCard — conversation quota", () => {
+  it("shows the monthly conversation metric with used/limit and no warning under the limit", () => {
+    const html = render(payload(999, 1000));
+    expect(html).toContain("Conversations this month");
+    expect(html).toContain("999");
+    expect(html).toContain("of 1000");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="100"');
+    expect(html).not.toContain("Monthly limit reached");
+  });
+
+  it("shows the warning and destructive bar at the limit", () => {
+    const html = render(payload(1000, 1000));
+    expect(html).toContain('role="status"');
+    expect(html).toContain(
+      "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
+    );
+    expect(html).toContain("bg-destructive");
+  });
+
+  it("shows the warning and caps the bar when usage exceeds the limit", () => {
+    const html = render(payload(1005, 1000));
+    expect(html).toContain('aria-valuenow="100"');
+    expect(html).toContain(
+      "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
+    );
+    expect(html).toContain("bg-destructive");
+  });
+
+  it("unlimited plans (limit null): no progress bar and no limit warning", () => {
+    const html = render(payload(2500, null));
+    expect(html).toContain("Conversations this month");
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain("Monthly limit reached");
+    expect(html).not.toContain("of ");
+  });
+});

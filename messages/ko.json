@@ -2596,7 +2596,9 @@
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
     "unread": "읽지 않음",
     "aiQuotaTitle": "AI 응답 할당량에 도달했습니다",
-    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요. 할당량은 다음 달 1일에 갱신됩니다."
+    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요. 할당량은 다음 달 1일에 갱신됩니다.",
+    "conversationQuotaTitle": "대화 한도에 도달했습니다",
+    "conversationQuotaBody": "요금제의 월간 대화 한도에 도달했습니다. 새 대화는 다음 달까지 AI 자동 응답을 받지 못하며, 받은편지함은 정상적으로 계속 작동합니다. 청구에서 사용량을 확인하세요."
   },
   "Agents": {
     "title": "AI 에이전트",
@@ -3343,7 +3345,7 @@
       "failed": "실패"
     },
     "metricNames": {
-      "conversations": "새 대화",
+      "conversations": "이번 달 대화",
       "ai_messages": "AI 메시지",
       "payment_links": "결제 링크",
       "invoices_dian": "DIAN 세금계산서",
@@ -3365,6 +3367,7 @@
       "cancelScheduled": "현재 기간이 끝나면 플랜이 취소됩니다.",
       "usageTitle": "이번 달 사용량",
       "usageEmpty": "이번 달에는 아직 사용 기록이 없습니다.",
+      "conversationQuotaReached": "월간 한도에 도달했습니다. 다음 달까지 새 대화에 대한 AI 자동 응답이 일시 중지됩니다. 받은편지함은 계속 사용할 수 있습니다.",
       "ofLimit": "/ {max}",
       "unlimited": "무제한",
       "invoicesTitle": "청구서 내역",

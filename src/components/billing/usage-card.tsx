@@ -17,6 +17,10 @@ import type { UsagePayload } from "./types";
 // que las cuotas sin movimiento igual se vean. Solo `conversations`
 // tiene límite duro en Fase 1 (max_conversations_mo del plan); el
 // resto se muestra sin barra hasta que exista cuota (E3B/E4).
+// `conversations` = conversaciones del mes UTC con ≥1 inbound de
+// cliente no-reacción (migración 093). Al alcanzar el límite se
+// muestra aviso explícito y barra destructiva; planes ilimitados
+// (límite NULL) no muestran barra ni aviso.
 // ============================================================
 
 export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
@@ -28,6 +32,7 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
   const total = usage.counters.reduce((acc, c) => acc + c.used, 0);
   const convLimit = usage.limits.max_conversations_mo;
   const convUsed = usedBy.get("conversations") ?? 0;
+  const convExhausted = convLimit != null && convUsed >= convLimit;
 
   return (
     <Card>
@@ -41,7 +46,9 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
         ) : null}
         {BILLING_METRICS.map((metric) => {
           const used = usedBy.get(metric) ?? 0;
-          const limit = metric === "conversations" ? convLimit : null;
+          const isConversations = metric === "conversations";
+          const limit = isConversations ? convLimit : null;
+          const exhausted = isConversations && convExhausted;
           const pct =
             limit != null && limit > 0
               ? Math.min(100, Math.round((used / limit) * 100))
@@ -71,10 +78,19 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
                   aria-valuemax={100}
                 >
                   <div
-                    className="h-full rounded-full bg-primary"
+                    className={
+                      exhausted
+                        ? "h-full rounded-full bg-destructive"
+                        : "h-full rounded-full bg-primary"
+                    }
                     style={{ width: `${pct}%` }}
                   />
                 </div>
+              ) : null}
+              {exhausted ? (
+                <p role="status" className="text-xs text-destructive">
+                  {t("settings.conversationQuotaReached")}
+                </p>
               ) : null}
             </div>
           );

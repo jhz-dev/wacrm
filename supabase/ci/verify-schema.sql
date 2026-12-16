@@ -530,6 +530,106 @@ BEGIN
       'release_ai_reply_quota is missing monthly replies compensation — migration 091 did not apply';
   END IF;
 
+  -- Migración 093: cuota mensual de conversaciones (inbound de cliente
+  -- no-reacción), RLS SELECT-only, RPC atómica service_role y tipo de
+  -- notificación nuevo.
+  IF to_regclass('public.conversation_quota_usage') IS NULL THEN
+    RAISE EXCEPTION
+      'public.conversation_quota_usage is missing — migration 093 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'conversation_quota_usage'
+      AND column_name = 'within_quota'
+      AND data_type = 'boolean'
+      AND is_nullable = 'NO'
+  ) <> 1 THEN
+    RAISE EXCEPTION
+      'conversation_quota_usage.within_quota is missing or not boolean NOT NULL — migration 093 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.key_column_usage k
+    JOIN information_schema.table_constraints c
+      ON c.constraint_name = k.constraint_name
+     AND c.table_schema = k.table_schema
+    WHERE k.table_schema = 'public'
+      AND k.table_name = 'conversation_quota_usage'
+      AND c.constraint_type = 'PRIMARY KEY'
+      AND k.column_name IN ('account_id', 'conversation_id', 'period')
+  ) <> 3 THEN
+    RAISE EXCEPTION
+      'conversation_quota_usage primary key is missing columns — migration 093 did not apply';
+  END IF;
+  IF to_regclass('public.idx_conversation_quota_usage_account_period') IS NULL THEN
+    RAISE EXCEPTION
+      'idx_conversation_quota_usage_account_period is missing — migration 093 did not apply';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.conversation_quota_usage'::regclass) THEN
+    RAISE EXCEPTION
+      'conversation_quota_usage has RLS disabled — migration 093 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'conversation_quota_usage'
+      AND policyname = 'conversation_quota_usage_select' AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION
+      'conversation_quota_usage SELECT policy is missing — migration 093 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'conversation_quota_usage'
+      AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+  ) THEN
+    RAISE EXCEPTION
+      'conversation_quota_usage has a client write policy — migration 093 must keep writes service_role-only';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.conversation_quota_usage', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.conversation_quota_usage', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.conversation_quota_usage', 'DELETE') THEN
+    RAISE EXCEPTION
+      'authenticated can write conversation_quota_usage directly — migration 093 grants are wrong';
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.conversation_quota_usage', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.conversation_quota_usage', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.conversation_quota_usage', 'UPDATE')
+     OR NOT has_table_privilege('service_role', 'public.conversation_quota_usage', 'DELETE') THEN
+    RAISE EXCEPTION
+      'service_role lacks privileges on conversation_quota_usage — migration 093 grants are wrong';
+  END IF;
+  IF to_regprocedure('public.record_inbound_conversation_usage(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION
+      'public.record_inbound_conversation_usage(uuid, uuid) is missing — migration 093 did not apply';
+  END IF;
+  IF has_function_privilege('anon', 'public.record_inbound_conversation_usage(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.record_inbound_conversation_usage(uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.record_inbound_conversation_usage(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION
+      'record_inbound_conversation_usage grants are wrong — only service_role may execute it';
+  END IF;
+  IF pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%c.account_id = p_account_id%'
+     OR pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%conversation_quota_usage%'
+     OR pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%within_quota%'
+     OR pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%conversation_quota_exhausted%' THEN
+    RAISE EXCEPTION
+      'record_inbound_conversation_usage is missing tenancy/quota/notification logic — migration 093 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'notifications_type_check')
+     ) NOT LIKE '%conversation_quota_exhausted%' THEN
+    RAISE EXCEPTION
+      'notifications_type_check does not allow conversation_quota_exhausted — migration 093 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

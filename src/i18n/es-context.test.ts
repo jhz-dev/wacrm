@@ -86,6 +86,16 @@ describe('Spanish messages in their UI context', () => {
       'Alguien te asignó una conversación con un contacto'
     );
     expect(original.body).toBe('Original English body');
+
+    const quotaNotification = {
+      type: 'conversation_quota_exhausted' as const,
+      title: 'Conversation quota reached',
+      body: 'Stored English body',
+    };
+    expect(notificationText(quotaNotification, {}, t)).toEqual({
+      title: 'Límite de conversaciones alcanzado',
+      body: 'Alcanzaste el límite mensual de conversaciones de tu plan. Las conversaciones nuevas ya no recibirán respuestas automáticas de IA hasta el próximo mes; tu bandeja de entrada sigue funcionando normalmente. Revisá el uso en Facturación.',
+    });
   });
 
   // L3: el body del aviso preventivo D-3/D-1 usa ICU plural — con

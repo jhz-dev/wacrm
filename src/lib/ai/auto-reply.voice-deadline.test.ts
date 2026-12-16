@@ -132,6 +132,7 @@ const AUDIO_ARGS = {
   conversationId: 'conv-1',
   contactId: 'contact-1',
   configOwnerUserId: 'user-1',
+  conversationQuotaAllowed: true,
   inboundMessageId: 'wamid.inbound-1',
   inboundAudio: { mediaId: 'media-voice-1', mimeType: 'audio/ogg; codecs=opus' },
 }
