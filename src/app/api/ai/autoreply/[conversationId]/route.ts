@@ -85,20 +85,12 @@ export async function POST(request: Request, { params }: Params) {
     } else {
       if (quotaEnforced) {
         // Monthly quota enforcement: resuming cannot grant fresh quota.
-        // Reject while the thread is quota-paused for the current period
-        // or the account/conversation cap is still exhausted. Manual
-        // replies and takeover remain available; the bot returns next
-        // calendar month when the counters reset.
-        const convState = conv as {
-          ai_disable_reason?: string | null
-          ai_quota_paused_period?: string | null
-        }
+        // Reject only while the quota is still exhausted considering the
+        // purchased AI add-on packs (migration 094): if a pack has
+        // remaining units, a current-period quota pause can be resumed.
+        // Manual replies and takeover remain available; the bot returns
+        // next calendar month when the counters reset.
         const period = currentPeriodKey()
-        const pausedPeriod = convState.ai_quota_paused_period ?? null
-        const quotaPausedCurrentPeriod =
-          convState.ai_disable_reason === 'quota' &&
-          (pausedPeriod === null || pausedPeriod >= period)
-
         const admin = supabaseAdmin()
         const snapshot = await getAiQuotaSnapshot(admin, accountId, {
           conversationId,
@@ -128,7 +120,6 @@ export async function POST(request: Request, { params }: Params) {
           conversationExhausted
 
         const conversationQuotaAllowed =
-          !quotaPausedCurrentPeriod &&
           !quotaExhausted &&
           (await canUseAiUnderConversationQuota(
             admin,
@@ -136,7 +127,7 @@ export async function POST(request: Request, { params }: Params) {
             conversationId,
           ))
 
-        if (quotaPausedCurrentPeriod || quotaExhausted || !conversationQuotaAllowed) {
+        if (quotaExhausted || !conversationQuotaAllowed) {
           return NextResponse.json(
             { error: t('ai.quotaResumeBlocked') },
             { status: 409 },

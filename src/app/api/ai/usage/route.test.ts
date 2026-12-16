@@ -81,6 +81,16 @@ type QuotaBody = {
     ai_messages: number | null
     ai_conversations: number | null
   }
+  addons: {
+    ai_conversations_remaining: number
+    active_packs: {
+      purchase_id: string
+      pack_id: string
+      quantity: number
+      remaining: number
+      expires_at: string
+    }[]
+  }
   status: {
     messages_exhausted: boolean
     conversations_exhausted: boolean
@@ -291,6 +301,51 @@ describe('GET /api/ai/usage', () => {
       ai_max_per_conversation: 10,
     })
     expect(res.body.quota.remaining.ai_conversations).toBeNull()
+  })
+
+  it('includes paid current-period AI add-on packs in quota.addons and sums them into remaining', async () => {
+    const period = currentPeriodKey()
+    h.admin = seedAdmin({
+      ai_addon_purchases: [
+        {
+          id: 'pur-1',
+          account_id: 'acc-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 7,
+          status: 'paid',
+          period,
+          expires_at: '2099-01-01T00:00:00.000Z',
+          paid_at: '2026-05-01T00:00:00.000Z',
+        },
+        {
+          id: 'pur-2',
+          account_id: 'acc-2',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 9,
+          status: 'paid',
+          period,
+          expires_at: '2099-01-01T00:00:00.000Z',
+          paid_at: '2026-05-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await get('days=1')
+    expect(res.body.quota.addons).toEqual({
+      ai_conversations_remaining: 7,
+      active_packs: [
+        {
+          purchase_id: 'pur-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 7,
+          expires_at: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    })
+    expect(res.body.quota.remaining.ai_conversations).toBe(36)
+    expect(JSON.stringify(res.body.quota)).not.toContain('pur-2')
   })
 
   it('applies the Business per-account override to effective limits only for Business', async () => {

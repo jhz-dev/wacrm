@@ -529,6 +529,127 @@ describe('getAiQuotaSnapshot', () => {
     })
     expect(snap.remaining.ai_conversations).toBe(0)
   })
+
+  it('sums paid current-period AI add-on packs into remaining and clears conversations_exhausted', async () => {
+    const period = currentPeriodKey(now)
+    const db = createFakeDb({
+      subscriptions: [
+        { id: 'sub-1', account_id: 'acc-1', plan_id: 'starter', status: 'active' },
+      ],
+      plans: [
+        {
+          id: 'starter',
+          name: 'Starter',
+          ai_conversations_mo: 30,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [{ id: 'acc-1', ai_max_per_conversation_override: null }],
+      usage_counters: [],
+      ai_conversation_usage: Array.from({ length: 30 }, (_, i) => ({
+        account_id: 'acc-1',
+        conversation_id: `conv-${i}`,
+        period,
+        replies: 1,
+      })),
+      ai_addon_purchases: [
+        {
+          id: 'pur-1',
+          account_id: 'acc-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 7,
+          status: 'paid',
+          period,
+          expires_at: '2027-01-01T00:00:00Z',
+          paid_at: '2026-12-02T00:00:00Z',
+        },
+        {
+          id: 'pur-expired',
+          account_id: 'acc-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 5,
+          status: 'paid',
+          period,
+          expires_at: '2026-12-01T00:00:00Z',
+          paid_at: '2026-11-02T00:00:00Z',
+        },
+        {
+          id: 'pur-other',
+          account_id: 'acc-2',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 9,
+          status: 'paid',
+          period,
+          expires_at: '2027-01-01T00:00:00Z',
+          paid_at: '2026-12-02T00:00:00Z',
+        },
+      ],
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', { now })
+    expect(snap.remaining.ai_conversations).toBe(7)
+    expect(snap.addons).toEqual({
+      ai_conversations_remaining: 7,
+      active_packs: [
+        {
+          purchase_id: 'pur-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 7,
+          expires_at: '2027-01-01T00:00:00Z',
+        },
+      ],
+    })
+    expect(snap.status.conversations_exhausted).toBe(false)
+    expect(snap.status.exhausted).toBe(false)
+  })
+
+  it('keeps conversations_exhausted true when the plan is full and packs have no remaining units', async () => {
+    const period = currentPeriodKey(now)
+    const db = createFakeDb({
+      subscriptions: [
+        { id: 'sub-1', account_id: 'acc-1', plan_id: 'starter', status: 'active' },
+      ],
+      plans: [
+        {
+          id: 'starter',
+          name: 'Starter',
+          ai_conversations_mo: 30,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+        },
+      ],
+      accounts: [],
+      usage_counters: [],
+      ai_conversation_usage: Array.from({ length: 30 }, (_, i) => ({
+        account_id: 'acc-1',
+        conversation_id: `conv-${i}`,
+        period,
+        replies: 1,
+      })),
+      ai_addon_purchases: [
+        {
+          id: 'pur-empty',
+          account_id: 'acc-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 0,
+          status: 'paid',
+          period,
+          expires_at: '2027-01-01T00:00:00Z',
+          paid_at: '2026-12-02T00:00:00Z',
+        },
+      ],
+    })
+    const snap = await getAiQuotaSnapshot(db as never, 'acc-1', { now })
+    expect(snap.addons.active_packs).toEqual([])
+    expect(snap.remaining.ai_conversations).toBe(0)
+    expect(snap.status.conversations_exhausted).toBe(true)
+    expect(snap.status.exhausted).toBe(true)
+  })
 })
 
 describe('getAiPlanQuota', () => {

@@ -66,6 +66,7 @@ function seedAdmin({
   extraConversationRows = 0,
   conversationsUsed = 0,
   conversationQuotaRows = [] as Record<string, unknown>[],
+  addonPurchases = [] as Record<string, unknown>[],
 } = {}) {
   const period = currentPeriodKey()
   const usageRows = [
@@ -120,6 +121,7 @@ function seedAdmin({
     ],
     ai_conversation_usage: usageRows,
     conversation_quota_usage: conversationQuotaRows,
+    ai_addon_purchases: addonPurchases,
     conversations: [{ id: 'conv-1', account_id: 'acc-1' }],
   })
 }
@@ -155,16 +157,54 @@ afterEach(() => {
 })
 
 describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement', () => {
-  it('rejects resume with 409 while the thread is quota-paused in the current period', async () => {
+  it('rejects resume with 409 while the thread is quota-paused in the current period and quota is still exhausted', async () => {
     h.conv = {
       id: 'conv-1',
       ai_disable_reason: 'quota',
       ai_quota_paused_period: currentPeriodKey(),
     }
+    h.admin = seedAdmin({ conversationReplies: 10 })
     const res = await call(POST, { paused: false })
     expect(res.status).toBe(409)
     expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
     expect(h.updates).toEqual([])
+  })
+
+  it('resumes a current-period quota pause when an AI add-on pack covers the quota', async () => {
+    const period = currentPeriodKey()
+    h.conv = {
+      id: 'conv-1',
+      ai_disable_reason: 'quota',
+      ai_quota_paused_period: period,
+    }
+    h.admin = seedAdmin({
+      extraConversationRows: 30,
+      addonPurchases: [
+        {
+          id: 'pur-1',
+          account_id: 'acc-1',
+          pack_id: 'ai_conv_10',
+          quantity: 10,
+          remaining: 10,
+          status: 'paid',
+          period,
+          expires_at: '2099-01-01T00:00:00.000Z',
+          paid_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await call(POST, { paused: false })
+    expect(res.status).toBe(200)
+    expect(h.updates).toEqual([
+      {
+        ai_autoreply_disabled: false,
+        assigned_agent_id: null,
+        ai_handoff_summary: null,
+        ai_disable_reason: null,
+        ai_quota_paused_period: null,
+      },
+    ])
+    expect(h.updates[0]).not.toHaveProperty('ai_reply_count')
   })
 
   it('rejects resume with 409 when the per-conversation monthly cap is exhausted', async () => {

@@ -2596,9 +2596,10 @@
     "emptyDesc": "Você verá um alerta aqui quando alguém atribuir uma conversa a você.",
     "unread": "Não lidas",
     "aiQuotaTitle": "Cota de respostas da IA atingida",
-    "aiQuotaBody": "O agente de IA atingiu a cota deste mês e parou de responder automaticamente. Revise o uso em Agentes → Uso ou faça upgrade do seu plano. A cota é renovada no dia 1.º do mês seguinte.",
+    "aiQuotaBody": "O agente de IA atingiu a cota deste mês e parou de responder automaticamente. Você pode comprar um pacote de IA ou revisar o uso em Agentes → Uso. A cota é renovada no dia 1.º do mês seguinte.",
     "conversationQuotaTitle": "Limite de conversas atingido",
-    "conversationQuotaBody": "Você atingiu o limite mensal de conversas do seu plano. Novas conversas não receberão respostas automáticas de IA até o próximo mês; sua caixa de entrada continua funcionando normalmente. Revise o uso em Faturamento."
+    "conversationQuotaBody": "Você atingiu o limite mensal de conversas do seu plano. Novas conversas não receberão respostas automáticas de IA até o próximo mês; sua caixa de entrada continua funcionando normalmente. Revise o uso em Faturamento.",
+    "ctaBuyPack": "Comprar pacote de IA"
   },
   "Agents": {
     "title": "Agentes de IA",
@@ -2650,7 +2651,12 @@
       "exhausted": "Cota atingida",
       "renewalNote": "Renova no dia 1.º de cada mês.",
       "repliesPerConversation": "Até {limit} respostas por conversa",
-      "botRepliesUsed": "{used} respostas neste mês"
+      "botRepliesUsed": "{used} respostas neste mês",
+      "packConversations": "Pacotes de IA: {remaining} conversas restantes",
+      "packRemaining": "{remaining} de {quantity} restantes",
+      "packsExpire": "Expiram em {date}",
+      "buyPackCta": "Comprar pacote de IA",
+      "quotaExhaustedCta": "Você esgotou as conversas de IA do seu plano. Adicione um pacote para continuar respondendo neste mês."
     }
   },
   "Interactive": {
@@ -3156,7 +3162,7 @@
     "ai": {
       "pausedRequired": "paused (booleano) é obrigatório",
       "updateConversationFailed": "Falha ao atualizar a conversa",
-      "quotaResumeBlocked": "O assistente atingiu o limite mensal de respostas; você pode responder manualmente ou aguardar o próximo mês.",
+      "quotaResumeBlocked": "O assistente atingiu o limite mensal de respostas ou conversas; você pode comprar um pacote de IA, responder manualmente ou aguardar o próximo mês.",
       "loadConfigFailed": "Falha ao carregar a configuração de IA",
       "providerInvalid": "O provedor deve ser \"openai\", \"anthropic\" ou \"openai_compatible\"",
       "aiModeInvalid": "ai_mode deve ser \"platform\" ou \"byok\"",
@@ -3403,7 +3409,13 @@
       "sessionNotFound": "A sessão de checkout não existe ou expirou. Inicie o pagamento novamente.",
       "sourceEmailMismatch": "O e-mail da forma de pagamento não corresponde ao do seu perfil.",
       "checkoutInProgress": "Já há um pagamento em andamento para este período. Aguarde alguns minutos e tente novamente.",
-      "retryLimitReached": "Você atingiu o limite de tentativas de pagamento deste período. Tente novamente mais tarde ou contate o suporte."
+      "retryLimitReached": "Você atingiu o limite de tentativas de pagamento deste período. Tente novamente mais tarde ou contate o suporte.",
+      "addonNotApplicable": "Os pacotes de IA não se aplicam ao seu plano atual.",
+      "subscriptionNotActive": "Você precisa de uma assinatura ativa ou teste vigente para comprar pacotes de IA.",
+      "purchaseInProgress": "Já há uma compra deste pacote em andamento. Aguarde alguns minutos e tente novamente.",
+      "purchaseNotFound": "A compra não existe, não está mais pendente ou expirou. Inicie a compra novamente.",
+      "addonPacksDisabled": "A compra de pacotes de IA está desabilitada no momento.",
+      "packNotFound": "O pacote escolhido não existe ou não está disponível."
     },
     "checkout": {
       "pageTitle": "Checkout",
@@ -3455,6 +3467,30 @@
         "title": "Renovação cobrada",
         "body": "Cobramos {amount} COP pelo plano {plan}. Seu período atual termina em {date}."
       }
+    },
+    "addons": {
+      "title": "Pacotes de IA",
+      "desc": "Adicione conversas extras de IA neste mês sem mudar de plano. Os pacotes expiram no final do mês calendário.",
+      "empty": "Nenhum pacote disponível no momento.",
+      "buy": "Comprar pacote",
+      "quantityLabel": "{quantity} conversas de IA",
+      "buyDisabled": "A compra de pacotes está desabilitada no momento.",
+      "buyDisabledBusiness": "Seu plano Business já inclui conversas de IA ilimitadas.",
+      "buyDisabledNoPlan": "Você precisa de uma assinatura ativa com IA para comprar pacotes.",
+      "activePacks": "Seus pacotes ativos",
+      "noActivePacks": "Você não tem pacotes ativos neste mês.",
+      "remaining": "{remaining} de {quantity} restantes",
+      "expiresOn": "Expira em {date}",
+      "history": "As compras de pacotes aparecem no seu histórico de faturas.",
+      "loading": "Carregando…",
+      "checkoutTitle": "Comprar pacote de IA",
+      "checkoutDesc": "Compra única de {name}. O pagamento não altera sua assinatura.",
+      "checkoutTotalLabel": "Total único",
+      "checkoutPayButton": "Pagar pacote",
+      "checkoutSuccessTitle": "Pacote ativado!",
+      "checkoutSuccessDesc": "Você agora tem {name} disponível até {date}. Ele é consumido após a cota do plano.",
+      "checkoutNotEligibleTitle": "Este pacote não está disponível para sua conta",
+      "checkoutNotEligibleDesc": "Os pacotes de IA se aplicam a planos com cota mensal de conversas (Starter ou Pro) e assinatura ativa ou teste vigente. Pacotes anteriores continuam visíveis no seu uso."
     }
   },
   "Payments": {

@@ -4,11 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
+import { canEditSettings } from "@/lib/auth/roles";
+import { BillingAddonPacksCard } from "./addon-packs-card";
 import { BillingSubscriptionCard } from "./subscription-card";
 import { BillingUsageCard } from "./usage-card";
 import { BillingInvoicesTable } from "./invoices-table";
 import { BillingPlansGrid } from "./plans-grid";
 import type {
+  AddonsPayload,
   InvoicePayload,
   PlanPayload,
   SubscriptionPayload,
@@ -65,8 +69,31 @@ async function loadBilling(): Promise<BillingData> {
 
 export function BillingDashboard() {
   const t = useTranslations("Billing");
+  const { accountRole, profileLoading } = useAuth();
+  const canManageAddons = accountRole ? canEditSettings(accountRole) : false;
   const [state, setState] = useState<State>({ status: "loading" });
+  const [addons, setAddons] = useState<AddonsPayload | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (profileLoading || !canManageAddons) return;
+    let cancelled = false;
+    fetch("/api/billing/addons")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`addons endpoint: ${res.status}`);
+        return (await res.json()) as AddonsPayload;
+      })
+      .then((data) => {
+        if (!cancelled) setAddons(data);
+      })
+      .catch((err) => {
+        console.error("[billing] addons load failed:", err);
+        if (!cancelled) setAddons(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileLoading, canManageAddons, reloadKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,6 +151,7 @@ export function BillingDashboard() {
             <BillingUsageCard usage={state.data.usage} />
             <BillingInvoicesTable invoices={state.data.invoices} />
           </div>
+          {addons ? <BillingAddonPacksCard addons={addons} /> : null}
           <BillingPlansGrid
             plans={state.data.plans}
             currentPlanId={state.data.subscription?.planId ?? null}

@@ -16,7 +16,7 @@ import {
   notifyAiQuotaExhausted,
   releaseAiReplyQuota,
 } from './quota'
-import { currentPeriodKey, incrementUsage } from '@/lib/billing/usage'
+import { incrementUsage } from '@/lib/billing/usage'
 import { recentUserMessages } from './query'
 import { runAgentTurn } from './pipeline'
 import {
@@ -201,17 +201,14 @@ export async function dispatchInboundToAiReply(
       .maybeSingle()
     if (convErr || !conv) return
     if (conv.assigned_agent_id) return // a human owns this thread
-    // Manual/handoff pauses are sticky, and a quota pause from the
-    // current period stays paused. A quota pause from a PREVIOUS period
-    // must flow through the atomic claim so it can auto-clear (the RPC
-    // resets it and re-checks this period's fresh counters).
+    // Manual/handoff pauses are sticky. ANY quota pause (current or
+    // previous period) flows through the atomic claim: migration 094
+    // lets the RPC re-evaluate it, so a newly purchased pack can
+    // unlock the thread; if the quota is still exhausted the RPC
+    // re-marks the pause for the current period.
     if (conv.ai_autoreply_disabled) {
-      const quotaPausedPreviousPeriod =
-        quotaEnforced &&
-        conv.ai_disable_reason === 'quota' &&
-        (conv.ai_quota_paused_period == null ||
-          String(conv.ai_quota_paused_period) < currentPeriodKey())
-      if (!quotaPausedPreviousPeriod) return
+      const quotaPaused = quotaEnforced && conv.ai_disable_reason === 'quota'
+      if (!quotaPaused) return
     }
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound). With enforcement

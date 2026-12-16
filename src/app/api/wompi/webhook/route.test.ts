@@ -42,6 +42,10 @@ const h = vi.hoisted(() => ({
   conversations: [] as Record<string, unknown>[],
   accounts: [] as Record<string, unknown>[],
   notifications: [] as Record<string, unknown>[],
+  // ---- rama add-on packs (migración 094) ----
+  addonPurchases: [] as Record<string, unknown>[],
+  addonUpdates: [] as { id: unknown; patch: Record<string, unknown> }[],
+  rpcCalls: [] as { fn: string; params: Record<string, unknown> }[],
   /** getWompiSecrets fakeado por cuenta (sin encrypt/decrypt real). */
   secretsByAccount: {} as Record<string, Record<string, unknown> | null>,
   secretsCalls: [] as string[],
@@ -189,6 +193,9 @@ vi.mock("@/lib/billing/admin-client", () => ({
       if (table === "conversations") return tracked(table, h.conversations, []);
       if (table === "accounts") return tracked(table, h.accounts, []);
       if (table === "notifications") return tracked(table, h.notifications, []);
+      if (table === "ai_addon_purchases") {
+        return tracked(table, h.addonPurchases, h.addonUpdates);
+      }
 
       if (table === "wompi_events") {
         return {
@@ -236,14 +243,27 @@ vi.mock("@/lib/billing/admin-client", () => ({
               }),
             }),
           }),
-          update: (patch: Record<string, unknown>) => ({
-            eq: (_col: string, id: unknown) => {
-              h.invoiceUpdates.push({ id, patch });
-              const inv = h.invoices.find((i) => i.id === id);
-              if (inv) Object.assign(inv, patch);
-              return Promise.resolve({ error: null });
-            },
-          }),
+          update: (patch: Record<string, unknown>) => {
+            const filters: [string, unknown][] = [];
+            const builder: Record<string, unknown> = {
+              eq: (col: string, val: unknown) => {
+                filters.push([col, val]);
+                return builder;
+              },
+              then: (resolve: (r: { error: null }) => unknown) =>
+                Promise.resolve().then(() => {
+                  const matched = h.invoices.filter((inv) =>
+                    filters.every(([c, v]) => inv[c] === v),
+                  );
+                  for (const inv of matched) {
+                    h.invoiceUpdates.push({ id: inv.id, patch });
+                    Object.assign(inv, patch);
+                  }
+                  return resolve({ error: null });
+                }),
+            };
+            return builder;
+          },
         };
       }
       if (table === "subscriptions") {
@@ -278,6 +298,28 @@ vi.mock("@/lib/billing/admin-client", () => ({
         return builder;
       }
       throw new Error(`tabla inesperada: ${table}`);
+    },
+    rpc: async (fn: string, params: Record<string, unknown>) => {
+      h.rpcCalls.push({ fn, params });
+      if (fn === "grant_ai_addon_purchase") {
+        const purchase = h.addonPurchases.find(
+          (p) => p.id === params.p_purchase_id && p.account_id === params.p_account_id,
+        );
+        if (
+          purchase &&
+          purchase.status === "pending" &&
+          new Date(String(purchase.expires_at ?? "2999-01-01T00:00:00Z")).getTime() >
+            Date.now()
+        ) {
+          purchase.status = "paid";
+          purchase.remaining = purchase.quantity;
+          purchase.paid_at = "2026-12-11T10:05:00Z";
+          purchase.gateway_transaction_id = params.p_gateway_transaction_id;
+          return { data: true, error: null };
+        }
+        return { data: false, error: null };
+      }
+      return { data: null, error: null };
     },
   }),
 }));
@@ -382,6 +424,9 @@ beforeEach(() => {
   h.failLinkUpdate = false;
   h.throwLinkSelect = null;
   h.notifications = [];
+  h.addonPurchases = [];
+  h.addonUpdates = [];
+  h.rpcCalls = [];
   h.paymentLinks = [
     {
       id: "pl-1",
@@ -1193,6 +1238,161 @@ describe("POST /api/wompi/webhook — fix-round I1b", () => {
       user_id: "owner-b",
       conversation_id: null,
     });
+  });
+});
+
+describe("POST /api/wompi/webhook — add-on purchases (migración 094)", () => {
+  function seedAddon(overrides: Record<string, unknown> = {}) {
+    h.addonPurchases = [
+      {
+        id: "p-1",
+        account_id: "acc-1",
+        pack_id: "ai_conv_10",
+        quantity: 10,
+        amount_cop: 30000,
+        period: "2026-12-01",
+        expires_at: "2099-01-01T00:00:00Z",
+        status: "pending",
+        remaining: 0,
+        gateway_reference: "ADD-p-1",
+        gateway_transaction_id: null,
+        invoice_id: "inv-add-1",
+        failure_code: null,
+        ...overrides,
+      },
+    ];
+    h.invoices.push({
+      id: "inv-add-1",
+      number: "ADD-p-1",
+      account_id: "acc-1",
+      subscription_id: "sub-1",
+      amount_cop: 30000,
+      status: "open",
+      period_start: "2026-12-01",
+      period_end: "2027-01-01",
+      due_date: "2026-12-16",
+      attempts: 1,
+      failure_code: null,
+    });
+  }
+
+  function addonTxn(overrides: Record<string, unknown> = {}) {
+    return approvedTxn({
+      id: "txn-add-1",
+      reference: "ADD-p-1",
+      amount_in_cents: 3_000_000,
+      finalized_at: "2026-12-11T12:00:00Z",
+      ...overrides,
+    });
+  }
+
+  it("APPROVED pending → grant idempotente, invoice paid, SIN activar suscripción", async () => {
+    seedAddon();
+    const res = await postEvent(signedEvent(addonTxn()));
+    expect(res.status).toBe(200);
+
+    expect(h.rpcCalls).toEqual([
+      {
+        fn: "grant_ai_addon_purchase",
+        params: {
+          p_purchase_id: "p-1",
+          p_account_id: "acc-1",
+          p_gateway_transaction_id: "txn-add-1",
+        },
+      },
+    ]);
+    expect(h.addonPurchases[0]).toMatchObject({
+      status: "paid",
+      remaining: 10,
+      gateway_transaction_id: "txn-add-1",
+    });
+    expect(h.invoiceUpdates).toHaveLength(1);
+    expect(h.invoiceUpdates[0]).toMatchObject({
+      id: "inv-add-1",
+      patch: {
+        status: "paid",
+        gateway_transaction_id: "txn-add-1",
+        failure_code: null,
+      },
+    });
+    // Nunca toca la suscripción ni activa plan.
+    expect(h.subscriptionUpdates).toHaveLength(0);
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0].processed_at).toBeTruthy();
+  });
+
+  it("replay del mismo evento o segundo APPROVED sobre paid → no duplica grant ni invoice", async () => {
+    seedAddon();
+    const ev = signedEvent(addonTxn());
+    await postEvent(ev);
+    const rpcAfterFirst = h.rpcCalls.length;
+    const invoiceAfterFirst = h.invoiceUpdates.length;
+
+    await postEvent(ev);
+    expect(h.rpcCalls).toHaveLength(rpcAfterFirst);
+    expect(h.invoiceUpdates).toHaveLength(invoiceAfterFirst);
+
+    const ev2 = signedEvent(addonTxn({ id: "txn-add-2" }));
+    ev2.timestamp = 1747673999999;
+    ev2.signature.checksum = eventChecksum(ev2, TEST_SECRET)!;
+    const res2 = await postEvent(ev2);
+    expect(res2.status).toBe(200);
+    expect(h.rpcCalls).toHaveLength(rpcAfterFirst);
+    expect(h.invoiceUpdates).toHaveLength(invoiceAfterFirst);
+    expect(h.addonPurchases[0].remaining).toBe(10);
+    expect(h.subscriptionUpdates).toHaveLength(0);
+  });
+
+  it("DECLINED pending → purchase failed e invoice failed con failure_code, sin tocar suscripción", async () => {
+    seedAddon();
+    const res = await postEvent(
+      signedEvent(
+        addonTxn({
+          id: "txn-add-3",
+          status: "DECLINED",
+          status_message: "Fondos insuficientes",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.rpcCalls).toHaveLength(0);
+    expect(h.addonPurchases[0]).toMatchObject({
+      status: "failed",
+      failure_code: "DECLINED: Fondos insuficientes",
+      remaining: 0,
+    });
+    expect(h.invoiceUpdates).toHaveLength(1);
+    expect(h.invoiceUpdates[0].patch).toMatchObject({
+      status: "failed",
+      failure_code: "DECLINED: Fondos insuficientes",
+    });
+    expect(h.subscriptionUpdates).toHaveLength(0);
+  });
+
+  it("APPROVED sobre purchase failed (terminal) → log crítico, sin grant ni activación", async () => {
+    seedAddon({ status: "failed" });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await postEvent(signedEvent(addonTxn({ id: "txn-add-4" })));
+    expect(res.status).toBe(200);
+    expect(h.rpcCalls).toHaveLength(0);
+    expect(h.addonPurchases[0].status).toBe("failed");
+    expect(h.invoiceUpdates).toHaveLength(0);
+    expect(h.subscriptionUpdates).toHaveLength(0);
+    const critical = errSpy.mock.calls.some((c) =>
+      c.some((arg) => String(arg).includes("CRÍTICO") && String(arg).includes("p-1")),
+    );
+    expect(critical).toBe(true);
+  });
+
+  it("referencia ADD- desconocida no rompe el flujo de suscripción", async () => {
+    const res = await postEvent(
+      signedEvent(addonTxn({ id: "txn-add-5", reference: "ADD-desconocido" })),
+    );
+    expect(res.status).toBe(200);
+    expect(h.rpcCalls).toHaveLength(0);
+    expect(h.invoiceUpdates).toHaveLength(0);
+    expect(h.subscriptionUpdates).toHaveLength(0);
+    expect(h.events).toHaveLength(1);
   });
 });
 
