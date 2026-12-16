@@ -128,6 +128,7 @@ import { claimAiReplyQuota } from "@/lib/ai/quota";
 import { GET as getSubscription } from "@/app/api/billing/subscription/route";
 import { GET as getUsage } from "@/app/api/billing/usage/route";
 import { GET as getInvoices } from "@/app/api/billing/invoices/route";
+import { GET as getAddons } from "@/app/api/billing/addons/route";
 import { POST as postCheckout } from "@/app/api/billing/checkout/route";
 import {
   GET as getPaymentLinks,
@@ -197,6 +198,7 @@ const SESSION_SCOPE: Record<
   usage_counters: { column: "account_id", by: "account" },
   ai_conversation_usage: { column: "account_id", by: "account" },
   conversation_quota_usage: { column: "account_id", by: "account" },
+  ai_addon_purchases: { column: "account_id", by: "account" },
   wompi_configs: { column: "account_id", by: "account" },
 };
 
@@ -211,6 +213,7 @@ const RPC_ACCOUNT_PARAM: Record<string, string> = {
   increment_usage: "target_account_id",
   start_trial: "target_account_id",
   record_inbound_conversation_usage: "p_account_id",
+  grant_ai_addon_purchase: "p_account_id",
 };
 
 /** Allowlist EXPLÍCITA y documentada de rpcs legítimas SIN parámetro
@@ -240,7 +243,7 @@ function createRecordingDb(
           b[name](...args);
           return wrap;
         };
-      for (const m of ["select", "is", "filter", "order", "limit", "range", "gte"]) {
+      for (const m of ["select", "is", "filter", "order", "limit", "range", "gte", "gt"]) {
         wrap[m] = passthrough(m);
       }
       wrap.eq = (col: string, val: unknown) => {
@@ -385,6 +388,39 @@ function seed() {
       conversation_id: `conv-${s}`,
       period,
       within_quota: true,
+    })),
+    ai_addon_packs: [
+      {
+        id: "ai_conv_10",
+        name: "Paquete de 10 conversaciones IA",
+        description: null,
+        metric: "ai_conversations",
+        quantity: 10,
+        price_cop: 30000,
+        is_active: true,
+        sort_order: 1,
+      },
+    ],
+    ai_addon_purchases: (["A", "B"] as const).map((s) => ({
+      id: `pur-${s}`,
+      account_id: `acc-${s}`,
+      pack_id: "ai_conv_10",
+      quantity: 10,
+      amount_cop: 30000,
+      period,
+      expires_at: "2099-01-01T00:00:00Z",
+      status: "paid",
+      remaining: s === "A" ? 7 : 4,
+      payment_source_id: null,
+      gateway_reference: `ADD-pur-${s}`,
+      gateway_transaction_id: `txn-add-${s}`,
+      invoice_id: null,
+      failure_code: null,
+      attempts: 1,
+      session_expires_at: null,
+      created_at: "2026-12-01T00:00:00Z",
+      paid_at: "2026-12-01T01:00:00Z",
+      updated_at: "2026-12-01T01:00:00Z",
     })),
     wompi_configs: (["A", "B"] as const).map((s) => ({
       account_id: `acc-${s}`,
@@ -691,6 +727,38 @@ describe.each(["A", "B"] as SessionKey[])(
         s === "A" ? 25 : 40,
       );
       expect(JSON.stringify(res.body)).not.toContain(`acc-${other}`);
+      expectScopedQueries(s);
+      expect(rowsOf(other)).toEqual(otherBefore);
+    });
+
+    it("GET /api/billing/addons solo expone catálogo global y packs/remaining propios", async () => {
+      h.session = s;
+      const otherBefore = rowsOf(other);
+
+      const res = (await getAddons()) as unknown as Res;
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        enabled: true,
+        eligible: true,
+        reason: "ok",
+      });
+      expect(
+        (res.body.packs as Record<string, unknown>[]).map((p) => p.id),
+      ).toEqual(["ai_conv_10"]);
+      expect(res.body.remaining).toMatchObject({
+        ai_conversations: s === "A" ? 7 : 4,
+      });
+      const remaining = (
+        res.body.remaining as {
+          packs: Record<string, unknown>[];
+        }
+      ).packs;
+      expect(remaining.map((p) => p.purchase_id)).toEqual([`pur-${s}`]);
+      const wire = JSON.stringify(res.body);
+      expect(wire).not.toContain(`pur-${other}`);
+      expect(wire).not.toContain(`ADD-pur-${other}`);
+      expectWireClean(wire, other);
+
       expectScopedQueries(s);
       expect(rowsOf(other)).toEqual(otherBefore);
     });

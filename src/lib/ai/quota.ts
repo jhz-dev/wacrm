@@ -19,6 +19,10 @@ import {
   type BillingMetric,
 } from '@/lib/billing/types'
 import { currentPeriodKey } from '@/lib/billing/usage'
+import {
+  listRemainingAddonPacks,
+  type RemainingAddonPack,
+} from '@/lib/billing/addons'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Notifications')
@@ -71,6 +75,11 @@ export interface AiPlanQuota {
   can_override: boolean
 }
 
+export interface AiQuotaAddons {
+  ai_conversations_remaining: number
+  active_packs: RemainingAddonPack[]
+}
+
 export interface AiQuotaSnapshot {
   period: string
   plan_id: string | null
@@ -97,6 +106,8 @@ export interface AiQuotaSnapshot {
     ai_messages: number | null
     ai_conversations: number | null
   }
+  /** Paquetes one-time de conversaciones IA vigentes en el período. */
+  addons: AiQuotaAddons
   status: {
     messages_exhausted: boolean
     conversations_exhausted: boolean
@@ -491,6 +502,7 @@ function emptySnapshot(period: string): AiQuotaSnapshot {
       per_conversation: null,
     },
     remaining: { ai_messages: null, ai_conversations: null },
+    addons: { ai_conversations_remaining: 0, active_packs: [] },
     status: {
       messages_exhausted: false,
       conversations_exhausted: false,
@@ -508,7 +520,8 @@ export async function getAiQuotaSnapshot(
   accountId: string,
   opts: { now?: Date; conversationId?: string | null } = {},
 ): Promise<AiQuotaSnapshot> {
-  const period = currentPeriodKey(opts.now ?? new Date())
+  const now = opts.now ?? new Date()
+  const period = currentPeriodKey(now)
   const empty = emptySnapshot(period)
 
   try {
@@ -544,6 +557,17 @@ export async function getAiQuotaSnapshot(
     const conversationsLimit = planQuota.ai_conversations_mo
     const messagesLimit = planQuota.ai_messages_mo
     const perConversationLimit = planQuota.effective_max
+
+    const activePacks = await listRemainingAddonPacks(
+      db,
+      accountId,
+      period,
+      now,
+    )
+    const packConversationsRemaining = activePacks.reduce(
+      (sum, pack) => sum + pack.remaining,
+      0,
+    )
 
     let perConversation: AiQuotaPerConversation | null = null
     if (opts.conversationId) {
@@ -587,7 +611,9 @@ export async function getAiQuotaSnapshot(
     const messagesExhausted =
       messagesLimit !== null && messagesUsed >= messagesLimit
     const conversationsExhausted =
-      conversationsLimit !== null && conversationsUsed >= conversationsLimit
+      conversationsLimit !== null &&
+      conversationsUsed >= conversationsLimit &&
+      packConversationsRemaining === 0
 
     return {
       period,
@@ -617,7 +643,12 @@ export async function getAiQuotaSnapshot(
         ai_conversations:
           conversationsLimit === null
             ? null
-            : Math.max(0, conversationsLimit - conversationsUsed),
+            : Math.max(0, conversationsLimit - conversationsUsed) +
+              packConversationsRemaining,
+      },
+      addons: {
+        ai_conversations_remaining: packConversationsRemaining,
+        active_packs: activePacks,
       },
       status: {
         messages_exhausted: messagesExhausted,

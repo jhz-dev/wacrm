@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { canEditSettings } from "@/lib/auth/roles";
 import { notificationsAccountFilter } from "@/lib/notifications/unread-count";
 import type { Notification } from "@/types";
 import { AlertTriangle, Bell, CheckCheck, Loader2, UserPlus } from "lucide-react";
@@ -27,7 +29,8 @@ export default function NotificationsPage() {
   const t = useTranslations("Notifications");
   const dateLocale = getDateLocale(useLocale());
   const router = useRouter();
-  const { accountId } = useAuth();
+  const { accountId, accountRole } = useAuth();
+  const canBuyPack = accountRole ? canEditSettings(accountRole) : false;
   const [notifications, setNotifications] = useState<Notification[] | null>(
     null,
   );
@@ -241,12 +244,12 @@ export default function NotificationsPage() {
               contact: n.contact_id ? contactNames[n.contact_id] : undefined,
             }, t);
             return (
-              <li key={n.id}>
+              <li key={n.id} className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleClick(n)}
                   className={cn(
-                    "flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors",
+                    "flex min-w-0 flex-1 items-start gap-3 rounded-xl border p-4 text-left transition-colors",
                     isUnread
                       ? "border-primary/30 bg-primary/5 hover:border-primary/50"
                       : "border-border bg-card hover:border-border/70",
@@ -296,6 +299,13 @@ export default function NotificationsPage() {
                     </p>
                   </div>
                 </button>
+                {canBuyPack && n.type === "ai_quota_exhausted" && (
+                  <Link href="/settings/billing#addons" className="flex-shrink-0">
+                    <Button size="sm" variant="outline">
+                      {t("ctaBuyPack")}
+                    </Button>
+                  </Link>
+                )}
               </li>
             );
           })}

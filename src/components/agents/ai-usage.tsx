@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { useLocale, useTranslations } from 'next-intl';
 import { BarChart3, Bot, Gauge, PencilLine } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
+import { Button } from '@/components/ui/button';
+import { getDateLocale } from '@/i18n/date-locale';
 import {
   Card,
   CardContent,
@@ -23,7 +26,15 @@ import {
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { BarChart } from '@/components/tremor/bar-chart';
 import { formatCompactNumber } from '@/lib/currency';
-import { parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+
+export interface AiAddonPackRemaining {
+  purchase_id: string;
+  pack_id: string;
+  quantity: number;
+  remaining: number;
+  expires_at: string;
+}
 
 export interface AiQuotaInfo {
   period: string;
@@ -53,6 +64,10 @@ export interface AiQuotaInfo {
   remaining: {
     ai_messages: number | null;
     ai_conversations: number | null;
+  };
+  addons?: {
+    ai_conversations_remaining: number;
+    active_packs: AiAddonPackRemaining[];
   };
   status: {
     messages_exhausted: boolean;
@@ -181,7 +196,7 @@ export function AiUsageCard() {
         {loading || !data ? (
           <Skeleton className="h-[220px] w-full" />
         ) : (
-          <AiQuotaPanel quota={data.quota ?? null} />
+          <AiQuotaPanel quota={data.quota ?? null} canBuyPacks={canView} />
         )}
         {loading || !data ? null : !hasSpend ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center text-sm text-muted-foreground">
@@ -293,8 +308,16 @@ function Stat({
  * (its internal 10k message cap is not advertised as a hard limit).
  * Exportado para tests de render estático.
  */
-export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
+export function AiQuotaPanel({
+  quota,
+  canBuyPacks = false,
+}: {
+  quota: AiQuotaInfo | null;
+  canBuyPacks?: boolean;
+}) {
   const t = useTranslations('Agents.usage');
+  const locale = useLocale();
+  const dateLocale = getDateLocale(locale);
   if (!quota) return null;
 
   const messagesLimit = quota.fair_use ? null : quota.limits.ai_messages_mo;
@@ -302,6 +325,16 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
   const perConversationLimit = quota.limits.ai_max_per_conversation;
   const messagesUsed = quota.usage.ai_messages;
   const conversationsUsed = quota.usage.ai_conversations;
+  const addons = quota.addons ?? {
+    ai_conversations_remaining: 0,
+    active_packs: [],
+  };
+  // Combined bar: plan limit + remaining pack units (used already
+  // includes plan + pack conversations from the snapshot).
+  const combinedConversationsLimit =
+    conversationsLimit === null
+      ? null
+      : conversationsUsed + (quota.remaining.ai_conversations ?? 0);
   // Starter/Pro have no separate monthly reply cap (derived from
   // conversations × per-conversation cap). Never render "Unlimited"
   // for them; show the bot replies used plus the per-conversation cap.
@@ -357,11 +390,43 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
         <QuotaMeter
           label={t('aiConversations')}
           used={conversationsUsed}
-          limit={conversationsLimit}
+          limit={combinedConversationsLimit}
           unlimitedLabel={t('unlimited')}
           usedLabel={t('usedCount', { used: conversationsUsed })}
         />
       </div>
+
+      {addons.active_packs.length > 0 && (
+        <div className="rounded-md border border-border/70 p-2.5">
+          <p className="text-xs font-medium text-foreground">
+            {t('packConversations', {
+              remaining: addons.ai_conversations_remaining,
+            })}
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {addons.active_packs.map((pack) => (
+              <li
+                key={pack.purchase_id}
+                className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"
+              >
+                <span>
+                  {t('packRemaining', {
+                    remaining: pack.remaining,
+                    quantity: pack.quantity,
+                  })}
+                </span>
+                <span>
+                  {t('packsExpire', {
+                    date: format(new Date(pack.expires_at), 'd MMM yyyy', {
+                      locale: dateLocale,
+                    }),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {!derivedReplyCap && perConversationLimit !== null && (
         <p className="text-xs text-muted-foreground">
@@ -370,6 +435,17 @@ export function AiQuotaPanel({ quota }: { quota: AiQuotaInfo | null }) {
           </span>{' '}
           {t('perConversationLimit', { limit: perConversationLimit })}
         </p>
+      )}
+
+      {quota.status.conversations_exhausted && canBuyPacks && !quota.fair_use && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-600/30 bg-amber-500/10 p-2.5">
+          <p className="text-xs font-medium text-foreground">
+            {t('quotaExhaustedCta')}
+          </p>
+          <Link href="/settings/billing#addons">
+            <Button size="sm">{t('buyPackCta')}</Button>
+          </Link>
+        </div>
       )}
 
       <p className="text-xs text-muted-foreground">{t('renewalNote')}</p>

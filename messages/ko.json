@@ -2596,9 +2596,10 @@
     "emptyDesc": "누군가 대화를 배정하면 여기에 알림이 표시됩니다.",
     "unread": "읽지 않음",
     "aiQuotaTitle": "AI 응답 할당량에 도달했습니다",
-    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. 에이전트 → 사용량에서 사용량을 확인하거나 요금제를 업그레이드하세요. 할당량은 다음 달 1일에 갱신됩니다.",
+    "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. AI 패키지를 구매하거나 에이전트 → 사용량에서 사용량을 확인할 수 있습니다. 할당량은 다음 달 1일에 갱신됩니다.",
     "conversationQuotaTitle": "대화 한도에 도달했습니다",
-    "conversationQuotaBody": "요금제의 월간 대화 한도에 도달했습니다. 새 대화는 다음 달까지 AI 자동 응답을 받지 못하며, 받은편지함은 정상적으로 계속 작동합니다. 청구에서 사용량을 확인하세요."
+    "conversationQuotaBody": "요금제의 월간 대화 한도에 도달했습니다. 새 대화는 다음 달까지 AI 자동 응답을 받지 못하며, 받은편지함은 정상적으로 계속 작동합니다. 청구에서 사용량을 확인하세요.",
+    "ctaBuyPack": "AI 패키지 구매"
   },
   "Agents": {
     "title": "AI 에이전트",
@@ -2650,7 +2651,12 @@
       "exhausted": "할당량 도달",
       "renewalNote": "매월 1일에 갱신됩니다.",
       "repliesPerConversation": "대화당 최대 {limit}개 응답",
-      "botRepliesUsed": "이번 달 {used}개 응답"
+      "botRepliesUsed": "이번 달 {used}개 응답",
+      "packConversations": "AI 패키지: 대화 {remaining}개 남음",
+      "packRemaining": "{quantity}개 중 {remaining}개 남음",
+      "packsExpire": "{date} 만료",
+      "buyPackCta": "AI 패키지 구매",
+      "quotaExhaustedCta": "요금제의 AI 대화를 모두 사용했습니다. 이번 달 계속 응답하려면 패키지를 추가하세요."
     }
   },
   "Interactive": {
@@ -3156,7 +3162,7 @@
     "ai": {
       "pausedRequired": "paused(불리언)는 필수입니다",
       "updateConversationFailed": "대화를 업데이트하지 못했습니다",
-      "quotaResumeBlocked": "어시스턴트가 이번 달 응답 한도에 도달했습니다. 직접 답장하거나 다음 달까지 기다릴 수 있습니다.",
+      "quotaResumeBlocked": "어시스턴트가 이번 달 응답 또는 대화 한도에 도달했습니다. AI 패키지를 구매하거나 직접 답장하거나 다음 달까지 기다릴 수 있습니다.",
       "loadConfigFailed": "AI 설정을 불러오지 못했습니다",
       "providerInvalid": "제공자는 \"openai\", \"anthropic\" 또는 \"openai_compatible\"이어야 합니다",
       "aiModeInvalid": "ai_mode는 \"platform\" 또는 \"byok\"이어야 합니다",
@@ -3403,7 +3409,13 @@
       "sessionNotFound": "결제 세션이 없거나 만료되었습니다. 결제를 다시 시작하세요.",
       "sourceEmailMismatch": "결제 수단의 이메일이 프로필 이메일과 일치하지 않습니다.",
       "checkoutInProgress": "해당 기간의 결제가 이미 진행 중입니다. 몇 분 후에 다시 시도하세요.",
-      "retryLimitReached": "해당 기간의 결제 재시도 한도에 도달했습니다. 나중에 다시 시도하거나 지원팀에 문의하세요."
+      "retryLimitReached": "해당 기간의 결제 재시도 한도에 도달했습니다. 나중에 다시 시도하거나 지원팀에 문의하세요.",
+      "addonNotApplicable": "AI 패키지는 현재 요금제에 적용되지 않습니다.",
+      "subscriptionNotActive": "AI 패키지를 구매하려면 활성 구독 또는 유효한 체험이 필요합니다.",
+      "purchaseInProgress": "이 패키지의 구매가 이미 진행 중입니다. 몇 분 후에 다시 시도하세요.",
+      "purchaseNotFound": "구매가 존재하지 않거나 더 이상 대기 중이 아니거나 만료되었습니다. 구매를 다시 시작하세요.",
+      "addonPacksDisabled": "현재 AI 패키지 구매가 비활성화되어 있습니다.",
+      "packNotFound": "선택한 패키지가 존재하지 않거나 사용할 수 없습니다."
     },
     "checkout": {
       "pageTitle": "체크아웃",
@@ -3455,6 +3467,30 @@
         "title": "갱신 결제 완료",
         "body": "{plan} 플랜 금액 {amount} COP이 결제되었습니다. 현재 기간은 {date}에 종료됩니다."
       }
+    },
+    "addons": {
+      "title": "AI 패키지",
+      "desc": "요금제 변경 없이 이번 달 AI 대화를 추가로 충전하세요. 패키지는 해당 월 말에 만료됩니다.",
+      "empty": "현재 사용 가능한 패키지가 없습니다.",
+      "buy": "패키지 구매",
+      "quantityLabel": "AI 대화 {quantity}개",
+      "buyDisabled": "현재 패키지 구매가 비활성화되어 있습니다.",
+      "buyDisabledBusiness": "Business 요금제는 이미 무제한 AI 대화를 포함합니다.",
+      "buyDisabledNoPlan": "패키지를 구매하려면 AI가 포함된 활성 구독이 필요합니다.",
+      "activePacks": "내 활성 패키지",
+      "noActivePacks": "이번 달 활성 패키지가 없습니다.",
+      "remaining": "{quantity}개 중 {remaining}개 남음",
+      "expiresOn": "{date} 만료",
+      "history": "패키지 구매는 청구 내역에 표시됩니다.",
+      "loading": "불러오는 중…",
+      "checkoutTitle": "AI 패키지 구매",
+      "checkoutDesc": "{name} 일회성 구매입니다. 결제해도 구독은 변경되지 않습니다.",
+      "checkoutTotalLabel": "일회성 총액",
+      "checkoutPayButton": "패키지 결제",
+      "checkoutSuccessTitle": "패키지 활성화 완료!",
+      "checkoutSuccessDesc": "{name}을(를) {date}까지 사용할 수 있습니다. 요금제 할당량 이후에 차감됩니다.",
+      "checkoutNotEligibleTitle": "이 패키지는 계정에서 사용할 수 없습니다",
+      "checkoutNotEligibleDesc": "AI 패키지는 월간 대화 할당량이 있는 요금제(Starter 또는 Pro)와 활성 구독 또는 유효한 체험에 적용됩니다. 이전 패키지는 사용량에 계속 표시됩니다."
     }
   },
   "Payments": {

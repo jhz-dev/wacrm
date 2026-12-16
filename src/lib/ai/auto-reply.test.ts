@@ -1531,7 +1531,7 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
     expect(h.engineSendText).toHaveBeenCalledTimes(1)
   })
 
-  it('quota pause from the current period stays paused without calling claim', async () => {
+  it('quota pause from the current period flows through claim and recovers with a pack', async () => {
     h.state.conv = {
       assigned_agent_id: null,
       ai_autoreply_disabled: true,
@@ -1540,8 +1540,11 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
       ai_reply_count: 100,
     }
     await dispatchInboundToAiReply(ARGS)
-    expect(h.state.rpcCalls).toEqual([])
-    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'claim_ai_reply_quota',
+    ])
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
   })
 
   it('manual and handoff pauses remain sticky even across periods', async () => {

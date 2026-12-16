@@ -68,3 +68,40 @@ export interface UsagePayload {
     max_conversations_mo: number | null;
   };
 }
+
+export type AddonEligibilityReason =
+  | "ok"
+  | "business_unlimited"
+  | "no_live_subscription"
+  | "no_ai_module";
+
+export interface AddonPackPayload {
+  id: string;
+  name: string;
+  description: string | null;
+  quantity: number;
+  price_cop: number;
+  metric: string;
+  is_active: boolean;
+}
+
+export interface AddonRemainingPackPayload {
+  purchase_id: string;
+  pack_id: string;
+  name: string;
+  quantity: number;
+  remaining: number;
+  expires_at: string;
+}
+
+export interface AddonsPayload {
+  period: string;
+  enabled: boolean;
+  eligible: boolean;
+  reason: AddonEligibilityReason | null;
+  packs: AddonPackPayload[];
+  remaining: {
+    ai_conversations: number;
+    packs: AddonRemainingPackPayload[];
+  };
+}

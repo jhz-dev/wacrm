@@ -218,6 +218,133 @@ async function processEvent(
   }
 }
 
+interface AddonPurchaseRow {
+  id: string;
+  account_id: string;
+  status: string;
+  invoice_id: string | null;
+}
+
+/**
+ * Rama de paquetes one-time de IA (migración 094): se resuelve ANTES
+ * de las invoices de suscripción por `gateway_reference = ADD-<id>`.
+ * Nunca activa ni toca la suscripción. Devuelve true si la referencia
+ * pertenece a una compra de add-on (haya o no efectos), false si no
+ * matchea ninguna fila (cae al flujo de suscripción intacto).
+ */
+async function processAddonTransaction(
+  txn: Record<string, unknown>,
+  reference: string,
+  db: Db,
+): Promise<boolean> {
+  const { data: purchaseRow, error: purchaseErr } = await db
+    .from("ai_addon_purchases")
+    .select("id, account_id, status, invoice_id")
+    .eq("gateway_reference", reference)
+    .maybeSingle();
+  if (purchaseErr) {
+    console.error(
+      "[wompi webhook][addon][CRÍTICO] lookup de ai_addon_purchases falló — el evento cae al flujo de suscripción:",
+      purchaseErr.message,
+    );
+    return false;
+  }
+  const purchase = (purchaseRow as AddonPurchaseRow | null) ?? null;
+  if (!purchase) return false;
+
+  const status = String(txn.status);
+  const purchaseStatus = String(purchase.status);
+  const txnId = String(txn.id);
+
+  if (status === "APPROVED") {
+    if (purchaseStatus === "paid") return true; // capa 2: replay ya pagado
+    if (purchaseStatus !== "pending") {
+      // failed/void son terminales: no se resucita la compra ni se
+      // activa la suscripción. Plata sobre estado no-paid → revisión.
+      console.error(
+        `[wompi webhook][addon][CRÍTICO] cobro APPROVED (txn ${txnId}) sobre compra ${purchase.id} en estado ${purchaseStatus} — no se acredita; requiere revisión/reembolso manual`,
+      );
+      return true;
+    }
+
+    const { data: granted, error: grantErr } = await db.rpc(
+      "grant_ai_addon_purchase",
+      {
+        p_purchase_id: purchase.id,
+        p_account_id: purchase.account_id,
+        p_gateway_transaction_id: txnId,
+      },
+    );
+    if (grantErr) {
+      // Deja processed_at NULL: el runbook detecta el evento a medias.
+      throw new Error(
+        `grant_ai_addon_purchase failed for purchase ${purchase.id}: ${grantErr.message}`,
+      );
+    }
+    if (granted !== true) {
+      // Carrera con checkout/webhook o compra vencida (borde de mes).
+      console.error(
+        `[wompi webhook][addon] grant_ai_addon_purchase devolvió false para la compra ${purchase.id} (txn ${txnId})`,
+      );
+    }
+
+    if (purchase.invoice_id) {
+      await db
+        .from("billing_invoices")
+        .update({
+          status: "paid",
+          paid_at:
+            typeof txn.finalized_at === "string"
+              ? txn.finalized_at
+              : new Date().toISOString(),
+          gateway_transaction_id: txnId,
+          failure_code: null,
+        })
+        .eq("id", purchase.invoice_id);
+    }
+    return true;
+  }
+
+  if (status === "DECLINED" || status === "VOIDED" || status === "ERROR") {
+    if (purchaseStatus === "paid") {
+      console.error(
+        `[wompi webhook][addon][CRÍTICO] ${status} (txn ${txnId}) sobre compra ${purchase.id} ya pagada — no se pisa paid; requiere revisión`,
+      );
+      return true;
+    }
+    if (purchaseStatus !== "pending") return true;
+
+    const message =
+      typeof txn.status_message === "string" && txn.status_message
+        ? `: ${txn.status_message}`
+        : "";
+    const failureCode = `${status}${message}`;
+
+    await db
+      .from("ai_addon_purchases")
+      .update({
+        status: "failed",
+        failure_code: failureCode,
+        gateway_transaction_id: txnId,
+      })
+      .eq("id", purchase.id)
+      .eq("status", "pending");
+
+    if (purchase.invoice_id) {
+      await db
+        .from("billing_invoices")
+        .update({
+          status: "failed",
+          failure_code: failureCode,
+          gateway_transaction_id: txnId,
+        })
+        .eq("id", purchase.invoice_id)
+        .eq("status", "open");
+    }
+  }
+  return true;
+}
+
 async function processTransaction(
   event: WompiEventEnvelope,
   db: Db,
@@ -228,12 +355,18 @@ async function processTransaction(
     return;
   }
 
+  const reference = baseReference(txn.reference);
+  // Paquetes one-time de IA primero: su referencia ADD-<id> nunca debe
+  // caer en activateSubscription ni colisionar con SUB-.
+  const addonHandled = await processAddonTransaction(txn, reference, db);
+  if (addonHandled) return;
+
   const { data: invoice } = await db
     .from("billing_invoices")
     .select(
       "id, number, account_id, subscription_id, status, period_start, period_end",
     )
-    .eq("number", baseReference(txn.reference))
+    .eq("number", reference)
     .maybeSingle();
 
   if (!invoice) {

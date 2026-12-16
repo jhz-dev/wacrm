@@ -630,6 +630,217 @@ BEGIN
       'notifications_type_check does not allow conversation_quota_exhausted — migration 093 did not apply';
   END IF;
 
+  -- Migración 094: paquetes one-time de conversaciones IA (catálogo
+  -- configurable + ledger + consumo plan→pack + grant idempotente).
+  IF to_regclass('public.ai_addon_packs') IS NULL THEN
+    RAISE EXCEPTION
+      'public.ai_addon_packs is missing — migration 094 did not apply';
+  END IF;
+  IF to_regclass('public.ai_addon_purchases') IS NULL THEN
+    RAISE EXCEPTION
+      'public.ai_addon_purchases is missing — migration 094 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM ai_addon_packs
+    WHERE id = 'ai_conv_10'
+      AND quantity = 10
+      AND price_cop = 30000
+      AND is_active = true
+      AND metric = 'ai_conversations'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_packs seed ai_conv_10 is missing or wrong — migration 094 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_addon_packs'
+      AND column_name IN (
+        'id', 'name', 'description', 'metric', 'quantity', 'price_cop',
+        'is_active', 'sort_order', 'created_at', 'updated_at'
+      )
+  ) <> 10 THEN
+    RAISE EXCEPTION
+      'ai_addon_packs columns are missing — migration 094 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_addon_purchases'
+      AND column_name IN (
+        'id', 'account_id', 'pack_id', 'quantity', 'amount_cop', 'period',
+        'expires_at', 'status', 'remaining', 'payment_source_id',
+        'gateway_reference', 'gateway_transaction_id', 'invoice_id',
+        'failure_code', 'attempts', 'session_expires_at', 'created_at',
+        'paid_at', 'updated_at'
+      )
+  ) <> 19 THEN
+    RAISE EXCEPTION
+      'ai_addon_purchases columns are missing — migration 094 did not apply';
+  END IF;
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_conversation_usage'
+      AND column_name IN ('source', 'pack_purchase_id')
+  ) <> 2 THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage source/pack_purchase_id are missing — migration 094 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_conversation_usage_source_check')
+     ) NOT LIKE '%pack%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_conversation_usage_source_check')
+     ) NOT LIKE '%plan%' THEN
+    RAISE EXCEPTION
+      'ai_conversation_usage_source_check is missing — migration 094 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_addon_purchases_status_check')
+     ) NOT LIKE '%pending%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_addon_purchases_status_check')
+     ) NOT LIKE '%failed%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_addon_purchases_remaining_check')
+     ) NOT LIKE '%remaining%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_addon_purchases_remaining_check')
+     ) NOT LIKE '%quantity%' THEN
+    RAISE EXCEPTION
+      'ai_addon_purchases checks are missing — migration 094 did not apply';
+  END IF;
+  IF to_regclass('public.idx_ai_addon_purchases_account_period') IS NULL THEN
+    RAISE EXCEPTION
+      'idx_ai_addon_purchases_account_period is missing — migration 094 did not apply';
+  END IF;
+  IF to_regclass('public.uq_ai_addon_purchases_pending') IS NULL THEN
+    RAISE EXCEPTION
+      'uq_ai_addon_purchases_pending is missing — migration 094 did not apply';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ai_addon_packs'::regclass)
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ai_addon_purchases'::regclass) THEN
+    RAISE EXCEPTION
+      'ai_addon_packs/ai_addon_purchases have RLS disabled — migration 094 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_addon_packs'
+      AND policyname = 'ai_addon_packs_read_active' AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_packs SELECT policy is missing — migration 094 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_addon_packs'
+      AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_packs has a client write policy — migration 094 must keep writes service_role-only';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_addon_purchases'
+      AND policyname = 'ai_addon_purchases_select' AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_purchases SELECT policy is missing — migration 094 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ai_addon_purchases'
+      AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+  ) THEN
+    RAISE EXCEPTION
+      'ai_addon_purchases has a client write policy — migration 094 must keep writes service_role-only';
+  END IF;
+  IF NOT has_table_privilege('authenticated', 'public.ai_addon_packs', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.ai_addon_packs', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.ai_addon_packs', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.ai_addon_packs', 'DELETE') THEN
+    RAISE EXCEPTION
+      'authenticated grants on ai_addon_packs are wrong — migration 094 did not apply';
+  END IF;
+  IF NOT has_table_privilege('authenticated', 'public.ai_addon_purchases', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.ai_addon_purchases', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.ai_addon_purchases', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.ai_addon_purchases', 'DELETE') THEN
+    RAISE EXCEPTION
+      'authenticated grants on ai_addon_purchases are wrong — migration 094 did not apply';
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.ai_addon_packs', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.ai_addon_packs', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.ai_addon_packs', 'UPDATE')
+     OR NOT has_table_privilege('service_role', 'public.ai_addon_purchases', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.ai_addon_purchases', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.ai_addon_purchases', 'UPDATE') THEN
+    RAISE EXCEPTION
+      'service_role lacks privileges on ai_addon tables — migration 094 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%ai_addon_purchases%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%remaining > 0%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%pack_purchase_id%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%v_plan_conversations_used%'
+     OR pg_get_functiondef(
+       'public.claim_ai_reply_quota(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%v_quota_paused_period <= v_period%' THEN
+    RAISE EXCEPTION
+      'claim_ai_reply_quota is missing plan→pack consumption or pause re-evaluation — migration 094 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%ai_addon_purchases%'
+     OR pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%LEAST(quantity, remaining + 1)%'
+     OR pg_get_functiondef(
+       'public.release_ai_reply_quota(uuid,uuid,boolean)'::regprocedure
+     ) NOT LIKE '%pack_purchase_id%' THEN
+    RAISE EXCEPTION
+      'release_ai_reply_quota is missing pack refund — migration 094 did not apply';
+  END IF;
+  IF to_regprocedure('public.grant_ai_addon_purchase(uuid,uuid,text)') IS NULL THEN
+    RAISE EXCEPTION
+      'public.grant_ai_addon_purchase(uuid, uuid, text) is missing — migration 094 did not apply';
+  END IF;
+  IF has_function_privilege('anon', 'public.grant_ai_addon_purchase(uuid,uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.grant_ai_addon_purchase(uuid,uuid,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.grant_ai_addon_purchase(uuid,uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION
+      'grant_ai_addon_purchase grants are wrong — only service_role may execute it';
+  END IF;
+  IF pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) NOT LIKE '%status = ''pending''%'
+     OR pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) NOT LIKE '%remaining = quantity%'
+     OR pg_get_functiondef(
+       'public.grant_ai_addon_purchase(uuid,uuid,text)'::regprocedure
+     ) NOT LIKE '%RETURN FOUND%' THEN
+    RAISE EXCEPTION
+      'grant_ai_addon_purchase is missing idempotent pending→paid logic — migration 094 did not apply';
+  END IF;
+  IF pg_get_functiondef(
+       'public.redeem_invitation(text)'::regprocedure
+     ) NOT LIKE '%ai_addon_purchases%' THEN
+    RAISE EXCEPTION
+      'redeem_invitation is missing ai_addon_purchases in the data guard — migration 094 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

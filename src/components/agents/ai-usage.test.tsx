@@ -6,10 +6,13 @@ import { describe, expect, it } from 'vitest'
 import enMessages from '../../../messages/en.json'
 import { AiQuotaPanel, type AiQuotaInfo } from './ai-usage'
 
-function renderQuota(quota: AiQuotaInfo | null): string {
+function renderQuota(
+  quota: AiQuotaInfo | null,
+  canBuyPacks = false,
+): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
-      <AiQuotaPanel quota={quota} />
+      <AiQuotaPanel quota={quota} canBuyPacks={canBuyPacks} />
     </NextIntlClientProvider>,
   )
 }
@@ -161,5 +164,102 @@ describe('AiQuotaPanel', () => {
 
   it('renders nothing without quota data', () => {
     expect(renderQuota(null)).toBe('')
+  })
+
+  it('shows AI add-on packs remaining/expiry and combined plan+pack meter', () => {
+    const html = renderQuota(
+      quota({
+        usage: {
+          ai_messages: 42,
+          ai_conversations: 32,
+          per_conversation: null,
+        },
+        remaining: { ai_messages: null, ai_conversations: 8 },
+        addons: {
+          ai_conversations_remaining: 8,
+          active_packs: [
+            {
+              purchase_id: 'pur-1',
+              pack_id: 'ai_conv_10',
+              quantity: 10,
+              remaining: 8,
+              expires_at: '2027-01-01T12:00:00.000Z',
+            },
+          ],
+        },
+        status: {
+          messages_exhausted: false,
+          conversations_exhausted: false,
+          exhausted: false,
+        },
+      }),
+      true,
+    )
+    // Combined bar: used 32 + remaining 8 = 40.
+    expect(html).toContain('32 / 40')
+    expect(html).toContain('AI packs: 8 conversations remaining')
+    expect(html).toContain('8 of 10 remaining')
+    expect(html).toContain('Expire on 1 Jan 2027')
+    expect(html).not.toContain(enMessages.Agents.usage.buyPackCta)
+  })
+
+  it('shows the buy-pack CTA when conversations are exhausted for an admin non-fair-use plan', () => {
+    const html = renderQuota(
+      quota({
+        usage: {
+          ai_messages: 42,
+          ai_conversations: 30,
+          per_conversation: null,
+        },
+        remaining: { ai_messages: null, ai_conversations: 0 },
+        status: {
+          messages_exhausted: false,
+          conversations_exhausted: true,
+          exhausted: true,
+        },
+      }),
+      true,
+    )
+    expect(html).toContain('Add a pack to keep replying this month.')
+    expect(html).toContain(enMessages.Agents.usage.buyPackCta)
+    expect(html).toContain('/settings/billing#addons')
+  })
+
+  it('does not show the pack CTA for non-admin or Business fair-use', () => {
+    const exhausted = quota({
+      usage: {
+        ai_messages: 42,
+        ai_conversations: 30,
+        per_conversation: null,
+      },
+      remaining: { ai_messages: null, ai_conversations: 0 },
+      status: {
+        messages_exhausted: false,
+        conversations_exhausted: true,
+        exhausted: true,
+      },
+    })
+    expect(renderQuota(exhausted, false)).not.toContain(
+      enMessages.Agents.usage.buyPackCta,
+    )
+    const business = renderQuota(
+      quota({
+        plan_id: 'business',
+        plan_name: 'Business',
+        fair_use: true,
+        limits: {
+          ai_messages_mo: 10000,
+          ai_conversations_mo: null,
+          ai_max_per_conversation: 10,
+        },
+        status: {
+          messages_exhausted: false,
+          conversations_exhausted: true,
+          exhausted: true,
+        },
+      }),
+      true,
+    )
+    expect(business).not.toContain(enMessages.Agents.usage.buyPackCta)
   })
 })
