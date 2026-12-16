@@ -1,4 +1,5 @@
-import { Workbook } from "exceljs";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -55,12 +56,72 @@ function docFromXml(
   });
 }
 
-function cellText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "object" && "result" in (value as Record<string, unknown>)) {
-    return String((value as { result: unknown }).result);
+type XmlNode = Record<string, unknown>;
+
+const xlsxParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  parseTagValue: false,
+  trimValues: false,
+});
+
+function asNode(value: unknown): XmlNode | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as XmlNode)
+    : null;
+}
+
+function nodeList(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function xmlText(value: unknown): string {
+  if (typeof value === "string") return value;
+  const node = asNode(value);
+  if (!node) return "";
+  const text = node["#text"];
+  return typeof text === "string" ? text : "";
+}
+
+function readXlsxParts(bytes: Uint8Array): Record<string, string> {
+  const zip = unzipSync(bytes);
+  const parts: Record<string, string> = {};
+  for (const [name, data] of Object.entries(zip)) {
+    parts[name] = strFromU8(data);
   }
-  return String(value);
+  return parts;
+}
+
+function xlsxSheetNames(parts: Record<string, string>): string[] {
+  const workbook = asNode(xlsxParser.parse(parts["xl/workbook.xml"])?.workbook);
+  const sheets = asNode(workbook?.sheets);
+  return nodeList(sheets?.sheet).map((sheet) => {
+    const node = asNode(sheet);
+    return String(node?.["@_name"] ?? "");
+  });
+}
+
+function xlsxSheetCells(
+  parts: Record<string, string>,
+  sheetIndex: number,
+): { cells: Map<string, string>; rowCount: number } {
+  const sheet = asNode(
+    xlsxParser.parse(parts[`xl/worksheets/sheet${sheetIndex + 1}.xml`])
+      ?.worksheet,
+  );
+  const sheetData = asNode(sheet?.sheetData);
+  const rows = nodeList(sheetData?.row);
+  const cells = new Map<string, string>();
+  for (const row of rows) {
+    for (const cell of nodeList(asNode(row)?.c)) {
+      const node = asNode(cell);
+      const ref = String(node?.["@_r"] ?? "");
+      const is = asNode(node?.is);
+      if (ref) cells.set(ref, xmlText(is?.t));
+    }
+  }
+  return { cells, rowCount: rows.length };
 }
 
 describe("parser/export — row builders", () => {
@@ -396,24 +457,60 @@ describe("parser/export — file formats", () => {
     const bytes = await buildXlsxWorkbook(tables);
     expect(bytes.byteLength).toBeGreaterThan(100);
 
-    const workbook = new Workbook();
-    await workbook.xlsx.load(Buffer.from(bytes) as unknown as ArrayBuffer);
-    expect(workbook.worksheets.map((ws) => ws.name)).toEqual([
+    const parts = readXlsxParts(bytes);
+    expect(Object.keys(parts).sort()).toEqual([
+      "[Content_Types].xml",
+      "_rels/.rels",
+      "xl/_rels/workbook.xml.rels",
+      "xl/styles.xml",
+      "xl/workbook.xml",
+      "xl/worksheets/sheet1.xml",
+      "xl/worksheets/sheet2.xml",
+      "xl/worksheets/sheet3.xml",
+      "xl/worksheets/sheet4.xml",
+    ]);
+    for (const xml of Object.values(parts)) {
+      expect(XMLValidator.validate(xml)).toBe(true);
+    }
+    expect(xlsxSheetNames(parts)).toEqual([
       "Documentos",
       "Líneas",
       "Impuestos",
       "Avisos",
     ]);
-    const docsSheet = workbook.getWorksheet("Documentos")!;
-    expect(cellText(docsSheet.getRow(1).getCell(1).value)).toBe("Tipo");
-    expect(cellText(docsSheet.getRow(2).getCell(3).value)).toBe("1001");
-    expect(cellText(docsSheet.getRow(3).getCell(11).value)).toBe("-1000.00");
-    expect(cellText(docsSheet.getRow(4).getCell(1).value)).toBe("TOTAL COP");
-    const noticesSheet = workbook.getWorksheet("Avisos")!;
+    const docsSheet = xlsxSheetCells(parts, 0);
+    expect(docsSheet.cells.get("A1")).toBe("Tipo");
+    expect(docsSheet.cells.get("C2")).toBe("1001");
+    expect(docsSheet.cells.get("K3")).toBe("-1000.00");
+    expect(docsSheet.cells.get("A4")).toBe("TOTAL COP");
+    expect(docsSheet.rowCount).toBe(4);
+    const noticesSheet = xlsxSheetCells(parts, 3);
     expect(noticesSheet.rowCount).toBe(2);
-    expect(cellText(noticesSheet.getRow(2).getCell(4).value)).toBe(
-      "credit_note_negative",
+    expect(noticesSheet.cells.get("D2")).toBe("credit_note_negative");
+  });
+
+  it("keeps decimal strings as text and escapes XML-sensitive characters", async () => {
+    const tricky = `a&b<c>"d"'e'`;
+    const bytes = await buildXlsxWorkbook({
+      documents: {
+        headers: ["Tipo", "Monto"],
+        rows: [[tricky, "-1000.00"]],
+      },
+      lines: { headers: ["Documento"], rows: [] },
+      taxes: { headers: ["Documento"], rows: [] },
+      notices: { headers: ["Documento"], rows: [] },
+    });
+    const parts = readXlsxParts(bytes);
+    for (const xml of Object.values(parts)) {
+      expect(XMLValidator.validate(xml)).toBe(true);
+    }
+    const docsSheet = xlsxSheetCells(parts, 0);
+    expect(docsSheet.cells.get("A2")).toBe(tricky);
+    expect(docsSheet.cells.get("B2")).toBe("-1000.00");
+    expect(parts["xl/worksheets/sheet1.xml"]).toContain(
+      't="inlineStr"',
     );
+    expect(parts["xl/worksheets/sheet1.xml"]).not.toContain('t="n"');
   });
 
   it("builds CSV with UTF-8 BOM, semicolon separators and escaping", () => {
@@ -548,11 +645,8 @@ describe("parser/export — request parsing and createExport", () => {
     expect(byId.get(approved.id)).toBe("exported");
     expect(byId.get(alreadyExported.id)).toBe("exported");
 
-    const workbook = new Workbook();
-    await workbook.xlsx.load(
-      Buffer.from(fake.uploads[0].bytes) as unknown as ArrayBuffer,
-    );
-    expect(workbook.worksheets.map((ws) => ws.name)).toEqual([
+    const parts = readXlsxParts(fake.uploads[0].bytes);
+    expect(xlsxSheetNames(parts)).toEqual([
       "Documentos",
       "Líneas",
       "Impuestos",

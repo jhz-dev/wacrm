@@ -52,7 +52,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
     "linkify-react": "^4.4.0",
