@@ -227,6 +227,18 @@ export function DealForm({
         setSaving(false);
         return;
       }
+      // Cambió el vencimiento → cancelar y reprogramar recordatorios de
+      // cobranza (Ley 2300) con la nueva fecha, si el deal sigue abierto
+      // y hay un link de pago vigente. Best-effort: no bloquea el guardado.
+      const dueChanged =
+        (deal.expected_close_date ?? "") !== (expectedCloseDate || "");
+      if (dueChanged) {
+        void fetch("/api/collections/reminders/reschedule", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ dealId: deal.id }),
+        }).catch(() => {});
+      }
     } else {
       const {
         data: { session },

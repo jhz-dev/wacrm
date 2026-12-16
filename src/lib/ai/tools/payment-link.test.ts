@@ -389,3 +389,187 @@ describe('J2 FIX 6 — semilla del requestId (mutaciones → rojo)', () => {
     expect(a).not.toBe(b)
   })
 })
+
+describe('resolvePaymentLinkDealId — link de IA asociado al deal abierto', () => {
+  it('resuelve el deal open del contacto y lo pasa al core (prefiere Lead WhatsApp con fecha)', async () => {
+    const tables: Record<string, Record<string, unknown>[]> = {
+      deals: [
+        {
+          id: 'deal-manual',
+          account_id: 'acc-1',
+          contact_id: 'c-turno',
+          title: 'Propuesta manual',
+          status: 'open',
+          expected_close_date: '2026-12-20',
+          conversation_id: 'conv-1',
+          created_at: '2026-12-10T00:00:00.000Z',
+        },
+        {
+          id: 'deal-lead',
+          account_id: 'acc-1',
+          contact_id: 'c-turno',
+          title: 'Lead WhatsApp',
+          status: 'open',
+          expected_close_date: '2026-12-18',
+          conversation_id: 'conv-1',
+          created_at: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: 'deal-won',
+          account_id: 'acc-1',
+          contact_id: 'c-turno',
+          title: 'Lead WhatsApp',
+          status: 'won',
+          expected_close_date: '2026-12-01',
+          conversation_id: 'conv-1',
+          created_at: '2026-12-15T00:00:00.000Z',
+        },
+        {
+          id: 'deal-otra-cuenta',
+          account_id: 'acc-2',
+          contact_id: 'c-turno',
+          title: 'Lead WhatsApp',
+          status: 'open',
+          expected_close_date: '2026-12-17',
+          conversation_id: 'conv-1',
+          created_at: '2026-12-16T00:00:00.000Z',
+        },
+      ],
+    }
+    function from(table: string) {
+      const filters: Array<(row: Record<string, unknown>) => boolean> = []
+      let limited: Record<string, unknown>[] = []
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: (col: string, val: unknown) => {
+          filters.push((r) => r[col] === val)
+          return builder
+        },
+        order: () => builder,
+        limit: () => builder,
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve().then(() => {
+            limited = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)))
+            return resolve({ data: limited, error: null })
+          }),
+      }
+      return builder
+    }
+    const db = { from } as never
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, db },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: true })
+    expect(h.createCollectionLink).toHaveBeenCalledWith(
+      expect.objectContaining({ dealId: 'deal-lead' }),
+    )
+  })
+
+  it('sin deal abierto del contacto (solo ajeno/won) → dealId null y el link se crea igual', async () => {
+    const db = {
+      from: () => {
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          eq: () => builder,
+          order: () => builder,
+          limit: () => builder,
+          then: (resolve: (value: unknown) => unknown) =>
+            Promise.resolve().then(() =>
+              resolve({
+                data: [
+                  {
+                    id: 'deal-won',
+                    status: 'won',
+                    title: 'Lead WhatsApp',
+                    account_id: 'acc-1',
+                    contact_id: 'c-turno',
+                  },
+                ],
+                error: null,
+              }),
+            ),
+        }
+        return builder
+      },
+    } as never
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, db },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: true })
+    expect(h.createCollectionLink).toHaveBeenCalledWith(
+      expect.objectContaining({ dealId: null }),
+    )
+  })
+
+  it('DB caída en la resolución del deal → dealId null, nunca rompe el link', async () => {
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: () => ({
+                order: () => ({
+                  limit: async () => ({ data: null, error: { message: 'db down' } }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    } as never
+    const res = await executeCreatePaymentLink(
+      { ...DEPS, db },
+      'create_payment_link',
+      { amount_cents: 5000 },
+    )
+    expect(res).toMatchObject({ ok: true })
+    expect(h.createCollectionLink).toHaveBeenCalledWith(
+      expect.objectContaining({ dealId: null }),
+    )
+  })
+
+  it('contact_id explícito del modelo resuelve el deal de ESE contacto', async () => {
+    const db = {
+      from: () => {
+        const filters: Array<(row: Record<string, unknown>) => boolean> = []
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          eq: (col: string, val: unknown) => {
+            filters.push((r) => r[col] === val)
+            return builder
+          },
+          order: () => builder,
+          limit: () => builder,
+          then: (resolve: (value: unknown) => unknown) =>
+            Promise.resolve().then(() => {
+              const rows = [
+                {
+                  id: 'deal-otro-contacto',
+                  account_id: 'acc-1',
+                  contact_id: 'c-otro',
+                  title: 'Lead WhatsApp',
+                  status: 'open',
+                  expected_close_date: '2026-12-19',
+                  conversation_id: 'conv-1',
+                },
+              ].filter((r) => filters.every((f) => f(r)))
+              return resolve({ data: rows, error: null })
+            }),
+        }
+        return builder
+      },
+    } as never
+    await executeCreatePaymentLink(
+      { ...DEPS, db },
+      'create_payment_link',
+      { amount_cents: 5000, contact_id: ' c-otro ' },
+    )
+    expect(h.createCollectionLink).toHaveBeenCalledWith(
+      expect.objectContaining({ contactId: 'c-otro', dealId: 'deal-otro-contacto' }),
+    )
+  })
+})

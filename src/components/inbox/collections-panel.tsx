@@ -16,6 +16,11 @@
 // trae `sent`: si el envío falló igual mostramos el link con copiar
 // manual — el link creado no se pierde por un fallo de Meta.
 //
+// Ciclo de vida (migración 105): la lista de links del contacto trae
+// `status`, `expires_at` y `cancelled_at`; los links `open` vigentes
+// muestran vencimiento y botón Cancelar (POST .../[id]/cancel). La
+// expiración local es perezosa: GET ya reporta `expired` cuando venció.
+//
 // Montos: el input es texto libre en PESOS (separadores ES:
 // "90.000,50") y se convierte a CENTAVOS enteros con el helper puro
 // `pesosToCents` (src/lib/collections/amounts) recién al enviar; la
@@ -23,8 +28,8 @@
 // el alambre.
 // ============================================================
 
-import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, Copy, DollarSign, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -32,6 +37,7 @@ import { RequireModule } from "@/components/auth/require-module";
 import { Button } from "@/components/ui/button";
 import { hasMinRole } from "@/lib/auth/roles";
 import { pesosToCents } from "@/lib/collections/amounts";
+import { getEffectivePaymentLinkStatus } from "@/lib/collections/lifecycle";
 import { useAuth } from "@/hooks/use-auth";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import type { Contact, Deal } from "@/types";
@@ -45,8 +51,23 @@ interface CollectionsPanelProps {
 }
 
 interface CreatedLink {
+  id?: string;
   url: string;
   sent: boolean;
+  expiresAt?: string | null;
+}
+
+export interface PaymentLinkListItem {
+  id: string;
+  contact_id?: string | null;
+  deal_id?: string | null;
+  name: string;
+  amount_cents: number;
+  currency?: string | null;
+  status: string;
+  expires_at?: string | null;
+  cancelled_at?: string | null;
+  created_at?: string | null;
 }
 
 export function CollectionsPanel(props: CollectionsPanelProps) {
@@ -59,8 +80,117 @@ export function CollectionsPanel(props: CollectionsPanelProps) {
   );
 }
 
+function formatLinkAmount(
+  amountCents: number,
+  currency: string | null | undefined,
+  locale: string,
+): string {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: currency || "COP",
+      maximumFractionDigits: 0,
+    }).format(amountCents / 100);
+  } catch {
+    return `${(amountCents / 100).toLocaleString(locale)} COP`;
+  }
+}
+
+function formatLinkExpiry(iso: string | null | undefined, locale: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeZone: "America/Bogota",
+  }).format(date);
+}
+
+export function PaymentLinksList({
+  links,
+  onCancel,
+  cancellingId = null,
+  canCancel = true,
+  now,
+}: {
+  links: PaymentLinkListItem[];
+  onCancel: (id: string) => void | Promise<void>;
+  cancellingId?: string | null;
+  canCancel?: boolean;
+  /** Clock seam for SSR/tests. */
+  now?: Date;
+}) {
+  const t = useTranslations("Collections.panel");
+  const locale = useLocale();
+  const clock = now ?? new Date();
+  const statusLabel = (status: string): string => {
+    switch (status) {
+      case "open":
+        return t("statusOpen");
+      case "paid":
+        return t("statusPaid");
+      case "expired":
+        return t("statusExpired");
+      case "cancelled":
+        return t("statusCancelled");
+      default:
+        return status;
+    }
+  };
+  if (links.length === 0) return null;
+  return (
+    <div className="mt-2 space-y-1.5">
+      <p className="px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        {t("linksTitle")}
+      </p>
+      {links.map((link) => {
+        const effective = getEffectivePaymentLinkStatus(link, clock);
+        const isOpen = effective === "open";
+        const expiryLabel = formatLinkExpiry(link.expires_at, locale);
+        return (
+          <div
+            key={link.id}
+            className="rounded-lg bg-muted px-2.5 py-2 text-xs"
+            data-link-status={effective}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {link.name}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {formatLinkAmount(link.amount_cents, link.currency, locale)}
+              </span>
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                <span className="font-medium">{statusLabel(effective)}</span>
+                {isOpen && expiryLabel
+                  ? ` · ${t("expiresAt", { date: expiryLabel })}`
+                  : null}
+              </span>
+              {isOpen && canCancel && (
+                <button
+                  type="button"
+                  onClick={() => void onCancel(link.id)}
+                  disabled={cancellingId === link.id}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-red-400 transition-colors hover:bg-background hover:text-red-300 disabled:opacity-50"
+                >
+                  {cancellingId === link.id
+                    ? t("cancelling")
+                    : t("cancelLink")}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPanelProps) {
   const t = useTranslations("Collections.panel");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState("");
@@ -72,6 +202,29 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
   const [requestId, setRequestId] = useState<string | null>(null);
   const [result, setResult] = useState<CreatedLink | null>(null);
   const [copied, setCopied] = useState(false);
+  const [links, setLinks] = useState<PaymentLinkListItem[]>([]);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
+  const contactId = contact?.id ?? null;
+  const loadLinks = useCallback(async () => {
+    if (!contactId) return;
+    try {
+      const res = await fetch("/api/wompi/payment-links?limit=50");
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as
+        | { links?: PaymentLinkListItem[] }
+        | null;
+      if (res.ok && Array.isArray(data?.links)) {
+        setLinks(data.links.filter((l) => l.contact_id === contactId));
+      }
+    } catch {
+      // Lista best-effort: un fallo de red no rompe el formulario.
+    }
+  }, [contactId]);
+
+  useEffect(() => {
+    void loadLinks();
+  }, [loadLinks]);
 
   if (!contact) return null;
 
@@ -114,15 +267,21 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
         }),
       });
       const data = (await res.json().catch(() => null)) as
-        | { url?: string; sent?: boolean; error?: string }
+        | { id?: string; url?: string; sent?: boolean; expiresAt?: string | null; error?: string }
         | null;
       if (!res.ok || !data?.url) {
         toast.error(data?.error ?? t("createFailed"));
         return;
       }
-      setResult({ url: data.url, sent: data.sent === true });
+      setResult({
+        id: data.id,
+        url: data.url,
+        sent: data.sent === true,
+        expiresAt: data.expiresAt ?? null,
+      });
       setOpen(false);
       toast.success(data.sent ? t("sentToChat") : t("created"));
+      void loadLinks();
     } catch {
       toast.error(t("createFailed"));
     } finally {
@@ -135,6 +294,39 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
     await navigator.clipboard.writeText(result.url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCancelLink = async (id: string) => {
+    setCancellingId(id);
+    try {
+      const res = await fetch(`/api/wompi/payment-links/${id}/cancel`, {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { cancelledAt?: string; error?: string }
+        | null;
+      if (!res.ok) {
+        toast.error(data?.error ?? t("cancelLinkFailed"));
+        return;
+      }
+      setLinks((prev) =>
+        prev.map((link) =>
+          link.id === id
+            ? {
+                ...link,
+                status: "cancelled",
+                cancelled_at: data?.cancelledAt ?? new Date().toISOString(),
+              }
+            : link,
+        ),
+      );
+      if (result?.id === id) setResult(null);
+      toast.success(t("linkCancelled"));
+    } catch {
+      toast.error(t("cancelLinkFailed"));
+    } finally {
+      setCancellingId(null);
+    }
   };
 
   return (
@@ -232,8 +424,22 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
               )}
             </button>
           </div>
+          {result.expiresAt && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("statusOpen")} ·{" "}
+              {t("expiresAt", {
+                date: formatLinkExpiry(result.expiresAt, locale),
+              })}
+            </p>
+          )}
         </div>
       )}
+
+      <PaymentLinksList
+        links={links.slice(0, 5)}
+        onCancel={handleCancelLink}
+        cancellingId={cancellingId}
+      />
     </div>
   );
 }

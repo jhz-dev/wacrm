@@ -42,6 +42,7 @@ import {
 } from "@/lib/wompi/client";
 import { sendMessageToConversation } from "@/lib/whatsapp/send-message";
 
+import { computePaymentLinkExpiry } from "./lifecycle";
 import { scheduleCollectionReminders } from "./reminders";
 
 const t = getT("Collections.api");
@@ -149,6 +150,9 @@ export interface CollectionLinkCreated {
   /** True solo si el envío al chat salió Y (en creación) se marcó
     *  `sent_at`. En replay refleja el `sent_at` persistido. */
   sent: boolean;
+  /** Vencimiento local (y de Wompi) del link, ISO-8601. Opcional para
+   *  callers/tests previos a la migración 105; nullable en filas legacy. */
+  expiresAt?: string | null;
 }
 
 /** Fallos esperables — el caller los traduce (HTTP status / error ES
@@ -184,7 +188,7 @@ async function replayByRequestId(
 ): Promise<CollectionLinkCreated | undefined> {
   const { data, error } = await db
     .from("payment_links")
-    .select("id, gateway_link_id, sent_at")
+    .select("id, gateway_link_id, sent_at, expires_at")
     .eq("account_id", accountId)
     .eq("request_id", requestId)
     .maybeSingle();
@@ -200,6 +204,7 @@ async function replayByRequestId(
     id: string;
     gateway_link_id: string;
     sent_at: string | null;
+    expires_at?: string | null;
   };
   return {
     status: "replayed",
@@ -207,6 +212,7 @@ async function replayByRequestId(
     url: paymentLinkUrl(row.gateway_link_id),
     gatewayLinkId: row.gateway_link_id,
     sent: row.sent_at != null,
+    expiresAt: row.expires_at ?? null,
   };
 }
 
@@ -350,6 +356,8 @@ export async function createCollectionLink(
   // 1) Link en Wompi con las claves DEL CLIENTE. El sku viaja con el
   //    id local pre-generado para que gateway y ledger se correlacionen.
   const localId = crypto.randomUUID();
+  const createdAt = new Date();
+  const expiresAtIso = computePaymentLinkExpiry(createdAt).toISOString();
   const client = createWompiClient({
     publicKey: secrets.publicKey,
     privateKey: secrets.privateKey,
@@ -363,6 +371,8 @@ export async function createCollectionLink(
       singleUse: true,
       amountInCents: amountCents,
       sku: buildLinkSku(localId),
+      // Vencimiento aplicado también en Wompi (30 días por defecto).
+      expiresAt: expiresAtIso,
       // Página pública de gracias (M4/E3B): URL absoluta derivada de
       // NEXT_PUBLIC_SITE_URL vía canonicalUrl. Sin env → undefined y
       // el cliente omite redirect_url (nunca inventamos dominio).
@@ -399,6 +409,7 @@ export async function createCollectionLink(
       amount_cents: amountCents,
       currency: "COP",
       status: "open",
+      expires_at: expiresAtIso,
       // created ≠ delivered (067): se marca recién tras el envío OK.
       sent_at: null,
     })
@@ -509,5 +520,6 @@ export async function createCollectionLink(
     url,
     gatewayLinkId,
     sent,
+    expiresAt: expiresAtIso,
   };
 }

@@ -55,6 +55,12 @@ import { resolveLocale } from "@/i18n/locale";
 import { paymentLinkUrl } from "@/lib/wompi/client";
 
 import {
+  expireOverduePaymentLinks,
+  isPaymentLinkExpired,
+  isPaymentLinkOpen,
+  type PaymentLinkLifecycleRow,
+} from "./lifecycle";
+import {
   COLLECTIONS_TIMEZONE,
   addDaysInTimeZone,
   atHourInTimeZone,
@@ -79,6 +85,8 @@ export const REMINDER_PREFERRED_HOUR = 9;
 
 export type SkipReason =
   | "invalid_due_date"
+  | "no_due_date"
+  | "no_open_link"
   | "deal_not_found"
   | "deal_won"
   | "deal_lost"
@@ -205,7 +213,7 @@ export async function scheduleCollectionReminders(
   // inesperado corta la iteración a mitad, el catch externo la borra —
   // nunca quedan automations huérfanas (steps sin pending = mensajes
   // que no se envían pero ensucian la UI y la tabla).
-  let inFlightAutomationId: string | null = null;
+  let inFlightAutomation: { id: string; reused: boolean } | null = null;
   try {
     const { db, accountId, dealId } = input;
     // FIX 4: nunca `new Date(string)` crudo — date-only se ancla al día
@@ -255,7 +263,7 @@ export async function scheduleCollectionReminders(
     //    dejaba el deal lockeado sin recordatorios activos.
     const { data: existing, error: existingErr } = await db
       .from("automations")
-      .select("id")
+      .select("id, trigger_config")
       .eq("account_id", accountId)
       .filter("trigger_config->>deal_id", "eq", dealId)
       .limit(100);
@@ -264,8 +272,25 @@ export async function scheduleCollectionReminders(
       // es peor (ilegal-adjunto) que no enviarlos.
       return { scheduled, skipped: [{ reason: "idempotency_check_failed" }] };
     }
+    // Reutilizamos la automation existente por (deal, reminder): el
+    // unique parcial de 069 cubre también las canceladas/desactivadas,
+    // así que un re-schedule (cambio de fecha o link reabierto) debe
+    // reactivarla en vez de insertar una nueva (que daría 23505).
+    const existingByKind = new Map<ReminderKind, string>();
     if (existing && existing.length > 0) {
       const existingIds = existing.map((a) => (a as { id: string }).id);
+      for (const row of existing as Array<{
+        id: string;
+        trigger_config?: Record<string, unknown> | null;
+      }>) {
+        const kind = row.trigger_config?.reminder;
+        if (
+          (kind === "pre_due" || kind === "post_due_1" || kind === "post_due_3") &&
+          !existingByKind.has(kind)
+        ) {
+          existingByKind.set(kind, row.id);
+        }
+      }
       const { data: queued, error: queuedErr } = await db
         .from("automation_pending_executions")
         .select("id")
@@ -283,11 +308,12 @@ export async function scheduleCollectionReminders(
 
     // 4) Payment link abierto más reciente del deal (ledger M4). La
     //    lookup es best-effort: si falla o no hay, se usa el copy con
-    //    instrucciones (el cliente responde y el agente resuelve).
+    //    instrucciones (el cliente responde y el agente resuelve). Un
+    //    link open con expires_at vencido no se usa y se marca expired.
     let paymentUrl: string | null = null;
     const { data: linkData } = await db
       .from("payment_links")
-      .select("gateway_link_id")
+      .select("id, gateway_link_id, status, expires_at")
       .eq("account_id", accountId)
       .eq("deal_id", dealId)
       .eq("status", "open")
@@ -295,7 +321,21 @@ export async function scheduleCollectionReminders(
       .limit(1)
       .maybeSingle();
     if (linkData) {
-      paymentUrl = paymentLinkUrl((linkData as { gateway_link_id: string }).gateway_link_id);
+      const linkRow = linkData as {
+        gateway_link_id: string;
+        status?: string | null;
+        expires_at?: string | null;
+      };
+      if (isPaymentLinkExpired(linkRow, now)) {
+        await expireOverduePaymentLinks(
+          db,
+          accountId,
+          [linkData as PaymentLinkLifecycleRow],
+          now,
+        );
+      } else {
+        paymentUrl = paymentLinkUrl(linkRow.gateway_link_id);
+      }
     }
 
     const dueLabel = formatDueDate(due);
@@ -305,14 +345,27 @@ export async function scheduleCollectionReminders(
     // (steps por FK cascade en la DB real; en fake-db se borran
     // explícitamente). Best-effort: si el cleanup también falla, la
     // idempotencia pending-aware igual permite reprogramar.
-    const cleanupOrphan = async (automationId: string): Promise<void> => {
+    const cleanupOrphan = async (
+      automationId: string,
+      reused: boolean,
+    ): Promise<void> => {
       try {
         await db.from("automation_steps").delete().eq("automation_id", automationId);
-        await db
-          .from("automations")
-          .delete()
-          .eq("id", automationId)
-          .eq("account_id", accountId);
+        if (reused) {
+          // La automation ya existía (histórico/logs): no la borramos,
+          // la dejamos inactiva para que no quede huérfana activa.
+          await db
+            .from("automations")
+            .update({ is_active: false })
+            .eq("id", automationId)
+            .eq("account_id", accountId);
+        } else {
+          await db
+            .from("automations")
+            .delete()
+            .eq("id", automationId)
+            .eq("account_id", accountId);
+        }
       } catch (cleanupErr) {
         console.error(
           "[collections] orphan automation cleanup failed:",
@@ -341,47 +394,74 @@ export async function scheduleCollectionReminders(
         url: paymentUrl ?? "",
       });
 
-      const { data: autoRow, error: autoErr } = await db
-        .from("automations")
-        .insert({
-          account_id: accountId,
-          user_id: deal.user_id,
-          name: t(`names.${kind}`, { title: deal.title }),
-          description: t("description"),
-          // 'time_based' nunca lo despachan webhook/tag-events (y desde
-          // I2c FIX 1 tampoco el engine route): la única vía de
-          // ejecución es el drenaje del cron por run_at.
-          trigger_type: "time_based",
-          trigger_config: {
-            // Marker del unique index parcial (069): sin él la
-            // idempotencia a nivel DB no cubre estas filas.
-            source: "collections_reminder",
-            deal_id: dealId,
-            reminder: kind,
-            // schedule presente para satisfacer validateTriggerForActivation
-            // si alguien edita la automation desde la UI.
-            schedule: runAt.toISOString(),
-            timezone: COLLECTIONS_TIMEZONE,
-          },
-          is_active: true,
-        })
-        .select("id")
-        .maybeSingle();
-      if (autoErr || !autoRow) {
-        // I2c FIX 2: 23505 = otro scheduler concurrente ya ganó la
-        // carrera (unique partial index de 069). No duplicar: el winner
-        // tiene la secuencia completa — informar already_scheduled.
-        if (isUniqueViolation(autoErr)) {
-          return {
-            scheduled,
-            skipped: [...skipped, { reason: "already_scheduled" }],
-          };
+      const automationPayload = {
+        user_id: deal.user_id,
+        name: t(`names.${kind}`, { title: deal.title }),
+        description: t("description"),
+        // 'time_based' nunca lo despachan webhook/tag-events (y desde
+        // I2c FIX 1 tampoco el engine route): la única vía de
+        // ejecución es el drenaje del cron por run_at.
+        trigger_type: "time_based",
+        trigger_config: {
+          // Marker del unique index parcial (069): sin él la
+          // idempotencia a nivel DB no cubre estas filas.
+          source: "collections_reminder",
+          deal_id: dealId,
+          reminder: kind,
+          // schedule presente para satisfacer validateTriggerForActivation
+          // si alguien edita la automation desde la UI.
+          schedule: runAt.toISOString(),
+          timezone: COLLECTIONS_TIMEZONE,
+        },
+        is_active: true,
+      };
+      const existingId = existingByKind.get(kind);
+      let automationId: string;
+      let reused = false;
+      if (existingId) {
+        const { data: updatedAuto, error: updErr } = await db
+          .from("automations")
+          .update(automationPayload)
+          .eq("id", existingId)
+          .eq("account_id", accountId)
+          .select("id")
+          .maybeSingle();
+        if (updErr || !updatedAuto) {
+          skipped.push({ kind, reason: "automation_insert_failed" });
+          continue;
         }
-        skipped.push({ kind, reason: "automation_insert_failed" });
-        continue;
+        automationId = existingId;
+        reused = true;
+        // Reemplazar los steps de la automation reactivada.
+        await db
+          .from("automation_steps")
+          .delete()
+          .eq("automation_id", automationId);
+      } else {
+        const { data: autoRow, error: autoErr } = await db
+          .from("automations")
+          .insert({
+            account_id: accountId,
+            ...automationPayload,
+          })
+          .select("id")
+          .maybeSingle();
+        if (autoErr || !autoRow) {
+          // I2c FIX 2: 23505 = otro scheduler concurrente ya ganó la
+          // carrera (unique partial index de 069). No duplicar: el winner
+          // tiene la secuencia completa — informar already_scheduled.
+          if (isUniqueViolation(autoErr)) {
+            return {
+              scheduled,
+              skipped: [...skipped, { reason: "already_scheduled" }],
+            };
+          }
+          skipped.push({ kind, reason: "automation_insert_failed" });
+          continue;
+        }
+        automationId = (autoRow as { id: string }).id;
       }
-      const automationId = (autoRow as { id: string }).id;
-      inFlightAutomationId = automationId;
+      inFlightAutomation = { id: automationId, reused };
 
       const { error: stepErr } = await db.from("automation_steps").insert({
         automation_id: automationId,
@@ -393,8 +473,8 @@ export async function scheduleCollectionReminders(
       });
       if (stepErr) {
         // FIX 3: la automation sin step nunca enviaría nada — huérfana.
-        await cleanupOrphan(automationId);
-        inFlightAutomationId = null;
+        await cleanupOrphan(automationId, reused);
+        inFlightAutomation = null;
         skipped.push({ kind, reason: "step_insert_failed" });
         continue;
       }
@@ -433,8 +513,8 @@ export async function scheduleCollectionReminders(
         .maybeSingle();
       if (pendErr || !pendRow) {
         // FIX 3: automation + step sin pending = nada los ejecuta jamás.
-        await cleanupOrphan(automationId);
-        inFlightAutomationId = null;
+        await cleanupOrphan(automationId, reused);
+        inFlightAutomation = null;
         skipped.push({ kind, reason: "pending_insert_failed" });
         continue;
       }
@@ -445,7 +525,7 @@ export async function scheduleCollectionReminders(
         automationId,
         pendingId: (pendRow as { id: string }).id,
       });
-      inFlightAutomationId = null;
+      inFlightAutomation = null;
     }
 
     return { scheduled, skipped };
@@ -456,15 +536,23 @@ export async function scheduleCollectionReminders(
     // FIX 3: si el throw sorprendió a mitad de una iteración, borrar la
     // automation en vuelo (los scheduled previos son tríos completos y
     // se conservan — no son huérfanos).
-    if (inFlightAutomationId !== null) {
-      const orphanId = inFlightAutomationId;
+    if (inFlightAutomation !== null) {
+      const orphan = inFlightAutomation as { id: string; reused: boolean };
       try {
-        await input.db.from("automation_steps").delete().eq("automation_id", orphanId);
-        await input.db
-          .from("automations")
-          .delete()
-          .eq("id", orphanId)
-          .eq("account_id", input.accountId);
+        await input.db.from("automation_steps").delete().eq("automation_id", orphan.id);
+        if (orphan.reused) {
+          await input.db
+            .from("automations")
+            .update({ is_active: false })
+            .eq("id", orphan.id)
+            .eq("account_id", input.accountId);
+        } else {
+          await input.db
+            .from("automations")
+            .delete()
+            .eq("id", orphan.id)
+            .eq("account_id", input.accountId);
+        }
       } catch (cleanupErr) {
         console.error("[collections] orphan cleanup (catch) failed:", cleanupErr);
       }
@@ -478,7 +566,12 @@ export async function scheduleCollectionReminders(
 // ------------------------------------------------------------
 
 /** Por qué se cancelan los recordatorios de un deal. */
-export type CancelReason = "deal_won" | "deal_lost" | "deal_deleted";
+export type CancelReason =
+  | "deal_won"
+  | "deal_lost"
+  | "deal_deleted"
+  | "deal_rescheduled"
+  | "link_cancelled";
 
 export interface CancelCollectionRemindersInput {
   db: SupabaseClient;
@@ -582,5 +675,189 @@ export async function cancelCollectionReminders(
   } catch (err) {
     console.error("[collections] cancelCollectionReminders failed:", err);
     return { canceledAutomations: 0, canceledPendings: 0, failed: true };
+  }
+}
+
+// ------------------------------------------------------------
+// Re-programación al cambiar la fecha del deal
+// ------------------------------------------------------------
+
+export interface RescheduleCollectionRemindersInput {
+  db: SupabaseClient;
+  accountId: string;
+  dealId: string;
+  /** Seam de tests / clock injection. Default: ahora. */
+  now?: Date;
+}
+
+export interface RescheduleCollectionRemindersResult {
+  /** Resultado de cancelar la secuencia anterior. */
+  canceledAutomations: number;
+  canceledPendings: number;
+  /** Resultado del re-schedule (vacío si no aplicaba). */
+  scheduled: ScheduledReminder[];
+  skipped: SkippedReminder[];
+  /** True si se programó al menos un recordatorio nuevo. */
+  rescheduled: boolean;
+  /** True si algún paso falló (best-effort: nunca lanza). */
+  failed?: boolean;
+}
+
+interface RescheduleDealRow {
+  id: string;
+  status: string | null;
+  expected_close_date: string | null;
+}
+
+interface RescheduleLinkRow {
+  id: string;
+  status: string | null;
+  expires_at: string | null;
+  created_at?: string | null;
+}
+
+/**
+ * Re-programa los recordatorios de cobranza de un deal cuando cambia su
+ * `expected_close_date` (o al reabrir/actualizar el deal).
+ *
+ * 1. Cancela la secuencia previa (pendings → expired, automations
+ *    inactivas con razón `deal_rescheduled`). Si no había nada, no-op.
+ * 2. Si el deal NO está abierto (won/lost/inexistente) → no programa.
+ * 3. Si no tiene `expected_close_date` → no programa.
+ * 4. Si no hay un payment link `open` vigente (no vencido) → no programa.
+ * 5. Reutiliza las automations existentes del deal (unique de 069) y
+ *    crea los nuevos pendings en la ventana legal (incluye festivos).
+ *
+ * Best-effort puro: NUNCA lanza. Devuelve `failed: true` ante errores
+ * inesperados para que la ruta responda ok:false sin romper el guardado
+ * del deal.
+ */
+export async function rescheduleCollectionRemindersForDeal(
+  input: RescheduleCollectionRemindersInput,
+): Promise<RescheduleCollectionRemindersResult> {
+  const { db, accountId, dealId } = input;
+  const now = input.now ?? new Date();
+  const canceled = await cancelCollectionReminders({
+    db,
+    accountId,
+    dealId,
+    reason: "deal_rescheduled",
+    now,
+  });
+  const base = {
+    canceledAutomations: canceled.canceledAutomations,
+    canceledPendings: canceled.canceledPendings,
+  };
+  try {
+    const { data: dealData, error: dealErr } = await db
+      .from("deals")
+      .select("id, status, expected_close_date")
+      .eq("id", dealId)
+      .eq("account_id", accountId)
+      .maybeSingle();
+    if (dealErr || !dealData) {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "deal_not_found" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+    const deal = dealData as RescheduleDealRow;
+    if (deal.status === "won") {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "deal_won" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+    if (deal.status === "lost") {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "deal_lost" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+    if (!deal.expected_close_date) {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "no_due_date" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+
+    // Link abierto más reciente del deal. Si está vencido, marcarlo
+    // expired (best-effort) y no programar.
+    const { data: linkData, error: linkErr } = await db
+      .from("payment_links")
+      .select("id, status, expires_at, created_at")
+      .eq("account_id", accountId)
+      .eq("deal_id", dealId)
+      .eq("status", "open")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (linkErr) {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "idempotency_check_failed" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+    if (!linkData) {
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "no_open_link" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+    const link = linkData as RescheduleLinkRow;
+    if (!isPaymentLinkOpen(link, now)) {
+      if (isPaymentLinkExpired(link, now)) {
+        await expireOverduePaymentLinks(db, accountId, [link], now);
+      }
+      return {
+        ...base,
+        scheduled: [],
+        skipped: [{ reason: "no_open_link" }],
+        rescheduled: false,
+        ...(canceled.failed ? { failed: true } : {}),
+      };
+    }
+
+    const sched = await scheduleCollectionReminders({
+      db,
+      accountId,
+      dealId,
+      dueDate: deal.expected_close_date,
+      now,
+    });
+    return {
+      ...base,
+      scheduled: sched.scheduled,
+      skipped: sched.skipped,
+      rescheduled: sched.scheduled.length > 0,
+      ...(canceled.failed ? { failed: true } : {}),
+    };
+  } catch (err) {
+    console.error("[collections] rescheduleCollectionRemindersForDeal failed:", err);
+    return {
+      ...base,
+      scheduled: [],
+      skipped: [{ reason: "internal_error" }],
+      rescheduled: false,
+      failed: true,
+    };
   }
 }

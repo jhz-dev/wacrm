@@ -1834,6 +1834,46 @@ BEGIN
     END IF;
   END;
 
+  -- 105: collections hardening (link lifecycle columns + late-payment notification type).
+  DECLARE
+    v_collections_index text;
+  BEGIN
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'payment_links'
+        AND column_name IN ('expires_at', 'cancelled_at')
+    ) <> 2 THEN
+      RAISE EXCEPTION 'payment_links lifecycle columns are missing — migration 105 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'payment_links'
+        AND column_name = 'expires_at'
+        AND column_default ILIKE '%30 days%'
+    ) THEN
+      RAISE EXCEPTION 'payment_links.expires_at default is missing — migration 105 did not apply';
+    END IF;
+
+    FOREACH v_collections_index IN ARRAY ARRAY[
+      'idx_payment_links_account_status_expires',
+      'idx_payment_links_deal_status'
+    ] LOOP
+      IF to_regclass('public.' || v_collections_index) IS NULL THEN
+        RAISE EXCEPTION 'collections index % is missing — migration 105 did not apply', v_collections_index;
+      END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'notifications_type_check'
+        AND conrelid = 'public.notifications'::regclass
+        AND pg_get_constraintdef(oid) ILIKE '%payment_link_late_paid%'
+    ) THEN
+      RAISE EXCEPTION 'notifications type check lacks payment_link_late_paid — migration 105 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
