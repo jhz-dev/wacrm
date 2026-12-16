@@ -134,4 +134,328 @@ BEGIN
 END;
 $$;
 
+-- ============================================================
+-- Scheduling core (097) tenant/RLS/write checks
+-- ============================================================
+RESET ROLE;
+
+INSERT INTO contacts (id, user_id, account_id, phone)
+VALUES ('c1000000-0000-4000-8000-00000000000b', 'b0000000-0000-4000-8000-000000000002',
+        current_setting('ci.account_b')::uuid, '15550000003');
+INSERT INTO conversations (id, user_id, account_id, contact_id)
+VALUES ('d1000000-0000-4000-8000-00000000000b', 'b0000000-0000-4000-8000-000000000002',
+        current_setting('ci.account_b')::uuid, 'c1000000-0000-4000-8000-00000000000b');
+
+INSERT INTO scheduling_settings (account_id)
+VALUES (current_setting('ci.account_a')::uuid),
+       (current_setting('ci.account_b')::uuid);
+
+INSERT INTO scheduling_services (id, account_id, name, duration_min)
+VALUES ('51000000-0000-4000-8000-00000000000a', current_setting('ci.account_a')::uuid, 'Servicio A', 60),
+       ('51000000-0000-4000-8000-00000000000b', current_setting('ci.account_b')::uuid, 'Servicio B', 60);
+
+INSERT INTO scheduling_staff (id, account_id, name)
+VALUES ('52000000-0000-4000-8000-0000000000a1', current_setting('ci.account_a')::uuid, 'Staff A1'),
+       ('52000000-0000-4000-8000-0000000000a2', current_setting('ci.account_a')::uuid, 'Staff A2'),
+       ('52000000-0000-4000-8000-0000000000b1', current_setting('ci.account_b')::uuid, 'Staff B1');
+
+INSERT INTO scheduling_service_staff (account_id, service_id, staff_id)
+VALUES (current_setting('ci.account_a')::uuid, '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a1'),
+       (current_setting('ci.account_a')::uuid, '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a2'),
+       (current_setting('ci.account_b')::uuid, '51000000-0000-4000-8000-00000000000b', '52000000-0000-4000-8000-0000000000b1');
+
+INSERT INTO appointments (
+  id, account_id, contact_id, conversation_id, service_id, staff_id,
+  starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone,
+  status, source
+) VALUES (
+  '53000000-0000-4000-8000-00000000000a', current_setting('ci.account_a')::uuid,
+  'c0000000-0000-4000-8000-00000000000a', 'd0000000-0000-4000-8000-00000000000a',
+  '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a1',
+  '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z', '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z',
+  'America/Bogota', 'confirmed', 'human'
+), (
+  '53000000-0000-4000-8000-00000000000b', current_setting('ci.account_b')::uuid,
+  'c0000000-0000-4000-8000-00000000000b', 'd1000000-0000-4000-8000-00000000000b',
+  '51000000-0000-4000-8000-00000000000b', '52000000-0000-4000-8000-0000000000b1',
+  '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z', '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z',
+  'America/Bogota', 'confirmed', 'human'
+);
+
+INSERT INTO appointment_events (account_id, appointment_id, event_type, actor_type)
+VALUES (current_setting('ci.account_a')::uuid, '53000000-0000-4000-8000-00000000000a', 'booked', 'system'),
+       (current_setting('ci.account_b')::uuid, '53000000-0000-4000-8000-00000000000b', 'booked', 'system');
+
+INSERT INTO appointment_reminders (account_id, appointment_id, offset_minutes, run_at)
+VALUES (current_setting('ci.account_a')::uuid, '53000000-0000-4000-8000-00000000000a', 1440, '2030-01-03T15:00:00Z');
+
+-- Direct exclusion constraint behavior (independent of RPCs).
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO appointments (
+      account_id, contact_id, service_id, staff_id,
+      starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone, status, source
+    ) VALUES (
+      current_setting('ci.account_a')::uuid, 'c0000000-0000-4000-8000-00000000000a',
+      '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a1',
+      '2030-01-04T15:30:00Z', '2030-01-04T16:30:00Z', '2030-01-04T15:30:00Z', '2030-01-04T16:30:00Z',
+      'America/Bogota', 'confirmed', 'human'
+    );
+    RAISE EXCEPTION 'an overlapping appointment was inserted for the same staff';
+  EXCEPTION WHEN exclusion_violation THEN NULL;
+  END;
+
+  INSERT INTO appointments (
+    account_id, contact_id, service_id, staff_id,
+    starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone, status, source
+  ) VALUES (
+    current_setting('ci.account_a')::uuid, 'c0000000-0000-4000-8000-00000000000a',
+    '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a1',
+    '2030-01-04T15:30:00Z', '2030-01-04T16:30:00Z', '2030-01-04T15:30:00Z', '2030-01-04T16:30:00Z',
+    'America/Bogota', 'cancelled', 'human'
+  );
+  INSERT INTO appointments (
+    account_id, contact_id, service_id, staff_id,
+    starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone, status, source
+  ) VALUES (
+    current_setting('ci.account_a')::uuid, 'c0000000-0000-4000-8000-00000000000a',
+    '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a2',
+    '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z', '2030-01-04T15:00:00Z', '2030-01-04T16:00:00Z',
+    'America/Bogota', 'confirmed', 'human'
+  );
+END;
+$$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+  v_count INTEGER;
+  v_id UUID;
+BEGIN
+  SELECT count(*) INTO v_count FROM appointments;
+  IF v_count <> 3 THEN
+    RAISE EXCEPTION 'account A saw % appointments (expected only its 3)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM appointments WHERE id = '53000000-0000-4000-8000-00000000000b') THEN
+    RAISE EXCEPTION 'account A saw account B appointment';
+  END IF;
+  SELECT count(*) INTO v_count FROM appointment_events;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account A saw % events (expected only its 1)', v_count;
+  END IF;
+  SELECT count(*) INTO v_count FROM appointment_reminders;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account A saw % reminders (expected only its 1)', v_count;
+  END IF;
+
+  SELECT count(*) INTO v_count FROM scheduling_settings WHERE account_id = current_setting('ci.account_b')::uuid;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'account A read account B scheduling_settings';
+  END IF;
+
+  INSERT INTO scheduling_services (account_id, name, duration_min)
+  VALUES (current_setting('ci.account_a')::uuid, 'Servicio propio A', 30)
+  RETURNING id INTO v_id;
+
+  UPDATE scheduling_settings
+  SET slot_interval_min = 20, reminder_offsets_min = ARRAY[1440, 120]
+  WHERE account_id = current_setting('ci.account_a')::uuid;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account A admin could not update its scheduling_settings';
+  END IF;
+
+  BEGIN
+    INSERT INTO scheduling_services (account_id, name, duration_min)
+    VALUES (current_setting('ci.account_b')::uuid, 'Servicio cruzado', 30);
+    RAISE EXCEPTION 'account A inserted a service into account B';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE scheduling_services
+    SET account_id = current_setting('ci.account_b')::uuid
+    WHERE id = '51000000-0000-4000-8000-00000000000a';
+    RAISE EXCEPTION 'account A moved a service to account B';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO appointments (
+      account_id, contact_id, service_id, staff_id,
+      starts_at, ends_at, blocked_starts_at, blocked_ends_at, timezone, status, source
+    ) VALUES (
+      current_setting('ci.account_a')::uuid, 'c0000000-0000-4000-8000-00000000000a',
+      '51000000-0000-4000-8000-00000000000a', '52000000-0000-4000-8000-0000000000a1',
+      '2030-02-01T15:00:00Z', '2030-02-01T16:00:00Z', '2030-02-01T15:00:00Z', '2030-02-01T16:00:00Z',
+      'America/Bogota', 'confirmed', 'human'
+    );
+    RAISE EXCEPTION 'authenticated inserted an appointment directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE appointments SET notes = 'hacked' WHERE id = '53000000-0000-4000-8000-00000000000a';
+    RAISE EXCEPTION 'authenticated updated an appointment directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    DELETE FROM appointments WHERE id = '53000000-0000-4000-8000-00000000000a';
+    RAISE EXCEPTION 'authenticated deleted an appointment directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO appointment_events (account_id, appointment_id, event_type, actor_type)
+    VALUES (current_setting('ci.account_a')::uuid, '53000000-0000-4000-8000-00000000000a', 'booked', 'system');
+    RAISE EXCEPTION 'authenticated inserted an appointment event directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE appointment_reminders SET status = 'cancelled'
+    WHERE appointment_id = '53000000-0000-4000-8000-00000000000a';
+    RAISE EXCEPTION 'authenticated updated an appointment reminder directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.scheduling_expire_stale_holds(current_setting('ci.account_a')::uuid, NULL, now());
+    RAISE EXCEPTION 'authenticated executed scheduling_expire_stale_holds';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.scheduling_create_hold(
+      current_setting('ci.account_a')::uuid,
+      '51000000-0000-4000-8000-00000000000a',
+      '52000000-0000-4000-8000-0000000000a1',
+      '2030-01-05T15:00:00Z',
+      'c0000000-0000-4000-8000-00000000000a',
+      'd0000000-0000-4000-8000-00000000000a',
+      'ai', NULL, now()
+    );
+    RAISE EXCEPTION 'authenticated executed scheduling_create_hold';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+
+DO $$
+DECLARE
+  v_count INTEGER;
+BEGIN
+  SELECT count(*) INTO v_count FROM appointments;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account B saw % appointments (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM appointments WHERE id = '53000000-0000-4000-8000-00000000000a') THEN
+    RAISE EXCEPTION 'account B saw account A appointment';
+  END IF;
+  SELECT count(*) INTO v_count FROM appointment_events;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account B saw % events (expected only its 1)', v_count;
+  END IF;
+  SELECT count(*) INTO v_count FROM appointment_reminders;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'account B saw account A appointment reminders';
+  END IF;
+
+  UPDATE scheduling_services SET name = 'hacked'
+  WHERE id = '51000000-0000-4000-8000-00000000000a';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'account B updated account A service';
+  END IF;
+
+  BEGIN
+    INSERT INTO scheduling_services (account_id, name, duration_min)
+    VALUES (current_setting('ci.account_a')::uuid, 'Servicio cruzado B', 30);
+    RAISE EXCEPTION 'account B inserted a service into account A';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+-- Service-role RPC tenancy checks (cross-account ids rejected).
+RESET ROLE;
+SET LOCAL ROLE service_role;
+
+DO $$
+DECLARE
+  v_ok BOOLEAN;
+  v_err TEXT;
+  v_start TIMESTAMPTZ := '2030-01-05T15:00:00Z';
+BEGIN
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_create_hold(
+    current_setting('ci.account_a')::uuid,
+    '51000000-0000-4000-8000-00000000000b',
+    '52000000-0000-4000-8000-0000000000a1',
+    v_start, 'c0000000-0000-4000-8000-00000000000a',
+    'd0000000-0000-4000-8000-00000000000a', 'ai', NULL, now()
+  );
+  IF v_ok OR v_err <> 'service_not_found' THEN
+    RAISE EXCEPTION 'cross-tenant service was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_create_hold(
+    current_setting('ci.account_a')::uuid,
+    '51000000-0000-4000-8000-00000000000a',
+    '52000000-0000-4000-8000-0000000000b1',
+    v_start, 'c0000000-0000-4000-8000-00000000000a',
+    'd0000000-0000-4000-8000-00000000000a', 'ai', NULL, now()
+  );
+  IF v_ok OR v_err <> 'staff_not_found' THEN
+    RAISE EXCEPTION 'cross-tenant staff was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_create_hold(
+    current_setting('ci.account_a')::uuid,
+    '51000000-0000-4000-8000-00000000000a',
+    '52000000-0000-4000-8000-0000000000a1',
+    v_start, 'c0000000-0000-4000-8000-00000000000b',
+    'd0000000-0000-4000-8000-00000000000a', 'ai', NULL, now()
+  );
+  IF v_ok OR v_err <> 'contact_not_found' THEN
+    RAISE EXCEPTION 'cross-tenant contact was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_create_hold(
+    current_setting('ci.account_a')::uuid,
+    '51000000-0000-4000-8000-00000000000a',
+    '52000000-0000-4000-8000-0000000000a1',
+    v_start, 'c0000000-0000-4000-8000-00000000000a',
+    'd1000000-0000-4000-8000-00000000000b', 'ai', NULL, now()
+  );
+  IF v_ok OR v_err <> 'conversation_not_found' THEN
+    RAISE EXCEPTION 'cross-tenant conversation was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_cancel_appointment(
+    current_setting('ci.account_a')::uuid,
+    '53000000-0000-4000-8000-00000000000b',
+    'human', NULL, NULL, NULL, now()
+  );
+  IF v_ok OR v_err <> 'not_found' THEN
+    RAISE EXCEPTION 'cross-tenant cancel was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code INTO v_ok, v_err FROM public.scheduling_reschedule_appointment(
+    current_setting('ci.account_a')::uuid,
+    '53000000-0000-4000-8000-00000000000b',
+    '52000000-0000-4000-8000-0000000000a1',
+    v_start, 'human', NULL, NULL, now()
+  );
+  IF v_ok OR v_err <> 'not_found' THEN
+    RAISE EXCEPTION 'cross-tenant reschedule was not rejected (ok=%, err=%)', v_ok, v_err;
+  END IF;
+END;
+$$;
+
 ROLLBACK;
