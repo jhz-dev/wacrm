@@ -1316,6 +1316,156 @@ BEGIN
     END IF;
   END;
 
+  -- 101: parser module core (documents, lines, exports, bucket, queue RPCs).
+  DECLARE
+    v_parser_tbl text;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.parser_documents',
+        'public.parser_document_lines',
+        'public.parser_exports'
+      ]) AS t(name)
+      WHERE to_regclass(t.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a parser table is missing — migration 101 did not apply';
+    END IF;
+
+    FOREACH v_parser_tbl IN ARRAY ARRAY[
+      'parser_documents', 'parser_document_lines', 'parser_exports'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_parser_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 101 did not apply', v_parser_tbl;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_parser_tbl AND cmd = 'SELECT'
+          AND qual ILIKE '%is_account_member(account_id)%'
+      ) THEN
+        RAISE EXCEPTION '% is missing its member SELECT policy — migration 101 did not apply', v_parser_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_parser_tbl
+          AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+      ) THEN
+        RAISE EXCEPTION '% has a client write policy — migration 101 must keep writes service_role-only', v_parser_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_parser_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_parser_tbl), 'INSERT')
+         OR has_table_privilege('anon', format('public.%I', v_parser_tbl), 'UPDATE')
+         OR has_table_privilege('anon', format('public.%I', v_parser_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'anon has privileges on % — migration 101 grants are wrong', v_parser_tbl;
+      END IF;
+      IF NOT has_table_privilege('authenticated', format('public.%I', v_parser_tbl), 'SELECT') THEN
+        RAISE EXCEPTION 'authenticated lacks SELECT on % — migration 101 grants are wrong', v_parser_tbl;
+      END IF;
+      IF has_table_privilege('authenticated', format('public.%I', v_parser_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_parser_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_parser_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'authenticated can write % directly — migration 101 must keep writes service_role-only', v_parser_tbl;
+      END IF;
+      IF NOT has_table_privilege('service_role', format('public.%I', v_parser_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_parser_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_parser_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_parser_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'service_role lacks privileges on % — migration 101 grants are wrong', v_parser_tbl;
+      END IF;
+    END LOOP;
+
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.idx_parser_documents_account_created',
+        'public.idx_parser_documents_account_status',
+        'public.idx_parser_documents_queue',
+        'public.uq_parser_documents_account_cufe',
+        'public.uq_parser_documents_account_message',
+        'public.idx_parser_documents_account_sha256',
+        'public.idx_parser_document_lines_account_doc',
+        'public.idx_parser_exports_account_created'
+      ]) AS i(name)
+      WHERE to_regclass(i.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a parser index is missing — migration 101 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at'
+        AND tgrelid = 'public.parser_documents'::regclass
+    ) THEN
+      RAISE EXCEPTION 'parser_documents updated_at trigger is missing — migration 101 did not apply';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'parser_document_lines_same_account'
+        AND tgrelid = 'public.parser_document_lines'::regclass
+    ) THEN
+      RAISE EXCEPTION 'parser_document_lines same-account trigger is missing — migration 101 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM storage.buckets
+      WHERE id = 'parser-documents' AND public = FALSE
+        AND file_size_limit = 20971520
+        AND allowed_mime_types @> ARRAY[
+          'application/xml', 'text/xml', 'application/zip',
+          'application/x-zip-compressed', 'application/pdf',
+          'image/jpeg', 'image/png', 'image/webp', 'text/csv',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        ]::text[]
+    ) THEN
+      RAISE EXCEPTION 'parser-documents private bucket is missing or misconfigured — migration 101 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'storage' AND tablename = 'objects'
+        AND (coalesce(qual, '') ILIKE '%parser-documents%'
+          OR coalesce(with_check, '') ILIKE '%parser-documents%')
+        AND roles && ARRAY['public', 'anon', 'authenticated']::name[]
+    ) THEN
+      RAISE EXCEPTION 'storage.objects has a client policy for parser-documents — migration 101 must keep it service-role only';
+    END IF;
+
+    IF to_regprocedure('public.parser_claim_document(text,integer)') IS NULL THEN
+      RAISE EXCEPTION 'parser_claim_document(text,integer) is missing — migration 101 did not apply';
+    END IF;
+    IF to_regprocedure('public.parser_reap_expired_leases(integer)') IS NULL THEN
+      RAISE EXCEPTION 'parser_reap_expired_leases(integer) is missing — migration 101 did not apply';
+    END IF;
+    IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.parser_claim_document(text,integer)'::regprocedure)
+       OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.parser_reap_expired_leases(integer)'::regprocedure) THEN
+      RAISE EXCEPTION 'a parser queue RPC is not SECURITY DEFINER — migration 101 did not apply';
+    END IF;
+    IF has_function_privilege('anon', 'public.parser_claim_document(text,integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.parser_claim_document(text,integer)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.parser_claim_document(text,integer)', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.parser_reap_expired_leases(integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.parser_reap_expired_leases(integer)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.parser_reap_expired_leases(integer)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'parser queue RPC grants are wrong — only service_role may execute them';
+    END IF;
+    IF pg_get_functiondef('public.parser_claim_document(text,integer)'::regprocedure) NOT ILIKE '%skip locked%'
+       OR pg_get_functiondef('public.parser_claim_document(text,integer)'::regprocedure) NOT ILIKE '%lease_until%'
+       OR pg_get_functiondef('public.parser_reap_expired_leases(integer)'::regprocedure) NOT ILIKE '%lease_expired%' THEN
+      RAISE EXCEPTION 'parser queue RPC bodies lost expected logic — migration 101 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'parser_documents', 'parser_document_lines', 'parser_exports'
+      ]) AS t(name)
+      WHERE lower(pg_get_functiondef('public.redeem_invitation(text)'::regprocedure))
+        NOT LIKE '%from ' || t.name || ' where account_id = v_old_account_id%'
+    ) THEN
+      RAISE EXCEPTION 'redeem_invitation data-guard is missing a parser table — migration 101 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
