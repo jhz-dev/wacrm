@@ -10,6 +10,15 @@ import {
   estimateTokens,
 } from './defaults'
 import { PAYMENT_LINK_TOOL } from './tools/payment-link'
+import {
+  SCHEDULING_TOOLS,
+  SCHEDULING_TOOL_NAMES,
+  type SchedulingPromptContext,
+} from './tools/scheduling'
+import {
+  SCHEDULING_AVAILABLE_INSTRUCTIONS,
+  SCHEDULING_UNAVAILABLE_INSTRUCTION,
+} from './defaults'
 import { PRICE_GUARDRAIL_RETRY_PROMPT } from './guardrails'
 import {
   AiError,
@@ -79,9 +88,27 @@ function makeDeps(overrides: Partial<AgentPipelineDeps> = {}) {
       monto: '$ 50.000',
       enviado_al_chat: true,
     })),
+    schedulingGloballyEnabled: vi.fn(() => true),
+    loadSchedulingContext: vi.fn<
+      AgentPipelineDeps['loadSchedulingContext']
+    >(async () => null),
+    executeSchedulingTool: vi.fn<
+      AgentPipelineDeps['executeSchedulingTool']
+    >(async () => ({
+      ok: true,
+      slots: [],
+      timezone: 'America/Bogota',
+    })),
     ...overrides,
   }
   return deps
+}
+
+const SCHEDULING_CONTEXT: SchedulingPromptContext = {
+  timezone: 'America/Bogota',
+  nowContext:
+    'Fecha y hora actual en America/Bogota: 2026-12-18 14:30 (viernes)',
+  configured: true,
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>
@@ -1147,6 +1174,303 @@ describe('runAgentTurn — handoff / empty reasons', () => {
     ])
     expect(genArgs.systemPrompt).toContain('Resumen inyectado')
     expect(genArgs.systemPrompt).toContain('Hecho inyectado')
+    expect(result.reason).toBe('completed')
+  })
+})
+
+describe('runAgentTurn — scheduling tool gating + prompt (S2)', () => {
+  const WOMPI_CONNECTED: Awaited<ReturnType<AgentPipelineDeps['getWompiConfig']>> = {
+    status: 'connected',
+    publicKeyMasked: 'pub_test_••••••••1234',
+    hasPrivateKey: true,
+    hasWebhookSecret: false,
+  }
+
+  it('auto_reply with scheduling module + configured context offers all 7 tools, injects date/tz + instructions and wires deps', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(
+        async (_acct, mod) => mod === 'scheduling',
+      ),
+      loadSchedulingContext: vi.fn<
+        AgentPipelineDeps['loadSchedulingContext']
+      >(async () => SCHEDULING_CONTEXT),
+    })
+    const hasNewerInbound = vi.fn(async () => false)
+    const now = new Date('2026-12-18T19:30:00.000Z')
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      inboundMessageId: 'wamid.1',
+      hasNewerInbound,
+      now,
+      deps,
+    })
+
+    expect(deps.loadSchedulingContext).toHaveBeenCalledWith(DB, 'acct-1', now)
+    expect(deps.hasModule).toHaveBeenCalledWith('acct-1', 'scheduling')
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(genArgs.tools).toEqual(SCHEDULING_TOOLS)
+    expect(genArgs.tools?.map((tool) => tool.name)).toEqual([
+      ...SCHEDULING_TOOL_NAMES,
+    ])
+    expect(genArgs.tools).toHaveLength(7)
+    expect(typeof genArgs.executeTool).toBe('function')
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_CONTEXT.nowContext)
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_AVAILABLE_INSTRUCTIONS)
+    expect(genArgs.systemPrompt).not.toContain(
+      SCHEDULING_UNAVAILABLE_INSTRUCTION,
+    )
+    expect(result.toolsEnabled).toBe(true)
+
+    const toolResult = await genArgs.executeTool!('get_availability', {
+      service_id: '11111111-1111-4111-8111-111111111111',
+      date: '2026-12-19',
+    })
+    expect(deps.executeSchedulingTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: DB,
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        senderUserId: 'user-1',
+        inboundMessageId: 'wamid.1',
+        hasNewerInbound,
+        now,
+      }),
+      'get_availability',
+      {
+        service_id: '11111111-1111-4111-8111-111111111111',
+        date: '2026-12-19',
+      },
+    )
+    expect(toolResult).toEqual({
+      ok: true,
+      slots: [],
+      timezone: 'America/Bogota',
+    })
+  })
+
+  it('module off: never offers scheduling tools, skips context load, injects unavailable instruction', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => false),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.hasModule).toHaveBeenCalledWith('acct-1', 'scheduling')
+    expect(deps.loadSchedulingContext).not.toHaveBeenCalled()
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.executeTool).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_UNAVAILABLE_INSTRUCTION)
+    expect(genArgs.systemPrompt).not.toContain(SCHEDULING_AVAILABLE_INSTRUCTIONS)
+    expect(result.toolsEnabled).toBe(false)
+  })
+
+  it('global kill switch off: skips scheduling module check and tools, prompt warns unavailable', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      schedulingGloballyEnabled: vi.fn(() => false),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.hasModule).not.toHaveBeenCalledWith('acct-1', 'scheduling')
+    expect(deps.loadSchedulingContext).not.toHaveBeenCalled()
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_UNAVAILABLE_INSTRUCTION)
+    expect(result.toolsEnabled).toBe(false)
+  })
+
+  it('module on but scheduling unconfigured (no active service / context error) → no scheduling tools', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      loadSchedulingContext: vi.fn<
+        AgentPipelineDeps['loadSchedulingContext']
+      >(async () => null),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.loadSchedulingContext).toHaveBeenCalledTimes(1)
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_UNAVAILABLE_INSTRUCTION)
+    expect(result.toolsEnabled).toBe(false)
+
+    const throwingDeps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      loadSchedulingContext: vi.fn<
+        AgentPipelineDeps['loadSchedulingContext']
+      >(async () => {
+        throw new Error('db down')
+      }),
+    })
+    const thrownResult = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps: throwingDeps,
+    })
+    const thrownArgs = vi.mocked(throwingDeps.generateReply).mock.calls[0][0]
+    expect(thrownArgs.tools).toBeUndefined()
+    expect(thrownArgs.systemPrompt).toContain(SCHEDULING_UNAVAILABLE_INSTRUCTION)
+    expect(thrownResult.toolsEnabled).toBe(false)
+  })
+
+  it('both payment + scheduling available → offers combined tools and dispatches by name', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      getWompiConfig: vi.fn<AgentPipelineDeps['getWompiConfig']>(
+        async () => WOMPI_CONNECTED,
+      ),
+      loadSchedulingContext: vi.fn<
+        AgentPipelineDeps['loadSchedulingContext']
+      >(async () => SCHEDULING_CONTEXT),
+    })
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      inboundMessageId: 'wamid.1',
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(genArgs.tools).toEqual([PAYMENT_LINK_TOOL, ...SCHEDULING_TOOLS])
+    expect(result.toolsEnabled).toBe(true)
+    expect(genArgs.systemPrompt).not.toContain(
+      PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION,
+    )
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_CONTEXT.nowContext)
+    expect(genArgs.systemPrompt).toContain(SCHEDULING_AVAILABLE_INSTRUCTIONS)
+
+    await genArgs.executeTool!('create_payment_link', { amount_cents: 5000 })
+    expect(deps.executeCreatePaymentLink).toHaveBeenCalledTimes(1)
+    expect(deps.executeSchedulingTool).not.toHaveBeenCalled()
+
+    await genArgs.executeTool!('list_services', {})
+    expect(deps.executeSchedulingTool).toHaveBeenCalledTimes(1)
+    expect(deps.executeSchedulingTool).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acct-1', contactId: 'contact-1' }),
+      'list_services',
+      {},
+    )
+
+    const unknown = await genArgs.executeTool!('delete_everything', {})
+    expect(unknown).toEqual({
+      ok: false,
+      error: expect.stringContaining('delete_everything'),
+    })
+  })
+
+  it.each(['draft', 'playground'] as const)(
+    '%s never loads/offers scheduling tools even if module+config would allow them',
+    async (mode) => {
+      const deps = makeDeps({
+        hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+        loadSchedulingContext: vi.fn<
+          AgentPipelineDeps['loadSchedulingContext']
+        >(async () => SCHEDULING_CONTEXT),
+      })
+      const result = await runAgentTurn({
+        db: DB,
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        mode,
+        config: makeConfig(),
+        configOwnerUserId: 'user-1',
+        messagesOverride: [{ role: 'user', content: 'Quiero una cita' }],
+        deps,
+      })
+      const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+      expect(deps.loadSchedulingContext).not.toHaveBeenCalled()
+      expect(deps.executeSchedulingTool).not.toHaveBeenCalled()
+      expect(genArgs.tools).toBeUndefined()
+      expect(genArgs.executeTool).toBeUndefined()
+      expect(genArgs.systemPrompt).toContain(SCHEDULING_UNAVAILABLE_INSTRUCTION)
+      expect(genArgs.systemPrompt).not.toContain(SCHEDULING_AVAILABLE_INSTRUCTIONS)
+      expect(genArgs.systemPrompt).not.toContain(SCHEDULING_CONTEXT.nowContext)
+      expect(result.toolsEnabled).toBe(false)
+    },
+  )
+
+  it('price guardrail trusts prices returned by scheduling tools (toolResultText)', async () => {
+    const toolCalls = [
+      {
+        name: 'list_services',
+        args: {},
+        result: {
+          ok: true,
+          servicios: [{ id: 's1', nombre: 'Corte', precio_label: '$ 50.000' }],
+        },
+      },
+    ]
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      loadSchedulingContext: vi.fn<
+        AgentPipelineDeps['loadSchedulingContext']
+      >(async () => SCHEDULING_CONTEXT),
+      retrieveKnowledge: vi.fn<AgentPipelineDeps['retrieveKnowledge']>(
+        async () => [],
+      ),
+      generateReply: vi.fn<AgentPipelineDeps['generateReply']>(async () => ({
+        text: 'El corte cuesta $50.000 COP.',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'gpt-x',
+        toolCalls,
+      })),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+    expect(result.guardrail.triggered).toBe(false)
     expect(result.reason).toBe('completed')
   })
 })

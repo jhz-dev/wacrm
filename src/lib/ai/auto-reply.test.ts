@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
   hasModule: vi.fn(),
   getWompiConfig: vi.fn(),
   executeCreatePaymentLink: vi.fn(),
+  // Scheduling tooling (S2): contexto/executor inyectados.
+  loadSchedulingContext: vi.fn(),
+  executeSchedulingTool: vi.fn(),
   // Calificación de leads (T4.5): best-effort tras responder.
   qualifyLead: vi.fn(),
   state: {
@@ -66,6 +69,14 @@ vi.mock('./tools/payment-link', async (importOriginal) => {
   // solo el executor (DB/Wompi) se fakea.
   const actual = await importOriginal<typeof import('./tools/payment-link')>()
   return { ...actual, executeCreatePaymentLink: h.executeCreatePaymentLink }
+})
+vi.mock('./tools/scheduling', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tools/scheduling')>()
+  return {
+    ...actual,
+    loadSchedulingContext: h.loadSchedulingContext,
+    executeSchedulingTool: h.executeSchedulingTool,
+  }
 })
 vi.mock('./transcribe', async (importOriginal) => {
   // Keep the REAL constants, classes and env helpers (STT_MAX_AUDIO_BYTES,
@@ -266,6 +277,7 @@ vi.mock('./admin-client', () => ({
 import { dispatchInboundToAiReply } from './auto-reply'
 import { AUDIO_STT_FAILURE_REPLY } from './defaults'
 import { PAYMENT_LINK_TOOL } from './tools/payment-link'
+import { SCHEDULING_TOOLS } from './tools/scheduling'
 // The './transcribe' mock spreads the real module, so this is the real
 // class — `instanceof` in the dispatch's failure classifier sees it.
 import { TranscribeError } from './transcribe'
@@ -384,6 +396,8 @@ beforeEach(() => {
     hasWebhookSecret: false,
   })
   h.executeCreatePaymentLink.mockResolvedValue({ ok: true, url: 'https://x' })
+  h.loadSchedulingContext.mockResolvedValue(null)
+  h.executeSchedulingTool.mockResolvedValue({ ok: true })
   h.qualifyLead.mockReset()
   h.qualifyLead.mockResolvedValue({
     score: 50,
@@ -1825,5 +1839,82 @@ describe('dispatchInboundToAiReply — turn attribution logging (S6b)', () => {
       provider_used: 'mistral',
       fallback_used: true,
     })
+  })
+})
+
+describe('dispatchInboundToAiReply — scheduling tooling (S2)', () => {
+  it('con módulo scheduling + contexto configurado → tools de agendamiento + prompt fecha/instrucciones y dispatch cableado', async () => {
+    h.hasModule.mockImplementation(async (_acct: string, mod: string) => mod === 'scheduling')
+    h.loadSchedulingContext.mockResolvedValue({
+      timezone: 'America/Bogota',
+      nowContext:
+        'Fecha y hora actual en America/Bogota: 2026-12-18 14:30 (viernes)',
+      configured: true,
+    })
+    h.executeSchedulingTool.mockResolvedValue({
+      ok: true,
+      slots: [],
+      timezone: 'America/Bogota',
+    })
+
+    await dispatchInboundToAiReply(ARGS)
+
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(h.hasModule).toHaveBeenCalledWith('acct-1', 'scheduling')
+    expect(h.loadSchedulingContext).toHaveBeenCalledWith(
+      expect.any(Object),
+      'acct-1',
+      expect.any(Date),
+    )
+    expect(genArgs.tools).toEqual(SCHEDULING_TOOLS)
+    expect(genArgs.tools).toHaveLength(7)
+    expect(typeof genArgs.executeTool).toBe('function')
+    expect(genArgs.systemPrompt).toContain(
+      'Fecha y hora actual en America/Bogota: 2026-12-18 14:30 (viernes)',
+    )
+    expect(genArgs.systemPrompt).toContain('book_appointment')
+    expect(genArgs.systemPrompt).not.toContain(
+      'Appointment scheduling is not available for this account.',
+    )
+
+    const toolResult = await genArgs.executeTool('list_my_appointments', {})
+    expect(h.executeSchedulingTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        senderUserId: 'user-1',
+        inboundMessageId: 'wamid.inbound-1',
+        hasNewerInbound: expect.any(Function),
+      }),
+      'list_my_appointments',
+      {},
+    )
+    expect(toolResult).toEqual({
+      ok: true,
+      slots: [],
+      timezone: 'America/Bogota',
+    })
+
+    // El resto del dispatch sigue intacto: la respuesta del modelo sale
+    // y el guard de turno obsoleto se cablea al executor.
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
+    )
+    const deps = h.executeSchedulingTool.mock.calls[0][0] as {
+      hasNewerInbound?: () => Promise<boolean>
+    }
+    await expect(deps.hasNewerInbound!()).resolves.toBe(false)
+  })
+
+  it('sin módulo scheduling (o contexto null) → sin tools y prompt de agendamiento no disponible', async () => {
+    h.hasModule.mockResolvedValue(false)
+    await dispatchInboundToAiReply(ARGS)
+    const genArgs = h.generateReply.mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(genArgs.systemPrompt).toContain(
+      'Appointment scheduling is not available for this account.',
+    )
+    expect(h.loadSchedulingContext).not.toHaveBeenCalled()
   })
 })
