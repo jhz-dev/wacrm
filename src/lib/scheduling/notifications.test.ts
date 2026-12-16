@@ -64,6 +64,38 @@ describe("scheduling notifications — mensajes determinísticos", () => {
     expect(text).toMatch(/paga el abono/i);
   });
 
+  it("incluye el link del portal self-service en confirmación y reagendado", () => {
+    const booking = buildBookingConfirmationMessage({
+      serviceName: "Corte",
+      staffName: "Ana",
+      startsAt: STARTS,
+      timezone: "America/Bogota",
+      portalUrl: "https://chatteo.test/b/signed.token",
+    });
+    expect(booking).toContain("Gestiona tu cita: https://chatteo.test/b/signed.token");
+
+    const rescheduled = buildRescheduleConfirmationMessage({
+      serviceName: "Corte",
+      staffName: "Ana",
+      startsAt: STARTS,
+      previousStartsAt: "2026-12-18T14:00:00.000Z",
+      timezone: "America/Bogota",
+      portalUrl: "https://chatteo.test/b/signed.token",
+    });
+    expect(rescheduled).toContain(
+      "Gestiona tu cita: https://chatteo.test/b/signed.token",
+    );
+
+    const withoutLink = buildBookingConfirmationMessage({
+      serviceName: "Corte",
+      staffName: "Ana",
+      startsAt: STARTS,
+      timezone: "America/Bogota",
+      portalUrl: null,
+    });
+    expect(withoutLink).not.toContain("Gestiona tu cita");
+  });
+
   it("reagendada muestra horario nuevo y anterior", () => {
     const text = buildRescheduleConfirmationMessage({
       serviceName: "Corte",

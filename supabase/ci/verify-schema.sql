@@ -992,6 +992,14 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'appointment_reminders unique(appointment, offset) is missing — migration 097 did not apply';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'appointment_reminders_status_check'
+      AND conrelid = 'public.appointment_reminders'::regclass
+      AND pg_get_constraintdef(oid) ILIKE '%failed%'
+  ) THEN
+    RAISE EXCEPTION 'appointment_reminders status check lacks failed — migration 098 did not apply';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM unnest(ARRAY[
       'public.uq_appointments_account_idempotency',
@@ -1100,8 +1108,10 @@ BEGIN
        OR pg_get_functiondef('public.scheduling_cancel_appointment(uuid,uuid,text,uuid,text,uuid,timestamptz)'::regprocedure)
          NOT LIKE '%already_cancelled%'
        OR pg_get_functiondef('public.scheduling_expire_stale_holds(uuid,uuid,timestamptz)'::regprocedure)
-         NOT LIKE '%expired%' THEN
-      RAISE EXCEPTION 'a scheduling RPC body is missing expected logic — migration 097 did not apply';
+         NOT LIKE '%expired%'
+       OR pg_get_functiondef('public.scheduling_expire_stale_holds(uuid,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%appointment_reminders%' THEN
+      RAISE EXCEPTION 'a scheduling RPC body is missing expected logic — migration 097/098 did not apply';
     END IF;
     IF EXISTS (
       SELECT 1 FROM unnest(ARRAY[

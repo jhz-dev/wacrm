@@ -220,6 +220,15 @@ export const RATE_LIMITS = {
    *  for an admin configuring services/staff while bounding runaway
    *  scripts. The public portal gets its own buckets in S4. */
   schedulingAction: { limit: 60, windowMs: 60_000 },
+  /** Public scheduling self-service portal reads (summary + slots),
+   *  bounded per IP+token and per appointment. 60/min keeps a real
+   *  customer reloading the page comfortable while capping token
+   *  probing. */
+  portalView: { limit: 60, windowMs: 60_000 },
+  /** Public scheduling portal mutations (reschedule/cancel), per
+   *  IP+token and per appointment. 10/min is plenty for a customer
+   *  retrying under flaky connectivity while bounding abuse. */
+  portalAction: { limit: 10, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't
