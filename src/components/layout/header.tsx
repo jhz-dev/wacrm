@@ -22,6 +22,7 @@ const pageTitles: Record<string, string> = {
   "/dashboard": "dashboard",
   "/inbox": "inbox",
   "/agenda": "agenda",
+  "/documentos": "documents",
   "/notifications": "notifications",
   "/contacts": "contacts",
   "/pipelines": "pipelines",
@@ -30,7 +31,7 @@ const pageTitles: Record<string, string> = {
   "/settings": "settings",
 };
 
-function getPageTitleKey(pathname: string): string {
+export function getPageTitleKey(pathname: string): string {
   if (pageTitles[pathname]) return pageTitles[pathname];
   const match = Object.entries(pageTitles).find(([path]) =>
     pathname.startsWith(path),

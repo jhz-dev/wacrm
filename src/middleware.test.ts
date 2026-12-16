@@ -123,6 +123,28 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
+  it("passes through for a signed-in user on /documentos and /documentos/[id]", async () => {
+    mockUser = { id: "user-1" };
+
+    for (const path of ["/documentos", "/documentos/doc-1"]) {
+      const res = await middleware(
+        new NextRequest(`https://app.test${path}`),
+      );
+      expect(res.headers.get("location")).toBeNull();
+    }
+  });
+
+  it("redirects a signed-out visitor from /documentos/[id] to /login", async () => {
+    mockUser = null;
+
+    const res = await middleware(
+      new NextRequest("https://app.test/documentos/doc-1"),
+    );
+
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
   it("passes through public scheduling portal routes without a session", async () => {
     mockUser = null;
 
