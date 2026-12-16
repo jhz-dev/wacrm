@@ -436,6 +436,9 @@ export async function dispatchInboundToAiReply(
       provider: turn.provider,
       model: turn.model,
       usage,
+      source: turn.source,
+      providerUsed: turn.providerName,
+      fallbackUsed: turn.fallbackUsed,
     })
 
     // Metering legacy (flag off): la respuesta generada cuenta contra la

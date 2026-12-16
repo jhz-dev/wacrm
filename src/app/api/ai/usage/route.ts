@@ -24,18 +24,37 @@ interface UsageRow {
   prompt_tokens: number
   completion_tokens: number
   total_tokens: number
+  source?: string | null
+  provider_used?: string | null
+  fallback_used?: boolean | null
+  cost_usd?: number | string | null
+  cost_cop?: number | string | null
+  usd_cop_rate?: number | string | null
+}
+
+function numeric(value: number | string | null | undefined): number {
+  if (value === null || value === undefined) return 0
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+function round(value: number, decimals: number): number {
+  const factor = 10 ** decimals
+  return Math.round((value + Number.EPSILON) * factor) / factor
 }
 
 /**
  * GET /api/ai/usage?days=30&tz=Europe/Vilnius&conversation_id=<uuid>  (admin+)
  *
- * Token-spend summary for the account's BYO key over the last `days`
- * (1–90, default 30): totals, per-mode + per-model breakdowns, and a
- * zero-filled daily series for charting. Also returns `quota`: plan
- * limits + current-period bot-reply and AI-conversation usage (plus
- * per-conversation replies/remaining when `conversation_id` is passed).
- * Admin-only, mirroring the `ai_usage_log` SELECT policy — spend and
- * quota state are billing-class.
+ * Token-spend summary for the account's AI calls over the last `days`
+ * (1–90, default 30): totals (including estimated USD/COP cost and
+ * fallback call count), per-mode + per-model breakdowns, and a
+ * zero-filled daily series for charting. Legacy rows with null cost
+ * columns contribute 0 cost rather than breaking the aggregate. Also
+ * returns `quota`: plan limits + current-period bot-reply and
+ * AI-conversation usage (plus per-conversation replies/remaining when
+ * `conversation_id` is passed). Admin-only, mirroring the
+ * `ai_usage_log` SELECT policy — spend and quota state are billing-class.
  */
 export async function GET(request: Request) {
   try {
@@ -65,7 +84,7 @@ export async function GET(request: Request) {
           supabase
             .from('ai_usage_log')
             .select(
-              'created_at, mode, provider, model, prompt_tokens, completion_tokens, total_tokens',
+              'created_at, mode, provider, model, prompt_tokens, completion_tokens, total_tokens, source, provider_used, fallback_used, cost_usd, cost_cop, usd_cop_rate',
             )
             .eq('account_id', accountId)
             .gte('created_at', since.toISOString())
@@ -89,6 +108,9 @@ export async function GET(request: Request) {
     let promptTokens = 0
     let completionTokens = 0
     let totalTokens = 0
+    let costUsd = 0
+    let costCop = 0
+    let fallbackCalls = 0
 
     // Per-mode + per-model tallies.
     const byMode = {
@@ -97,7 +119,16 @@ export async function GET(request: Request) {
     }
     const modelMap = new Map<
       string,
-      { model: string; provider: string; calls: number; tokens: number }
+      {
+        model: string
+        provider: string
+        provider_used: string | null
+        calls: number
+        tokens: number
+        cost_usd: number
+        cost_cop: number
+        fallback_calls: number
+      }
     >()
 
     // Zero-filled daily buckets so the chart shows quiet days as gaps,
@@ -112,16 +143,36 @@ export async function GET(request: Request) {
       completionTokens += r.completion_tokens
       totalTokens += r.total_tokens
 
+      const rowCostUsd = numeric(r.cost_usd)
+      const rowCostCop = numeric(r.cost_cop)
+      const rowFallback = r.fallback_used === true ? 1 : 0
+      costUsd += rowCostUsd
+      costCop += rowCostCop
+      fallbackCalls += rowFallback
+
       // `mode` is DB-CHECK-constrained to these two values.
       byMode[r.mode].calls += 1
       byMode[r.mode].tokens += r.total_tokens
 
-      const mk = `${r.provider}:${r.model}`
+      const providerUsed = r.provider_used ?? null
+      const mk = `${r.provider}:${r.model}:${providerUsed ?? ''}`
       const m =
         modelMap.get(mk) ??
-        { model: r.model, provider: r.provider, calls: 0, tokens: 0 }
+        {
+          model: r.model,
+          provider: r.provider,
+          provider_used: providerUsed,
+          calls: 0,
+          tokens: 0,
+          cost_usd: 0,
+          cost_cop: 0,
+          fallback_calls: 0,
+        }
       m.calls += 1
       m.tokens += r.total_tokens
+      m.cost_usd += rowCostUsd
+      m.cost_cop += rowCostCop
+      m.fallback_calls += rowFallback
       modelMap.set(mk, m)
 
       const bucket = daily.get(zonedDayKey(r.created_at, timeZone))
@@ -131,7 +182,13 @@ export async function GET(request: Request) {
       }
     }
 
-    const byModel = [...modelMap.values()].sort((a, b) => b.tokens - a.tokens)
+    const byModel = [...modelMap.values()]
+      .map((m) => ({
+        ...m,
+        cost_usd: round(m.cost_usd, 8),
+        cost_cop: round(m.cost_cop, 4),
+      }))
+      .sort((a, b) => b.tokens - a.tokens)
 
     const quota = await getAiQuotaSnapshot(supabaseAdmin(), accountId, {
       conversationId,
@@ -147,6 +204,9 @@ export async function GET(request: Request) {
         prompt_tokens: promptTokens,
         completion_tokens: completionTokens,
         total_tokens: totalTokens,
+        cost_usd: round(costUsd, 8),
+        cost_cop: round(costCop, 4),
+        fallback_calls: fallbackCalls,
       },
       by_mode: byMode,
       by_model: byModel,

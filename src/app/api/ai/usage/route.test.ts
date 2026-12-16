@@ -101,7 +101,23 @@ type QuotaBody = {
 type UsageBody = {
   truncated: boolean
   time_zone: string
-  totals: { calls: number; total_tokens: number }
+  totals: {
+    calls: number
+    total_tokens: number
+    cost_usd: number
+    cost_cop: number
+    fallback_calls: number
+  }
+  by_model: {
+    model: string
+    provider: string
+    provider_used: string | null
+    calls: number
+    tokens: number
+    cost_usd: number
+    cost_cop: number
+    fallback_calls: number
+  }[]
   daily: { date: string; tokens: number; calls: number }[]
   quota: QuotaBody
 }
@@ -210,6 +226,79 @@ describe('GET /api/ai/usage', () => {
   it('falls back to UTC for an invalid zone', async () => {
     const res = await get('days=2&tz=Mars/Olympus')
     expect(res.body.time_zone).toBe('UTC')
+  })
+
+  it('aggregates estimated cost, fallback calls and provider attribution, tolerating legacy null rows', async () => {
+    h.rows = [
+      {
+        ...row('2026-05-18T10:00:00Z', 30),
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        source: 'platform',
+        provider_used: 'openrouter',
+        fallback_used: false,
+        cost_usd: 0.001,
+        cost_cop: 3.5,
+        usd_cop_rate: 3500,
+      },
+      {
+        ...row('2026-05-18T10:01:00Z', 20),
+        provider: 'openai_compatible',
+        model: 'mistral-small-latest',
+        source: 'platform',
+        provider_used: 'mistral',
+        fallback_used: true,
+        cost_usd: '0.0005',
+        cost_cop: '1.75',
+        usd_cop_rate: '3500',
+      },
+      // Legacy row without 095 columns.
+      row('2026-05-18T10:02:00Z', 10),
+    ]
+    const res = await get('days=1')
+    expect(res.body.totals).toMatchObject({
+      calls: 3,
+      total_tokens: 60,
+      cost_usd: 0.0015,
+      cost_cop: 5.25,
+      fallback_calls: 1,
+    })
+    const deepseek = res.body.by_model.find(
+      (m) => m.model === 'deepseek/deepseek-v4-flash',
+    )
+    expect(deepseek).toMatchObject({
+      provider: 'openai_compatible',
+      provider_used: 'openrouter',
+      cost_usd: 0.001,
+      cost_cop: 3.5,
+      fallback_calls: 0,
+    })
+    const mistral = res.body.by_model.find(
+      (m) => m.model === 'mistral-small-latest',
+    )
+    expect(mistral).toMatchObject({
+      provider_used: 'mistral',
+      cost_usd: 0.0005,
+      cost_cop: 1.75,
+      fallback_calls: 1,
+    })
+    const legacy = res.body.by_model.find((m) => m.model === 'gpt-test')
+    expect(legacy).toMatchObject({
+      provider_used: null,
+      cost_usd: 0,
+      cost_cop: 0,
+      fallback_calls: 0,
+    })
+  })
+
+  it('returns zero cost/fallback totals for legacy rows only', async () => {
+    h.rows = [row('2026-05-18T10:00:00Z')]
+    const res = await get('days=1')
+    expect(res.body.totals).toMatchObject({
+      cost_usd: 0,
+      cost_cop: 0,
+      fallback_calls: 0,
+    })
   })
 
   it('pages past the 1000-row response cap', async () => {

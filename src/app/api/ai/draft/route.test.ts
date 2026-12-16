@@ -113,6 +113,7 @@ function turnResult(overrides: Record<string, unknown> = {}) {
     reason: 'completed',
     usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
     provider: 'anthropic',
+    providerName: 'mistral',
     source: 'platform',
     model: 'fallback-model',
     fallbackUsed: true,
@@ -164,6 +165,9 @@ describe('POST /api/ai/draft — runAgentTurn wiring (S6b)', () => {
       provider: 'anthropic',
       model: 'fallback-model',
       usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      source: 'platform',
+      providerUsed: 'mistral',
+      fallbackUsed: true,
     })
   })
 

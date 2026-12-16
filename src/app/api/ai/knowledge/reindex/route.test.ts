@@ -55,10 +55,10 @@ beforeEach(() => {
   __resetRateLimitForTests()
   h.corrupt = false
   h.embeddings = {
-    baseUrl: 'https://api.nan.builders/v1',
+    baseUrl: 'https://api.openai.com/v1',
     apiKey: 'sk-embed',
-    model: 'qwen3-embedding',
-    dimensions: 4096,
+    model: 'text-embedding-3-small',
+    dimensions: 1536,
   }
   h.docs = [
     { id: 'doc-1', content: 'one' },

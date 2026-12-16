@@ -763,9 +763,12 @@ export async function qualifyLead(args: {
       accountId,
       conversationId,
       mode: 'auto_reply',
-      provider: config.provider,
+      provider: gen.providerUsed ?? config.provider,
       model: gen.modelUsed ?? config.model,
       usage: gen.usage ?? null,
+      source: gen.sourceUsed ?? config.source ?? 'byok',
+      providerUsed: gen.providerNameUsed ?? config.providerName ?? config.provider,
+      fallbackUsed: gen.fallbackUsed === true,
     })
     if (args.countAiMessages !== false) {
       void incrementUsage(db, accountId, 'ai_messages')

@@ -1804,6 +1804,7 @@ describe('dispatchInboundToAiReply — turn attribution logging (S6b)', () => {
       usage: { promptTokens: 11, completionTokens: 4, totalTokens: 15 },
       modelUsed: 'fallback-model',
       providerUsed: 'anthropic',
+      providerNameUsed: 'mistral',
       sourceUsed: 'platform',
       fallbackUsed: true,
     })
@@ -1820,6 +1821,9 @@ describe('dispatchInboundToAiReply — turn attribution logging (S6b)', () => {
       prompt_tokens: 11,
       completion_tokens: 4,
       total_tokens: 15,
+      source: 'platform',
+      provider_used: 'mistral',
+      fallback_used: true,
     })
   })
 })
