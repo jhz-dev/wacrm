@@ -36,12 +36,16 @@ fi
 
 # ---------- 2. Bloque de env QA en .env.local (idempotente) ----------
 if ! grep -q "QA E2E BLOCK" .env.local 2>/dev/null; then
-  cat >> .env.local <<'EOF'
+  # Secretos por corrida, generados en runtime salvo que el entorno ya
+  # los provea. Nunca se commitean valores fijos.
+  META_APP_SECRET_VALUE="${META_APP_SECRET:-$(openssl rand -hex 32)}"
+  AUTOMATION_CRON_SECRET_VALUE="${AUTOMATION_CRON_SECRET:-$(openssl rand -hex 32)}"
+  cat >> .env.local <<EOF
 
 # >>> QA E2E BLOCK (scripts/qa/start-qa-mocks.sh) — SOLO corrida local >>>
-# Secretos locales de QA: NO son secretos reales ni de producción.
-META_APP_SECRET=qa-e2e-meta-app-secret
-AUTOMATION_CRON_SECRET=qa-e2e-cron-secret
+# Secretos locales de QA generados por corrida: NO son de producción.
+META_APP_SECRET=${META_APP_SECRET_VALUE}
+AUTOMATION_CRON_SECRET=${AUTOMATION_CRON_SECRET_VALUE}
 # Claves de plataforma (suscripción partrio) — apuntan al MOCK local.
 WOMPI_PRIVATE_KEY=prv_test_qa_partrio_platform
 WOMPI_PUBLIC_KEY=pub_test_qa_partrio_platform

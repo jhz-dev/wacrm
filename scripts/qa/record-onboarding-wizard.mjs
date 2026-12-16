@@ -10,9 +10,10 @@
 // configura en otra pestaña y vuelve.
 //
 // Salida: demos/w2/onboarding-wizard.webm
-// Uso: node scripts/qa/record-onboarding-wizard.mjs [base]
+// Uso: QA_PASSWORD='…' QA_WOMPI_WEBHOOK_SECRET='…' \
+//        node scripts/qa/record-onboarding-wizard.mjs [base]
 // ============================================================
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
@@ -23,15 +24,41 @@ mkdirSync(tmpDir, { recursive: true });
 
 const ts = Date.now();
 const email = `qa-e2e-wizard-${ts}@partrio.test`;
-const password = `QaWiz!${ts}x`;
+const password = process.env.QA_PASSWORD;
+const wompiWebhookSecret = process.env.QA_WOMPI_WEBHOOK_SECRET;
+if (!password || !wompiWebhookSecret) {
+  console.error(
+    "Faltan QA_PASSWORD y/o QA_WOMPI_WEBHOOK_SECRET en el entorno (ver scripts/qa/e2e-trial-loop.md)",
+  );
+  process.exit(2);
+}
 const fullName = "Gimnasio Demo W2";
 const phoneId = `PIDWIZ${ts}`;
 
-const psqlq = (sql) =>
-  execSync(
-    `docker exec -i supabase_db_wacrm psql -U postgres -d postgres -tAc "${sql.replace(/"/g, '\\"')}"`,
-    { encoding: "utf8" },
-  ).trim();
+// psql recibe el SQL por stdin; los valores van como variables de psql
+// (`-v nombre=valor` → `:'nombre'`), nunca interpolados en la query.
+const psqlq = (sql, vars = {}) => {
+  const args = [
+    "exec",
+    "-i",
+    "supabase_db_wacrm",
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "postgres",
+    "-tA",
+    "-v",
+    "ON_ERROR_STOP=1",
+  ];
+  for (const [key, value] of Object.entries(vars)) {
+    args.push("-v", `${key}=${value}`);
+  }
+  return execFileSync("docker", args, {
+    input: `${sql}\n`,
+    encoding: "utf8",
+  }).trim();
+};
 
 const browser = await chromium.launch({ channel: process.env.DEMO_CHANNEL || "chrome" });
 const context = await browser.newContext({
@@ -90,14 +117,28 @@ await check("paso 1 activo: 'Conecta tu WhatsApp' + 'Omitir por ahora'", async (
 await page.waitForTimeout(1200);
 
 // ---------- 2. Conectar WhatsApp "en otra pestaña" (psql + encrypt del repo) ----------
-const accId = psqlq(`SELECT account_id FROM profiles WHERE email='${email}';`);
-const owner = psqlq(`SELECT owner_user_id FROM accounts WHERE id='${accId}';`);
-const encToken = execSync(
-  `node scripts/qa/encrypt-token.mjs EAAMockWizardToken${ts} 2>/dev/null`,
-  { encoding: "utf8" },
+const accId = psqlq(
+  "SELECT account_id FROM profiles WHERE email=:'email';",
+  { email },
+);
+const owner = psqlq(
+  "SELECT owner_user_id FROM accounts WHERE id=:'acc_id';",
+  { acc_id: accId },
+);
+const encToken = execFileSync(
+  "node",
+  ["scripts/qa/encrypt-token.mjs", `EAAMockWizardToken${ts}`],
+  { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
 ).trim();
 psqlq(
-  `INSERT INTO whatsapp_config (id, user_id, account_id, phone_number_id, waba_id, access_token, status, connected_at) VALUES (gen_random_uuid(),'${owner}','${accId}','${phoneId}','WABA_WIZ_DEMO','${encToken}','connected',now());`,
+  "INSERT INTO whatsapp_config (id, user_id, account_id, phone_number_id, waba_id, access_token, status, connected_at) VALUES (gen_random_uuid(), :'owner', :'acc_id', :'phone_id', :'waba_id', :'enc_token', 'connected', now());",
+  {
+    owner,
+    acc_id: accId,
+    phone_id: phoneId,
+    waba_id: "WABA_WIZ_DEMO",
+    enc_token: encToken,
+  },
 );
 // El wizard revalida con visibilitychange (detección en vivo, no flag).
 await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -116,7 +157,7 @@ await page.evaluate(async (keys) => {
 }, {
   privateKey: `prv_test_qa_wiz_${ts}`,
   publicKey: `pub_test_qa_wiz_${ts}`,
-  webhookSecret: "wompi_events_qa_wiz",
+  webhookSecret: wompiWebhookSecret,
 });
 await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 await check("checkmark paso 2: 'Wompi conectado' (detección en vivo)", () =>
@@ -144,13 +185,15 @@ await page.waitForTimeout(1500);
 // ---------- 5. Persistencia (071) + KB sembrada ----------
 await check("onboarding_state persistido con vertical gym", () => {
   const state = psqlq(
-    `SELECT onboarding_state->>'vertical' FROM accounts WHERE id='${accId}';`,
+    "SELECT onboarding_state->>'vertical' FROM accounts WHERE id=:'acc_id';",
+    { acc_id: accId },
   );
   if (state !== "gym") throw new Error(`vertical=${state}`);
 });
 await check("KB vertical:gym sembrada (4 docs)", () => {
   const n = psqlq(
-    `SELECT count(*) FROM ai_knowledge_documents WHERE account_id='${accId}' AND title LIKE 'vertical:gym:%';`,
+    "SELECT count(*) FROM ai_knowledge_documents WHERE account_id=:'acc_id' AND title LIKE 'vertical:gym:%';",
+    { acc_id: accId },
   );
   if (n !== "4") throw new Error(`docs=${n}`);
 });

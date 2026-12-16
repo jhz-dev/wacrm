@@ -2,15 +2,15 @@
 // parser/export.ts — XLSX/CSV export of eligible parser documents.
 //
 // Pure row builders are deterministic and money-safe (integer minor
-// units, decimal strings — never JS floats for money). XLSX is built
-// with a dynamic server-only import of exceljs; CSV is a flat
-// Documentos sheet with UTF-8 BOM and `;` separators.
+// units, decimal strings — never JS floats for money). XLSX is a minimal
+// OOXML package zipped with fflate (inline strings, no shared-string
+// table); CSV is a flat Documentos sheet with UTF-8 BOM and `;` separators.
 // ============================================================
 
 import { randomUUID } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Workbook as ExcelWorkbook } from "exceljs";
+import { strToU8, zipSync } from "fflate";
 
 import { isUuid } from "@/lib/api/v1/pagination";
 
@@ -857,48 +857,117 @@ export function buildExportTables(
   };
 }
 
-type WorkbookCtor = new () => ExcelWorkbook;
+const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const SPREADSHEET_NS =
+  "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const RELATIONSHIPS_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PACKAGE_RELATIONSHIPS_NS =
+  "http://schemas.openxmlformats.org/package/2006/relationships";
+const CONTENT_TYPES_NS =
+  "http://schemas.openxmlformats.org/package/2006/content-types";
 
-async function loadWorkbookCtor(): Promise<WorkbookCtor> {
-  const mod = (await import("exceljs")) as unknown as {
-    Workbook?: WorkbookCtor;
-    default?: { Workbook?: WorkbookCtor };
-  };
-  const ctor = mod.Workbook ?? mod.default?.Workbook;
-  if (!ctor) throw new Error("exceljs Workbook constructor unavailable");
-  return ctor;
+const XLSX_SHEETS: ReadonlyArray<{ name: string; key: keyof ExportTables }> = [
+  { name: "Documentos", key: "documents" },
+  { name: "Líneas", key: "lines" },
+  { name: "Impuestos", key: "taxes" },
+  { name: "Avisos", key: "notices" },
+];
+
+function xmlEscape(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
-function addSheet(
-  workbook: ExcelWorkbook,
-  name: string,
-  sheet: ExportSheet,
-): void {
-  const worksheet = workbook.addWorksheet(name);
-  const header = worksheet.addRow(sheet.headers);
-  header.font = { bold: true };
-  for (const row of sheet.rows) {
-    worksheet.addRow(row);
+function columnName(index: number): string {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
   }
-  worksheet.views = [{ state: "frozen", ySplit: 1 }];
-  worksheet.columns.forEach((column, index) => {
-    const headerText = sheet.headers[index] ?? "";
-    column.width = Math.max(12, Math.min(40, headerText.length + 4));
-  });
+  return out;
+}
+
+function buildSheetXml(sheet: ExportSheet): string {
+  const cols = sheet.headers
+    .map((header, index) => {
+      const width = Math.max(12, Math.min(40, header.length + 4));
+      return `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`;
+    })
+    .join("");
+  const rows = [sheet.headers, ...sheet.rows]
+    .map((row, rowIndex) => {
+      const rowNumber = rowIndex + 1;
+      const style = rowIndex === 0 ? ' s="1"' : "";
+      const cells = row
+        .map((cell, cellIndex) => {
+          const value = cell ?? "";
+          if (value === "") return "";
+          const ref = `${columnName(cellIndex)}${rowNumber}`;
+          return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+        })
+        .join("");
+      return `<row r="${rowNumber}">${cells}</row>`;
+    })
+    .join("");
+  const colsXml = cols ? `<cols>${cols}</cols>` : "";
+  return `${XML_HEADER}<worksheet xmlns="${SPREADSHEET_NS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml}<sheetData>${rows}</sheetData></worksheet>`;
+}
+
+function buildContentTypesXml(): string {
+  const sheetOverrides = XLSX_SHEETS.map(
+    (_, index) =>
+      `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+  ).join("");
+  return `${XML_HEADER}<Types xmlns="${CONTENT_TYPES_NS}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetOverrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+}
+
+function buildRootRelsXml(): string {
+  return `${XML_HEADER}<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${RELATIONSHIPS_NS}/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+}
+
+function buildWorkbookXml(): string {
+  const sheets = XLSX_SHEETS.map(
+    ({ name }, index) =>
+      `<sheet name="${xmlEscape(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+  ).join("");
+  return `${XML_HEADER}<workbook xmlns="${SPREADSHEET_NS}" xmlns:r="${RELATIONSHIPS_NS}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${sheets}</sheets></workbook>`;
+}
+
+function buildWorkbookRelsXml(): string {
+  const sheetRels = XLSX_SHEETS.map(
+    (_, index) =>
+      `<Relationship Id="rId${index + 1}" Type="${RELATIONSHIPS_NS}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
+  ).join("");
+  const stylesRel = `<Relationship Id="rId${XLSX_SHEETS.length + 1}" Type="${RELATIONSHIPS_NS}/styles" Target="styles.xml"/>`;
+  return `${XML_HEADER}<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}">${sheetRels}${stylesRel}</Relationships>`;
+}
+
+function buildStylesXml(): string {
+  return `${XML_HEADER}<styleSheet xmlns="${SPREADSHEET_NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`;
 }
 
 export async function buildXlsxWorkbook(tables: ExportTables): Promise<Uint8Array> {
-  const Workbook = await loadWorkbookCtor();
-  const workbook = new Workbook();
-  workbook.creator = "Chatteo";
-  workbook.created = new Date(0);
-  addSheet(workbook, "Documentos", tables.documents);
-  addSheet(workbook, "Líneas", tables.lines);
-  addSheet(workbook, "Impuestos", tables.taxes);
-  addSheet(workbook, "Avisos", tables.notices);
-  const buffer = await workbook.xlsx.writeBuffer();
-  if (buffer instanceof Uint8Array) return new Uint8Array(buffer);
-  return new Uint8Array(buffer as ArrayBuffer);
+  const entries: Record<string, Uint8Array> = {
+    "[Content_Types].xml": strToU8(buildContentTypesXml()),
+    "_rels/.rels": strToU8(buildRootRelsXml()),
+    "xl/workbook.xml": strToU8(buildWorkbookXml()),
+    "xl/_rels/workbook.xml.rels": strToU8(buildWorkbookRelsXml()),
+    "xl/styles.xml": strToU8(buildStylesXml()),
+  };
+  XLSX_SHEETS.forEach(({ key }, index) => {
+    entries[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(
+      buildSheetXml(tables[key]),
+    );
+  });
+  return zipSync(entries, { mtime: new Date("2000-01-01T00:00:00Z") });
 }
 
 function csvCell(cell: ExportCell): string {

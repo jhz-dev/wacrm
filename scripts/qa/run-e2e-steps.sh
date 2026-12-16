@@ -30,10 +30,26 @@ PHASE="${1:-all}"
 APP="${APP:-http://localhost:3000}"
 DB_CONTAINER="${DB_CONTAINER:-supabase_db_wacrm}"
 INBUCKET="${INBUCKET:-http://127.0.0.1:54324}"
-# Secretos del bloque QA de .env.local (start-qa-mocks.sh) — valores
-# LOCALES de prueba, nunca secretos reales.
-META_APP_SECRET="${META_APP_SECRET:-qa-e2e-meta-app-secret}"
-AUTOMATION_CRON_SECRET="${AUTOMATION_CRON_SECRET:-qa-e2e-cron-secret}"
+# Secretos del bloque QA de .env.local (start-qa-mocks.sh los genera
+# por corrida) o del entorno. Sin valores por defecto en el repo.
+env_local_value() {
+  local key="$1"
+  [[ -f .env.local ]] || return 0
+  sed -n "s/^${key}=//p" .env.local | tail -n 1 | tr -d '\r'
+}
+META_APP_SECRET="${META_APP_SECRET:-$(env_local_value META_APP_SECRET)}"
+AUTOMATION_CRON_SECRET="${AUTOMATION_CRON_SECRET:-$(env_local_value AUTOMATION_CRON_SECRET)}"
+if [[ -z "$META_APP_SECRET" || -z "$AUTOMATION_CRON_SECRET" ]]; then
+  echo "FALTA META_APP_SECRET o AUTOMATION_CRON_SECRET (exportalos o corré scripts/qa/start-qa-mocks.sh)" >&2
+  exit 2
+fi
+# Contraseñas de las cuentas efímeras QA: obligatorias por entorno.
+E2E_PASSWORD="${E2E_PASSWORD:-}"
+E2E_STARTER_PASSWORD="${E2E_STARTER_PASSWORD:-$E2E_PASSWORD}"
+if [[ -z "$E2E_PASSWORD" || -z "$E2E_STARTER_PASSWORD" ]]; then
+  echo "FALTA E2E_PASSWORD (y E2E_STARTER_PASSWORD si querés una distinta para la cuenta Starter)" >&2
+  exit 2
+fi
 BYOA_WEBHOOK_SECRET="${BYOA_WEBHOOK_SECRET:-wompi_events_qa_byoa}"
 BYOA_PRIVATE_KEY="${BYOA_PRIVATE_KEY:-prv_test_qa_byoa_e2e}"
 BYOA_PUBLIC_KEY="${BYOA_PUBLIC_KEY:-pub_test_qa_byoa_e2e}"
@@ -85,7 +101,7 @@ run "psqlq \"SELECT 'migrations-072:'||column_name FROM information_schema.colum
 
 RUN_TS="$(date +%s)"
 EMAIL="qa-e2e-pro-${RUN_TS}@partrio.test"
-PASSWORD="QaE2e!${RUN_TS}x"
+PASSWORD="$E2E_PASSWORD"
 COOKIE_FILE="$W2/.cookies/e2e-pro-${RUN_TS}.cookie"
 # phone_number_id único por corrida (UNIQUE global en whatsapp_config).
 WA_PHONE_NUMBER_ID="PIDQA${RUN_TS}"
@@ -320,7 +336,7 @@ echo "      {crm_ai,collections}. El ejemplo del Scope 'Starter sin collections'
 echo "      los datos actuales del producto; el gating se verifica con (a) módulo ausente del"
 echo "      plan (scheduling) y (b) cuenta Starter con trial vencido → 403 + RequireModule niega."
 S_EMAIL="qa-e2e-starter-${RUN_TS}@partrio.test"
-S_PASSWORD="QaE2eSt!${RUN_TS}x"
+S_PASSWORD="$E2E_STARTER_PASSWORD"
 S_COOKIE_FILE="$W2/.cookies/e2e-starter-${RUN_TS}.cookie"
 run "node scripts/qa/signup-and-cookies.mjs --email '$S_EMAIL' --password '$S_PASSWORD' --name 'E2E Starter' --plan starter --cookie-out '$S_COOKIE_FILE'"
 S_ACC="$(psqlq "SELECT account_id FROM profiles WHERE email='$S_EMAIL';")"
