@@ -88,12 +88,17 @@ export default async function PrivacidadPage() {
           items={[
             t('sections.processors.items.supabase'),
             t('sections.processors.items.render'),
+            t('sections.processors.items.cloudflare'),
             t('sections.processors.items.resend'),
             t('sections.processors.items.wompi'),
             t('sections.processors.items.meta'),
+            t('sections.processors.items.openrouter'),
+            t('sections.processors.items.mistral'),
+            t('sections.processors.items.openai'),
             t('sections.processors.items.ai'),
           ]}
         />
+        <LegalText>{t('sections.processors.transfers')}</LegalText>
       </LegalSection>
 
       <LegalSection title={t('sections.retention.title')}>

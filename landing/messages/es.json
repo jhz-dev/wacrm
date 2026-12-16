@@ -175,12 +175,17 @@
           "intro": "Usamos proveedores que procesan datos por cuenta nuestra para operar Chatteo:",
           "items": {
             "supabase": "Supabase: base de datos, autenticación y almacenamiento de archivos.",
-            "render": "Render: alojamiento e infraestructura de la landing y la aplicación.",
+            "render": "Render: alojamiento e infraestructura de cómputo de la landing y la aplicación.",
+            "cloudflare": "Cloudflare: DNS, red de entrega de contenido (CDN), reenvío de correo y protección de seguridad y anti-abuso para el sitio y el servicio.",
             "resend": "Resend: envío de correos transaccionales.",
             "wompi": "Wompi: procesamiento de pagos en pesos colombianos. El negocio puede conectar además su propia cuenta de Wompi.",
             "meta": "Meta / WhatsApp: canal de mensajería mediante la WhatsApp Cloud API. El negocio conecta su propia cuenta de WhatsApp Business (WABA) y número.",
-            "ai": "Proveedor de IA configurado por el titular de la cuenta (por ejemplo, la clave propia de un proveedor compatible con OpenAI u OpenRouter): recibe el contenido necesario para generar respuestas automáticas."
-          }
+            "ai": "Clave propia de proveedor (BYOK, modo avanzado opcional): si el titular de la cuenta configura su propia clave de API, las solicitudes se envían directamente al proveedor que elija bajo su propia cuenta y acuerdo, en lugar de usar los proveedores de IA incluidos. Chatteo no usa claves de plataforma como respaldo en este modo.",
+            "openrouter": "OpenRouter: puerta de enlace principal de inferencia de IA para respuestas de chat, comprensión de imágenes, transcripción de audio (modelos Whisper) y, opcionalmente, embeddings. Recibe los mensajes, el conocimiento del negocio y los medios necesarios para cada tarea, y puede enrutar solicitudes a sus propios subproveedores de IA. Opera desde Estados Unidos, por lo que los datos pueden procesarse fuera de Colombia.",
+            "mistral": "Mistral AI: proveedor de respaldo de inferencia de IA y transcripción de audio opcional. Recibe las mismas categorías de contenido que el proveedor principal cuando atiende una solicitud, y puede procesar datos en Francia/Unión Europea o de forma global según el endpoint configurado.",
+            "openai": "OpenAI: genera embeddings (text-embedding-3-small) para la base de conocimiento del negocio. Recibe los fragmentos de texto de la base de conocimiento usados para indexar y buscar ese contenido, y puede procesar datos fuera de Colombia a través de su API global."
+          },
+          "transfers": "Algunos de estos proveedores pueden procesar datos fuera de Colombia, incluidos Estados Unidos y la Unión Europea. La retención y el uso de datos para entrenamiento dependen de la configuración y los términos vigentes de cada proveedor. Cuando el proveedor lo permite, solicitamos retención cero (ZDR) y denegación de recolección de datos para la inferencia de IA; estos controles dependen de la configuración de la cuenta y están sujetos a las excepciones legales o de seguridad del proveedor."
         },
         "retention": {
           "title": "Conservación",
@@ -241,7 +246,11 @@
         },
         "availability": {
           "title": "Disponibilidad",
-          "body": "Trabajamos para mantener el servicio disponible, pero no garantizamos que esté libre de interrupciones, errores o mantenimientos. El servicio depende de terceros como Meta, Wompi, Supabase, Render y el proveedor de IA que configures, cuyas fallas o cambios pueden afectar su funcionamiento."
+          "body": "Trabajamos para mantener el servicio disponible, pero no garantizamos que esté libre de interrupciones, errores o mantenimientos. El servicio depende de terceros como Meta, Wompi, Supabase, Render y los proveedores de IA usados por el servicio o configurados por ti, cuyas fallas o cambios pueden afectar su funcionamiento."
+        },
+        "ai": {
+          "title": "Servicios de IA de terceros",
+          "body": "Las funciones de IA pueden usar proveedores de terceros que actúan como subprocesadores, actualmente OpenRouter, Mistral AI y OpenAI, o un proveedor cuya clave de API propia configure el titular de la cuenta (BYOK). Las respuestas generadas por IA pueden ser inexactas, incompletas o estar desactualizadas y dependen de la disponibilidad y cambios de esos terceros, por lo que no se garantizan. El negocio debe revisar los resultados de la IA antes de confiar en ellos y sigue siendo responsable de sus mensajes y decisiones. El uso de IA puede estar sujeto a las cuotas y límites de uso razonable del plan, y el tratamiento de datos se describe en la Política de Privacidad."
         },
         "liability": {
           "title": "Responsabilidad",

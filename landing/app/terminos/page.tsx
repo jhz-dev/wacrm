@@ -86,6 +86,10 @@ export default async function TerminosPage() {
         <LegalText>{t('sections.availability.body')}</LegalText>
       </LegalSection>
 
+      <LegalSection title={t('sections.ai.title')}>
+        <LegalText>{t('sections.ai.body')}</LegalText>
+      </LegalSection>
+
       <LegalSection title={t('sections.liability.title')}>
         <LegalText>{t('sections.liability.body')}</LegalText>
       </LegalSection>
