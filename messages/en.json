@@ -3497,7 +3497,14 @@
       "creditNoteExceedsOriginal": "The credit note exceeds the original invoice total.",
       "invalidCufe": "The CUFE is not valid.",
       "storageFailed": "Could not access the stored document.",
-      "requestFailed": "The request could not be completed."
+      "requestFailed": "The request could not be completed.",
+      "creditNoteReasonRequired": "Enter the credit note reason.",
+      "creditNoteReasonTooLong": "The credit note reason is too long.",
+      "notReady": "The invoice documents are not ready yet.",
+      "emailNotConfigured": "Email delivery is not configured.",
+      "outsideWindow": "The WhatsApp 24-hour window is closed.",
+      "whatsappNotConfigured": "WhatsApp is not configured.",
+      "invalidChannel": "Invalid delivery channel."
     }
   },
   "Billing": {
@@ -5026,7 +5033,60 @@
       "deal_not_found": "Deal not found.",
       "conversation_not_found": "Conversation not found.",
       "payment_link_not_found": "Payment link not found.",
-      "invalid_account": "The account is not valid."
+      "invalid_account": "The account is not valid.",
+      "credit_note_reason_required": "Enter the credit note reason.",
+      "not_ready": "The invoice documents are not ready yet.",
+      "email_not_configured": "Email delivery is not configured.",
+      "whatsapp_not_configured": "WhatsApp is not configured.",
+      "outside_window": "The WhatsApp 24-hour window is closed.",
+      "send_failed": "Could not send the WhatsApp message.",
+      "email_send_failed": "Could not send the email.",
+      "email_rejected": "The email provider rejected the message.",
+      "invalid_channel": "Invalid delivery channel."
+    },
+    "delivery": {
+      "title": "Send document",
+      "description": "Send the electronic document to the customer.",
+      "triggerWhatsapp": "Send via WhatsApp",
+      "triggerEmail": "Send via email",
+      "channelWhatsapp": "WhatsApp",
+      "channelEmail": "Email",
+      "whatsappHint": "The PDF is attached as a document in the selected conversation. Only available within the WhatsApp 24-hour window.",
+      "conversationLabel": "Conversation",
+      "conversationPlaceholder": "Select a conversation",
+      "conversationLoading": "Loading conversations…",
+      "conversationEmpty": "This contact has no WhatsApp conversations.",
+      "conversationError": "Could not load conversations.",
+      "conversationRequired": "Choose a conversation to continue.",
+      "emailLabel": "Recipient email",
+      "emailPlaceholder": "customer@example.com",
+      "emailHint": "The XML and PDF will be sent as attachments.",
+      "emailConfigRequired": "Email delivery is not configured on the server.",
+      "docsPending": "The XML/PDF documents are not stored yet.",
+      "cancel": "Cancel",
+      "sending": "Sending…",
+      "sendWhatsapp": "Send via WhatsApp",
+      "sendEmail": "Send via email",
+      "queuedToast": "Delivery queued.",
+      "error": "Could not queue the delivery."
+    },
+    "creditNote": {
+      "trigger": "Credit note",
+      "title": "Create credit note",
+      "description": "Creates a credit note draft referencing the original invoice. Issuance requires explicit confirmation.",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Credit note reason",
+      "reasonRequired": "Enter the credit note reason.",
+      "originalTotal": "Original total",
+      "creditTotal": "Credit note total",
+      "exceedsOriginal": "The credit note total cannot exceed the original invoice total.",
+      "itemsTitle": "Items to credit",
+      "itemsHint": "You can adjust quantities or amounts for a partial credit note.",
+      "submit": "Create draft",
+      "submitting": "Creating…",
+      "cancel": "Cancel",
+      "successToast": "Credit note draft created.",
+      "error": "Could not create the credit note."
     }
   }
 }

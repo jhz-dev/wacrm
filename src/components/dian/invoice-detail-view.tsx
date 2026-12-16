@@ -11,7 +11,10 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Loader2,
+  Mail,
+  MessageCircle,
   RefreshCw,
   RotateCcw,
   Save,
@@ -50,6 +53,7 @@ import {
   reconcileDianInvoice,
   retryDianInvoice,
   type DianContactProfileRow,
+  type DianDeliveryChannel,
   type DianEventRow,
   type DianInvoiceDetail,
   type DianInvoiceItemRow,
@@ -69,10 +73,12 @@ import {
   ContactProfileSummary,
 } from "./contact-profile-form";
 import { ConfirmInvoiceDialog } from "./confirm-invoice-dialog";
+import { CreditNoteDialog } from "./credit-note-dialog";
 import {
   DianEnvironmentBadge,
   DianInvoiceStatusBadge,
 } from "./dian-badges";
+import { SendInvoiceDialog } from "./send-invoice-dialog";
 import { formatDianDateTime } from "./format";
 import { InvoiceDraftEditor } from "./invoice-draft-editor";
 
@@ -233,6 +239,16 @@ export function InvoiceTimeline({ events }: { events: DianEventRow[] }) {
         <ol className="mt-3 space-y-2">
           {sorted.map((event) => {
             const key = dianEventKey(event.event_type);
+            const channel =
+              event.payload &&
+              typeof event.payload.channel === "string"
+                ? event.payload.channel
+                : null;
+            const errorCode =
+              event.payload && typeof event.payload.error_code === "string"
+                ? event.payload.error_code
+                : null;
+            const errorKey = dianErrorKey(errorCode);
             return (
               <li
                 key={event.id}
@@ -240,6 +256,19 @@ export function InvoiceTimeline({ events }: { events: DianEventRow[] }) {
               >
                 <span className="font-medium text-foreground">
                   {key ? t(key) : event.event_type}
+                  {channel === "whatsapp" || channel === "email" ? (
+                    <span className="ml-1.5 font-normal text-muted-foreground">
+                      ·{" "}
+                      {channel === "whatsapp"
+                        ? t("delivery.channelWhatsapp")
+                        : t("delivery.channelEmail")}
+                    </span>
+                  ) : null}
+                  {event.event_type === "delivery_failed" && errorCode ? (
+                    <span className="ml-1.5 font-normal text-destructive">
+                      · {errorKey ? t(errorKey) : errorCode}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="text-muted-foreground">
                   {formatDianDateTime(event.created_at, locale)}
@@ -289,9 +318,14 @@ export function InvoiceDetailContent({
   const router = useRouter();
   const { invoice, items, events, config } = detail;
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendChannel, setSendChannel] =
+    useState<DianDeliveryChannel>("whatsapp");
+  const [creditNoteOpen, setCreditNoteOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [cufeCopied, setCufeCopied] = useState(false);
+  const emailConfigured = detail.delivery?.emailConfigured !== false;
 
   const displayNumber = dianInvoiceNumberDisplay(invoice);
   const environment = config?.environment ?? invoice.provider_environment;
@@ -810,13 +844,47 @@ export function InvoiceDetailContent({
               </a>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {t("invoices.detail.deliveryComingSoon")}
-          </p>
-          {invoice.document_type === "invoice" ? (
-            <p className="text-xs text-muted-foreground">
-              {t("invoices.detail.creditNoteComingSoon")}
-            </p>
+          {canWrite ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setSendChannel("whatsapp");
+                  setSendOpen(true);
+                }}
+              >
+                <MessageCircle className="h-3 w-3" />
+                {t("delivery.triggerWhatsapp")}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyAction !== null || !emailConfigured}
+                onClick={() => {
+                  setSendChannel("email");
+                  setSendOpen(true);
+                }}
+              >
+                <Mail className="h-3 w-3" />
+                {t("delivery.triggerEmail")}
+              </Button>
+              {invoice.document_type === "invoice" ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={busyAction !== null}
+                  onClick={() => setCreditNoteOpen(true)}
+                >
+                  <FileText className="h-3 w-3" />
+                  {t("creditNote.trigger")}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -923,6 +991,29 @@ export function InvoiceDetailContent({
           onConfirmed={() => onRefresh()}
         />
       ) : null}
+
+      {sendOpen ? (
+        <SendInvoiceDialog
+          invoice={invoice}
+          profile={profile}
+          contactEmail={contact?.email ?? null}
+          emailConfigured={emailConfigured}
+          initialChannel={sendChannel}
+          onClose={() => setSendOpen(false)}
+          onSent={() => onRefresh()}
+        />
+      ) : null}
+
+      {creditNoteOpen && invoice.document_type === "invoice" ? (
+        <CreditNoteDialog
+          invoice={invoice}
+          items={items}
+          onClose={() => setCreditNoteOpen(false)}
+          onCreated={(created) => {
+            router.push(`/facturacion/${created.id}`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -976,7 +1067,7 @@ export function InvoiceDetailView({ id }: { id: string }) {
         const supabase = createClient();
         const { data } = await supabase
           .from("contacts")
-          .select("id, name, phone")
+          .select("id, name, phone, email")
           .eq("id", nextId)
           .maybeSingle();
         if (data) {
@@ -984,11 +1075,13 @@ export function InvoiceDetailView({ id }: { id: string }) {
             id: string;
             name: string | null;
             phone: string | null;
+            email?: string | null;
           };
           loadedContact = {
             id: row.id,
             name: row.name,
             phone: row.phone,
+            email: row.email ?? null,
           };
         }
       } catch {

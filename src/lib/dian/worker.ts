@@ -21,6 +21,10 @@ import { hasModule as defaultHasModule } from "@/lib/billing/subscription";
 import { getDianConfig, getDianSecrets } from "./config";
 import { getContactProfile } from "./contact-profiles";
 import {
+  processDeliveryJob,
+  type DianDeliveryDeps,
+} from "./delivery";
+import {
   redactSecrets,
   sanitizeProviderError,
   sanitizeProviderPayload,
@@ -82,7 +86,7 @@ export type WorkerModuleChecker = (
   module: "dian",
 ) => Promise<boolean>;
 
-export interface DianWorkerDeps {
+export interface DianWorkerDeps extends DianDeliveryDeps {
   providerFactory?: (providerName: string) => DianProvider;
   storage?: DianStorageClient;
   env?: NodeJS.ProcessEnv;
@@ -1319,6 +1323,7 @@ export async function processDianJob(
       return processReconcileJob(db, job, deps);
     case "send_whatsapp":
     case "send_email":
+      return processDeliveryJob(db, job, deps);
     default: {
       const maxAttempts = job.max_attempts ?? dianMaxAttempts(env);
       await failOutboxJob(
@@ -1327,7 +1332,7 @@ export async function processDianJob(
         {
           code: "delivery_unavailable",
           transient: false,
-          message: "Delivery jobs are handled by the delivery slice",
+          message: "Unsupported outbox job type",
         },
         { now, maxAttempts },
       );

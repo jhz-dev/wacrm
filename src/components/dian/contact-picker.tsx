@@ -13,6 +13,7 @@ export interface DianContactOption {
   id: string;
   name?: string | null;
   phone?: string | null;
+  email?: string | null;
 }
 
 export function dianContactOptionLabel(
@@ -53,7 +54,7 @@ export function ContactPicker({
             const supabase = createClient();
             let query = supabase
               .from("contacts")
-              .select("id, name, phone")
+              .select("id, name, phone, email")
               .order("name", { ascending: true })
               .limit(50);
             const filter = contactSearchFilter(search);
@@ -71,11 +72,13 @@ export function ContactPicker({
                   id: string;
                   name: string | null;
                   phone: string | null;
+                  email?: string | null;
                 }>
               ).map((row) => ({
                 id: row.id,
                 name: row.name,
                 phone: row.phone,
+                email: row.email ?? null,
               })),
             );
           } catch {

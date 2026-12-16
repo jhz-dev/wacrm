@@ -161,6 +161,7 @@ describe("/api/dian/invoices/[id]", () => {
         nit: "900123456",
         dv: "8",
       },
+      delivery: { emailConfigured: false },
     });
     expect(JSON.stringify(res.body)).not.toContain("must-not-leak");
     expect(h.getCalls[0]).toEqual({

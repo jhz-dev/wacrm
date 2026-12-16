@@ -3497,7 +3497,14 @@
       "creditNoteExceedsOriginal": "La nota crédito supera el total de la factura original.",
       "invalidCufe": "El CUFE no es válido.",
       "storageFailed": "No se pudo acceder al documento almacenado.",
-      "requestFailed": "No se pudo completar la solicitud."
+      "requestFailed": "No se pudo completar la solicitud.",
+      "creditNoteReasonRequired": "Ingresá el motivo de la nota crédito.",
+      "creditNoteReasonTooLong": "El motivo de la nota crédito es demasiado largo.",
+      "notReady": "Los documentos de la factura todavía no están listos.",
+      "emailNotConfigured": "El envío por correo no está configurado.",
+      "outsideWindow": "La ventana de 24 horas de WhatsApp está cerrada.",
+      "whatsappNotConfigured": "WhatsApp no está configurado.",
+      "invalidChannel": "El canal de envío no es válido."
     }
   },
   "Billing": {
@@ -5026,7 +5033,60 @@
       "deal_not_found": "Oportunidad no encontrada.",
       "conversation_not_found": "Conversación no encontrada.",
       "payment_link_not_found": "Link de pago no encontrado.",
-      "invalid_account": "La cuenta no es válida."
+      "invalid_account": "La cuenta no es válida.",
+      "credit_note_reason_required": "Ingresá el motivo de la nota crédito.",
+      "not_ready": "Los documentos de la factura todavía no están listos.",
+      "email_not_configured": "El envío por correo no está configurado.",
+      "whatsapp_not_configured": "WhatsApp no está configurado.",
+      "outside_window": "La ventana de 24 horas de WhatsApp está cerrada.",
+      "send_failed": "No se pudo enviar el mensaje por WhatsApp.",
+      "email_send_failed": "No se pudo enviar el correo.",
+      "email_rejected": "El proveedor de correo rechazó el envío.",
+      "invalid_channel": "El canal de envío no es válido."
+    },
+    "delivery": {
+      "title": "Enviar documento",
+      "description": "Enviá el documento electrónico al cliente.",
+      "triggerWhatsapp": "Enviar por WhatsApp",
+      "triggerEmail": "Enviar por email",
+      "channelWhatsapp": "WhatsApp",
+      "channelEmail": "Correo electrónico",
+      "whatsappHint": "Se adjunta el PDF como documento en la conversación seleccionada. Solo disponible dentro de la ventana de 24 horas de WhatsApp.",
+      "conversationLabel": "Conversación",
+      "conversationPlaceholder": "Seleccioná una conversación",
+      "conversationLoading": "Cargando conversaciones…",
+      "conversationEmpty": "El contacto no tiene conversaciones de WhatsApp.",
+      "conversationError": "No pudimos cargar las conversaciones.",
+      "conversationRequired": "Elegí una conversación para continuar.",
+      "emailLabel": "Correo de destino",
+      "emailPlaceholder": "cliente@ejemplo.com",
+      "emailHint": "Se enviarán el XML y el PDF como adjuntos.",
+      "emailConfigRequired": "El envío por correo no está configurado en el servidor.",
+      "docsPending": "Los documentos XML/PDF todavía no están almacenados.",
+      "cancel": "Cancelar",
+      "sending": "Enviando…",
+      "sendWhatsapp": "Enviar por WhatsApp",
+      "sendEmail": "Enviar por email",
+      "queuedToast": "Envío encolado.",
+      "error": "No pudimos encolar el envío."
+    },
+    "creditNote": {
+      "trigger": "Nota crédito",
+      "title": "Crear nota crédito",
+      "description": "Se crea un borrador de nota crédito que referencia la factura original. La emisión requiere confirmación explícita.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Motivo de la nota crédito",
+      "reasonRequired": "Ingresá el motivo de la nota crédito.",
+      "originalTotal": "Total original",
+      "creditTotal": "Total nota crédito",
+      "exceedsOriginal": "El total de la nota crédito no puede superar el de la factura original.",
+      "itemsTitle": "Ítems a acreditar",
+      "itemsHint": "Podés ajustar cantidades o importes para una nota crédito parcial.",
+      "submit": "Crear borrador",
+      "submitting": "Creando…",
+      "cancel": "Cancelar",
+      "successToast": "Borrador de nota crédito creado.",
+      "error": "No pudimos crear la nota crédito."
     }
   }
 }
