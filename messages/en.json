@@ -5,7 +5,7 @@
       "trialCta": "Subscribe now",
       "pastDueTitle": "You have a pending payment",
       "pastDueBody": "Your {plan} subscription is suspended after a failed charge. Update your payment method to reactivate it.",
-      "pastDueCta": "Review billing"
+      "pastDueCta": "Pay now"
     },
     "pageTitle": "Set up your account",
     "pageSubtitle": "Three recommended steps so the AI can start serving your customers. You can skip them and finish later.",
@@ -3388,7 +3388,9 @@
       "maxConversationsUnlimited": "Unlimited conversations",
       "modulesIncluded": "Includes",
       "subscribe": "Subscribe",
-      "currentPlanBadge": "Current plan"
+      "currentPlanBadge": "Current plan",
+      "payPlan": "Pay plan",
+      "activatePlan": "Activate plan"
     },
     "checkoutErrors": {
       "planNotFound": "The chosen plan doesn't exist or is unavailable.",

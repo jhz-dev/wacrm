@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { format } from "date-fns";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -45,6 +47,13 @@ export function BillingSubscriptionCard({
 }) {
   const t = useTranslations("Billing");
   const dateLocale = getDateLocale(useLocale());
+  const daysLeft =
+    subscription?.status === "trialing" && subscription.trialEndsAt
+      ? trialDaysLeft(subscription.trialEndsAt)
+      : null;
+  const showPayCta = subscription?.status === "past_due";
+  const showActivateCta =
+    subscription?.status === "trialing" && daysLeft !== null && daysLeft <= 0;
 
   return (
     <Card>
@@ -69,14 +78,13 @@ export function BillingSubscriptionCard({
       </CardHeader>
       {subscription ? (
         <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
-          {subscription.status === "trialing" && subscription.trialEndsAt ? (
+          {daysLeft !== null ? (
             <p className="font-medium text-foreground">
-              {(() => {
-                const days = trialDaysLeft(subscription.trialEndsAt!);
-                if (days <= 0) return t("settings.trialEnded");
-                if (days === 1) return t("settings.trialLastDay");
-                return t("settings.trialRemaining", { days });
-              })()}
+              {daysLeft <= 0
+                ? t("settings.trialEnded")
+                : daysLeft === 1
+                  ? t("settings.trialLastDay")
+                  : t("settings.trialRemaining", { days: daysLeft })}
             </p>
           ) : null}
           <p>
@@ -92,6 +100,21 @@ export function BillingSubscriptionCard({
             <p className="text-amber-600 dark:text-amber-500">
               {t("settings.cancelScheduled")}
             </p>
+          ) : null}
+          {showPayCta || showActivateCta ? (
+            <Link
+              href={`/settings/billing/checkout?plan=${subscription.planId}`}
+              className="mt-1 self-start"
+            >
+              <Button
+                size="sm"
+                variant={showPayCta ? "destructive" : "default"}
+              >
+                {showPayCta
+                  ? t("settings.payPlan")
+                  : t("settings.activatePlan")}
+              </Button>
+            </Link>
           ) : null}
           {subscription.plan && subscription.plan.modules.length > 0 ? (
             <div className="mt-1 flex flex-wrap items-center gap-1.5">

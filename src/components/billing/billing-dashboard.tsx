@@ -127,6 +127,7 @@ export function BillingDashboard() {
           <BillingPlansGrid
             plans={state.data.plans}
             currentPlanId={state.data.subscription?.planId ?? null}
+            currentStatus={state.data.subscription?.status ?? null}
           />
         </div>
       ) : null}
