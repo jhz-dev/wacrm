@@ -87,6 +87,14 @@ describe("BillingAddonPacksCard", () => {
     expect(html).not.toContain("/settings/billing/addons/checkout");
   });
 
+  it("disables buy with plan-not-eligible copy for packs_not_allowed (Free)", () => {
+    const html = render(
+      payload({ eligible: false, reason: "packs_not_allowed" }),
+    );
+    expect(html).toContain(copy.buyDisabledPacksNotAllowed);
+    expect(html).not.toContain("/settings/billing/addons/checkout");
+  });
+
   it("disables buy with no-subscription copy for no_live_subscription / no_ai_module", () => {
     for (const reason of ["no_live_subscription", "no_ai_module"] as const) {
       const html = render(payload({ eligible: false, reason }));

@@ -794,4 +794,142 @@ $$;
 
 RESET ROLE;
 
+-- ============================================================
+-- Pricing Free + Business hybrid + BYOK gating (106)
+-- ============================================================
+INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+  ('f2000000-0000-4000-8000-000000000001', 'free-106@ci.test', '{"plan":"free"}'::jsonb),
+  ('f2000000-0000-4000-8000-000000000002', 'business-106@ci.test', '{"plan":"business"}'::jsonb);
+
+SET LOCAL ROLE service_role;
+
+DO $$
+DECLARE
+  v_free_account UUID;
+  v_business_account UUID;
+  v_starter_id UUID;
+  v_pro_id UUID;
+  v_again UUID;
+  v_status TEXT;
+  v_plan TEXT;
+  v_trial_ends TIMESTAMPTZ;
+  v_period_end TIMESTAMPTZ;
+  v_count INTEGER;
+BEGIN
+  SELECT account_id INTO v_free_account
+  FROM profiles WHERE user_id = 'f2000000-0000-4000-8000-000000000001';
+  SELECT account_id INTO v_business_account
+  FROM profiles WHERE user_id = 'f2000000-0000-4000-8000-000000000002';
+  IF v_free_account IS NULL OR v_business_account IS NULL THEN
+    RAISE EXCEPTION '106 signup accounts were not created';
+  END IF;
+
+  -- Free signup trigger -> active rolling subscription, no trial.
+  SELECT status, plan_id, trial_ends_at, current_period_end
+    INTO v_status, v_plan, v_trial_ends, v_period_end
+  FROM subscriptions WHERE account_id = v_free_account;
+  IF v_status <> 'active' OR v_plan <> 'free' OR v_trial_ends IS NOT NULL THEN
+    RAISE EXCEPTION 'free signup did not create active free subscription (status=%, plan=%, trial=%)',
+      v_status, v_plan, v_trial_ends;
+  END IF;
+  IF v_period_end < now() + interval '27 days' THEN
+    RAISE EXCEPTION 'free subscription period is not ~1 month';
+  END IF;
+
+  -- Idempotent start_trial for an account that already has a live sub.
+  v_again := public.start_trial(v_free_account, 'free');
+  IF v_again IS NULL THEN
+    RAISE EXCEPTION 'idempotent start_trial returned null';
+  END IF;
+  SELECT count(*) INTO v_count FROM subscriptions WHERE account_id = v_free_account;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'start_trial was not idempotent (count=%)', v_count;
+  END IF;
+
+  -- Free module access: crm_ai only.
+  IF NOT public.account_has_module(v_free_account, 'crm_ai')
+     OR public.account_has_module(v_free_account, 'collections')
+     OR public.account_has_module(v_free_account, 'dian') THEN
+    RAISE EXCEPTION 'free module gating is wrong';
+  END IF;
+
+  -- Starter trial = 15 days from catalog.
+  v_starter_id := public.start_trial(current_setting('ci.account_a')::uuid, 'starter');
+  SELECT status, trial_ends_at INTO v_status, v_trial_ends
+  FROM subscriptions WHERE id = v_starter_id;
+  IF v_status <> 'trialing' OR v_trial_ends < now() + interval '14 days'
+     OR v_trial_ends > now() + interval '16 days' THEN
+    RAISE EXCEPTION 'starter trial is not 15 days (status=%, trial=%)', v_status, v_trial_ends;
+  END IF;
+
+  -- Pro trial = 20 days from catalog.
+  v_pro_id := public.start_trial(current_setting('ci.account_b')::uuid, 'pro');
+  SELECT status, trial_ends_at INTO v_status, v_trial_ends
+  FROM subscriptions WHERE id = v_pro_id;
+  IF v_status <> 'trialing' OR v_trial_ends < now() + interval '19 days'
+     OR v_trial_ends > now() + interval '21 days' THEN
+    RAISE EXCEPTION 'pro trial is not 20 days (status=%, trial=%)', v_status, v_trial_ends;
+  END IF;
+
+  -- Unknown plan still raises.
+  BEGIN
+    PERFORM public.start_trial(current_setting('ci.account_a')::uuid, 'nope');
+    RAISE EXCEPTION 'unknown plan did not raise';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'plan desconocido%' THEN RAISE; END IF;
+  END;
+
+  -- BYOK only Business; cross-account Business does not enable starter/free.
+  IF public.account_allows_byok(v_free_account) THEN
+    RAISE EXCEPTION 'free account allows BYOK';
+  END IF;
+  IF public.account_allows_byok(current_setting('ci.account_a')::uuid) THEN
+    RAISE EXCEPTION 'starter account allows BYOK';
+  END IF;
+  IF public.account_allows_byok(current_setting('ci.account_b')::uuid) THEN
+    RAISE EXCEPTION 'pro account allows BYOK';
+  END IF;
+  IF NOT public.account_allows_byok(v_business_account) THEN
+    RAISE EXCEPTION 'business trial does not allow BYOK';
+  END IF;
+
+  -- billing_invoices.plan_id FK accepts valid plan and rejects unknown.
+  INSERT INTO billing_invoices (
+    id, account_id, subscription_id, number, amount_cop, status,
+    period_start, period_end, due_date, plan_id
+  ) VALUES (
+    'f3000000-0000-4000-8000-000000000001',
+    current_setting('ci.account_a')::uuid, v_starter_id,
+    'SUB-106-TEST-1', 90000, 'open',
+    current_date, current_date + 30, current_date + 5, 'starter'
+  );
+  BEGIN
+    INSERT INTO billing_invoices (
+      account_id, subscription_id, number, amount_cop, status,
+      period_start, period_end, due_date, plan_id
+    ) VALUES (
+      current_setting('ci.account_a')::uuid, v_starter_id,
+      'SUB-106-TEST-2', 90000, 'open',
+      current_date, current_date + 30, current_date + 5, 'nope'
+    );
+    RAISE EXCEPTION 'billing_invoices.plan_id accepted an unknown plan';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END;
+$$;
+
+-- Authenticated cannot execute account_allows_byok (service_role only).
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.account_allows_byok(current_setting('ci.account_a')::uuid);
+    RAISE EXCEPTION 'authenticated executed account_allows_byok';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+RESET ROLE;
+
 ROLLBACK;

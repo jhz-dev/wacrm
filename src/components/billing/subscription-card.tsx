@@ -51,9 +51,15 @@ export function BillingSubscriptionCard({
     subscription?.status === "trialing" && subscription.trialEndsAt
       ? trialDaysLeft(subscription.trialEndsAt)
       : null;
-  const showPayCta = subscription?.status === "past_due";
+  const isFree =
+    subscription?.plan?.isFree === true || subscription?.planId === "free";
+  const showPayCta =
+    !isFree && subscription?.status === "past_due";
   const showActivateCta =
-    subscription?.status === "trialing" && daysLeft !== null && daysLeft <= 0;
+    !isFree &&
+    subscription?.status === "trialing" &&
+    daysLeft !== null &&
+    daysLeft <= 0;
 
   return (
     <Card>
@@ -87,15 +93,21 @@ export function BillingSubscriptionCard({
                   : t("settings.trialRemaining", { days: daysLeft })}
             </p>
           ) : null}
-          <p>
-            {t("settings.periodEnds", {
-              date: format(
-                new Date(subscription.currentPeriodEnd),
-                "d MMM yyyy",
-                { locale: dateLocale },
-              ),
-            })}
-          </p>
+          {isFree ? (
+            <p className="font-medium text-foreground">
+              {t("settings.freeForever")}
+            </p>
+          ) : (
+            <p>
+              {t("settings.periodEnds", {
+                date: format(
+                  new Date(subscription.currentPeriodEnd),
+                  "d MMM yyyy",
+                  { locale: dateLocale },
+                ),
+              })}
+            </p>
+          )}
           {subscription.cancelAtPeriodEnd ? (
             <p className="text-amber-600 dark:text-amber-500">
               {t("settings.cancelScheduled")}

@@ -1,7 +1,6 @@
 // ============================================================
 // Catálogo de planes — espejo del src/lib/billing/plans.ts del app
-// (que a su vez espeja el seed de las migraciones 061/089/092 y el
-// UPDATE de precios de 096).
+// (que a su vez espeja el seed de la migración 106).
 //
 // En la landing este catálogo es el FALLBACK de /pricing y de la
 // sección de precios de la home cuando Supabase no responde o no hay
@@ -16,8 +15,8 @@
 
 import { isPlanId, type Plan, type PlanId } from "./types";
 
-/** D3: cada tier prueba su propio set de módulos. */
 export const TRIAL_DAYS: Record<PlanId, number> = {
+  free: 0,
   starter: 15,
   pro: 20,
   business: 20,
@@ -25,16 +24,41 @@ export const TRIAL_DAYS: Record<PlanId, number> = {
 
 export const PLANS: Plan[] = [
   {
+    id: "free",
+    name: "Free",
+    priceCopMonthly: 0,
+    priceCopYearly: 0,
+    modules: ["crm_ai"],
+    maxAgents: 1,
+    maxConversationsMo: 50,
+    aiConversationsMo: 5,
+    aiMessagesMo: null,
+    aiMaxPerConversation: 10,
+    isFree: true,
+    allowByok: false,
+    allowAiPacks: false,
+    includedSeats: 1,
+    extraSeatPriceCopMonthly: null,
+    extraSeatPriceCopYearly: null,
+    trialDays: TRIAL_DAYS.free,
+  },
+  {
     id: "starter",
     name: "Starter",
     priceCopMonthly: 90_000,
     priceCopYearly: 900_000,
     modules: ["crm_ai", "collections"],
     maxAgents: 2,
-    maxConversationsMo: 1_000,
+    maxConversationsMo: 200,
     aiConversationsMo: 30,
     aiMessagesMo: null,
     aiMaxPerConversation: 10,
+    isFree: false,
+    allowByok: false,
+    allowAiPacks: true,
+    includedSeats: 2,
+    extraSeatPriceCopMonthly: null,
+    extraSeatPriceCopYearly: null,
     trialDays: TRIAL_DAYS.starter,
   },
   {
@@ -43,11 +67,17 @@ export const PLANS: Plan[] = [
     priceCopMonthly: 150_000,
     priceCopYearly: 1_500_000,
     modules: ["crm_ai", "collections", "scheduling"],
-    maxAgents: null,
-    maxConversationsMo: null,
+    maxAgents: 5,
+    maxConversationsMo: 500,
     aiConversationsMo: 100,
     aiMessagesMo: null,
     aiMaxPerConversation: 10,
+    isFree: false,
+    allowByok: false,
+    allowAiPacks: true,
+    includedSeats: 5,
+    extraSeatPriceCopMonthly: null,
+    extraSeatPriceCopYearly: null,
     trialDays: TRIAL_DAYS.pro,
   },
   {
@@ -61,6 +91,12 @@ export const PLANS: Plan[] = [
     aiConversationsMo: null,
     aiMessagesMo: 10_000,
     aiMaxPerConversation: 10,
+    isFree: false,
+    allowByok: true,
+    allowAiPacks: false,
+    includedSeats: 2,
+    extraSeatPriceCopMonthly: 69_000,
+    extraSeatPriceCopYearly: 690_000,
     trialDays: TRIAL_DAYS.business,
   },
 ];

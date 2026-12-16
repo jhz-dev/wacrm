@@ -326,6 +326,9 @@ export async function runAddonCheckout(
       if (eligibility.reason === "no_live_subscription") {
         throw new CheckoutError(409, t("subscriptionNotActive"));
       }
+      if (eligibility.reason === "packs_not_allowed") {
+        throw new CheckoutError(409, t("addonNotAllowedForPlan"));
+      }
       throw new CheckoutError(409, t("addonNotApplicable"));
     }
     const subscriptionId = eligibility.subscriptionId;

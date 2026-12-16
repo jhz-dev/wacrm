@@ -9,6 +9,7 @@
 // todo el copy vive en los 4 locales.
 // ============================================================
 
+import { formatCop } from '@/lib/currency';
 import type { PricingTier } from '@/lib/marketing/pricing';
 
 export interface PricingMessage {
@@ -44,9 +45,18 @@ export function localizePricingValues(
 }
 
 export function seatsMessage(tier: PricingTier): PricingMessage {
-  return tier.maxAgents == null
-    ? { key: 'pricing.seatsUnlimited' }
-    : { key: 'pricing.seatsValue', values: { max: tier.maxAgents } };
+  if (tier.extraSeatPriceCopMonthly != null) {
+    return {
+      key: 'pricing.seatsIncludedWithExtra',
+      values: {
+        included: tier.includedSeats,
+        extra: formatCop(tier.extraSeatPriceCopMonthly),
+      },
+    };
+  }
+  if (tier.maxAgents == null) return { key: 'pricing.seatsUnlimited' };
+  if (tier.maxAgents === 1) return { key: 'pricing.seatsValueOne' };
+  return { key: 'pricing.seatsValue', values: { max: tier.maxAgents } };
 }
 
 export function whatsappConversationsMessage(
@@ -87,6 +97,9 @@ export function aiRepliesMessage(tier: PricingTier): PricingMessage | null {
 }
 
 export function trialMessage(tier: PricingTier): PricingMessage {
+  if (tier.isFree || tier.trialDays <= 0) {
+    return { key: 'pricing.freeForever' };
+  }
   return { key: 'pricing.trialNote', values: { days: tier.trialDays } };
 }
 
@@ -99,6 +112,7 @@ export function tierLimitMessages(tier: PricingTier): PricingMessage[] {
   ];
   const replies = aiRepliesMessage(tier);
   if (replies) messages.push(replies);
+  if (tier.allowByok) messages.push({ key: 'pricing.byokIncluded' });
   return messages;
 }
 
@@ -131,6 +145,9 @@ export function comparisonRowMessage(
     case 'aiReplies':
       return aiRepliesMessage(tier);
     case 'trial':
+      if (tier.isFree || tier.trialDays <= 0) {
+        return { key: 'pricing.freeForever' };
+      }
       return {
         key: 'pricing.trialDaysValue',
         values: { days: tier.trialDays },

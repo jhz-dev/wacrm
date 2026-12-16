@@ -877,3 +877,58 @@ describe("runDailyBilling — avisos preventivos D-3/D-1", () => {
     ).toHaveLength(0);
   });
 });
+
+
+describe("runDailyBilling — planes Free excluidos", () => {
+  it("suscripción Free vencida no recibe cobro, invoice, past_due ni notificación", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ plan_id: "free", status: "active" })],
+      plans: [
+        { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true, is_free: false },
+        { id: "free", name: "Free", price_cop_monthly: 0, is_active: true, is_free: true },
+      ],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report).toMatchObject({
+      trialsExpired: 0,
+      renewalsApproved: 0,
+      pendingCharges: 0,
+      retries: 0,
+      exhausted: 0,
+      skippedNoSource: 0,
+    });
+    expect(calls).toHaveLength(0);
+    expect(state.updates).toHaveLength(0);
+    expect(state.invoices).toHaveLength(0);
+    expect(state.notifications).toHaveLength(0);
+    expect(state.subscriptions[0].status).toBe("active");
+  });
+
+  it("suscripción con plan free marcada trialing vencida tampoco pasa a past_due", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [
+        dueSub({
+          plan_id: "free",
+          status: "trialing",
+          trial_ends_at: "2027-01-05T00:00:00Z",
+          gateway_source_token: null,
+        }),
+      ],
+      plans: [
+        { id: "free", name: "Free", price_cop_monthly: 0, is_active: true, is_free: true },
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialsExpired).toBe(0);
+    expect(state.updates).toHaveLength(0);
+    expect(state.notifications).toHaveLength(0);
+  });
+
+  it("renovación de plan pago persiste plan_id en la invoice", async () => {
+    const { db, state } = makeDb({ subscriptions: [dueSub()] });
+    const { gw } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    expect(state.invoices[0]).toMatchObject({ plan_id: "pro" });
+  });
+});

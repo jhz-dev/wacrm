@@ -698,6 +698,38 @@ describe('getAiPlanQuota', () => {
     expect(b).toMatchObject({ override: 20, effective_max: 20 })
   })
 
+  it('reads allow_byok per account fail-closed (Business true, Starter false)', async () => {
+    const db = createFakeDb({
+      subscriptions: [
+        { id: 'sub-1', account_id: 'acc-1', plan_id: 'business', status: 'active' },
+        { id: 'sub-2', account_id: 'acc-2', plan_id: 'starter', status: 'active' },
+      ],
+      plans: [
+        {
+          id: 'business',
+          name: 'Business',
+          ai_conversations_mo: null,
+          ai_messages_mo: 10000,
+          ai_max_per_conversation: 10,
+          allow_byok: true,
+        },
+        {
+          id: 'starter',
+          name: 'Starter',
+          ai_conversations_mo: 30,
+          ai_messages_mo: null,
+          ai_max_per_conversation: 10,
+          allow_byok: false,
+        },
+      ],
+      accounts: [],
+    })
+    const business = await getAiPlanQuota(db as never, 'acc-1')
+    const starter = await getAiPlanQuota(db as never, 'acc-2')
+    expect(business.allow_byok).toBe(true)
+    expect(starter.allow_byok).toBe(false)
+  })
+
   it('returns nulls with no subscription and tolerates an out-of-range stored override', async () => {
     const noPlanDb = createFakeDb({ subscriptions: [], plans: [], accounts: [] })
     await expect(getAiPlanQuota(noPlanDb as never, 'acc-1')).resolves.toEqual({
@@ -709,6 +741,7 @@ describe('getAiPlanQuota', () => {
       ai_conversations_mo: null,
       ai_messages_mo: null,
       can_override: false,
+      allow_byok: false,
     })
 
     const badOverrideDb = createFakeDb({

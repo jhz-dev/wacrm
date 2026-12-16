@@ -53,7 +53,12 @@ vi.mock("./admin-client", () => ({
   }),
 }));
 
-import { getCurrentSubscription, hasModule, startTrial } from "./subscription";
+import {
+  allowsByok,
+  getCurrentSubscription,
+  hasModule,
+  startTrial,
+} from "./subscription";
 
 const SUB_ROW = {
   id: "sub-1",
@@ -199,5 +204,34 @@ describe("startTrial", () => {
     await expect(startTrial("acc-1", "pro")).rejects.toThrow(
       /duplicate key value/,
     );
+  });
+});
+
+
+describe("allowsByok", () => {
+  it("true cuando la RPC confirma plan con BYOK", async () => {
+    h.rpcData = true;
+    await expect(allowsByok("acc-1")).resolves.toBe(true);
+    expect(h.rpcCalls).toEqual([
+      {
+        name: "account_allows_byok",
+        args: { target_account_id: "acc-1" },
+      },
+    ]);
+  });
+
+  it("false cuando el plan no permite BYOK", async () => {
+    h.rpcData = false;
+    await expect(allowsByok("acc-1")).resolves.toBe(false);
+  });
+
+  it("fail-closed: error de la RPC → false", async () => {
+    h.rpcError = { message: "permission denied" };
+    await expect(allowsByok("acc-1")).resolves.toBe(false);
+  });
+
+  it("fail-closed: excepción de la RPC → false, nunca lanza", async () => {
+    h.rpcThrows = true;
+    await expect(allowsByok("acc-1")).resolves.toBe(false);
   });
 });

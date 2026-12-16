@@ -2426,7 +2426,8 @@
       "planPerConversationLimit": "Tu plan {plan} permite hasta {limit} respuestas por conversación; se renueva el 1.º de cada mes.",
       "planPerConversationLimitDesc": "Este límite lo define tu plan. Mejora de plan para cambiarlo.",
       "businessPerConversationLabel": "Máximo de respuestas por conversación",
-      "businessPerConversationHint": "Entre 1 y 50; por defecto 10."
+      "businessPerConversationHint": "Entre 1 y 50; por defecto 10.",
+      "planIncludedNote": "La IA de Chatteo está incluida en tu plan. Usar tu propia clave (BYOK) está disponible solo en Business."
     },
     "aiKnowledge": {
       "loadFailed": "Error al cargar la base de conocimiento",
@@ -2526,7 +2527,9 @@
     "haveAccount": "¿Ya tienes una cuenta?",
     "signIn": "Iniciar sesión",
     "planLabel": "Elige tu plan",
-    "planDesc": "Empieza con tu prueba gratis; puedes cambiar de plan cuando quieras."
+    "planDesc": "Empieza gratis para siempre o prueba los planes pagos; puedes cambiar de plan cuando quieras.",
+    "freePrice": "Gratis",
+    "freeForever": "Gratis para siempre"
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Revisa tu correo",
@@ -3238,7 +3241,8 @@
       },
       "overrideNotAllowed": "Tu plan no permite configurar respuestas por conversación.",
       "overrideInvalid": "El máximo por conversación debe ser un entero entre 1 y 50.",
-      "overrideUnavailable": "El máximo por conversación solo se puede configurar con el control de cupo de IA activado."
+      "overrideUnavailable": "El máximo por conversación solo se puede configurar con el control de cupo de IA activado.",
+      "byokNotAllowed": "Tu plan no permite usar tu propia clave de IA (BYOK). Está disponible solo en Business."
     },
     "automations": {
       "copyName": "{name} (Copia)",
@@ -3583,7 +3587,20 @@
       "subscribe": "Suscribirme",
       "currentPlanBadge": "Plan actual",
       "payPlan": "Pagar plan",
-      "activatePlan": "Activar plan"
+      "activatePlan": "Activar plan",
+      "freePlanPrice": "Gratis",
+      "freeForever": "Gratis para siempre",
+      "businessSeatsNote": "Incluye {included} usuarios · usuario adicional {extra}/mes",
+      "businessYearlyNote": "{price}/año incluye {included} usuarios · adicional {extra}/año",
+      "businessSeatsIncluded": "{included} usuarios incluidos",
+      "maxAiConversationsValue": "{max} conversaciones con IA al mes",
+      "maxAiConversationsUnlimited": "Conversaciones con IA ilimitadas (uso razonable)",
+      "aiRepliesValue": "{max} respuestas por conversación",
+      "aiRepliesConfigurable": "Respuestas por conversación configurables ({default} por defecto)",
+      "byokIncluded": "Tu propia clave de IA (BYOK) disponible",
+      "aiPlatformIncluded": "IA de Chatteo incluida en tu plan",
+      "freePlanNoCheckout": "Gratis para siempre; no requiere pago.",
+      "maxAgentsValueOne": "1 usuario del equipo incluido"
     },
     "checkoutErrors": {
       "planNotFound": "El plan elegido no existe o no está disponible.",
@@ -3602,7 +3619,9 @@
       "purchaseInProgress": "Ya tenés una compra de este paquete en curso. Esperá unos minutos e intentá de nuevo.",
       "purchaseNotFound": "La compra no existe, ya no está pendiente o expiró. Iniciá la compra de nuevo.",
       "addonPacksDisabled": "La compra de paquetes de IA está deshabilitada por el momento.",
-      "packNotFound": "El paquete elegido no existe o no está disponible."
+      "packNotFound": "El paquete elegido no existe o no está disponible.",
+      "freePlanNoCheckout": "El plan Free es gratuito y no requiere pago.",
+      "addonNotAllowedForPlan": "Los paquetes de IA están disponibles solo en los planes Starter y Pro."
     },
     "checkout": {
       "pageTitle": "Checkout",
@@ -3635,7 +3654,9 @@
       "mustAccept": "Debes aceptar los términos y la autorización de datos personales para continuar.",
       "tokenFailed": "No pudimos tokenizar la tarjeta: {message}",
       "loadFailed": "No pudimos cargar la configuración de pago.",
-      "expInvalid": "Revisa la fecha de vencimiento (formato MM/AA)."
+      "expInvalid": "Revisa la fecha de vencimiento (formato MM/AA).",
+      "freePlanTitle": "El plan Free no requiere pago",
+      "freePlanDesc": "Puedes usar Chatteo gratis para siempre, sin tarjeta ni checkout. Si necesitas más límites o módulos, elige un plan pago desde Facturación."
     },
     "notifications": {
       "trialReminder": {
@@ -3677,7 +3698,8 @@
       "checkoutSuccessTitle": "¡Paquete activado!",
       "checkoutSuccessDesc": "Ya tenés {name} disponible hasta el {date}. Se descuenta después de tu cupo del plan.",
       "checkoutNotEligibleTitle": "Este paquete no está disponible para tu cuenta",
-      "checkoutNotEligibleDesc": "Los paquetes de IA aplican a planes con cupo mensual de conversaciones (Starter o Pro) y suscripción activa o prueba vigente. Los packs anteriores siguen visibles en tu uso."
+      "checkoutNotEligibleDesc": "Los paquetes de IA aplican a planes con cupo mensual de conversaciones (Starter o Pro) y suscripción activa o prueba vigente. Los packs anteriores siguen visibles en tu uso.",
+      "buyDisabledPacksNotAllowed": "Los paquetes de IA están disponibles solo en los planes Starter y Pro."
     }
   },
   "Payments": {

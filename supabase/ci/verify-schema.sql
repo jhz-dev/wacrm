@@ -1874,6 +1874,149 @@ BEGIN
     END IF;
   END;
 
+  -- 106: pricing Free + Business hybrid + BYOK only Business.
+  DECLARE
+  BEGIN
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'plans'
+        AND column_name IN (
+          'is_free', 'allow_byok', 'allow_ai_packs', 'trial_days',
+          'included_seats', 'extra_seat_price_cop_monthly',
+          'extra_seat_price_cop_yearly'
+        )
+    ) <> 7 THEN
+      RAISE EXCEPTION 'plans pricing columns are missing — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'billing_invoices'
+        AND column_name = 'plan_id'
+        AND data_type = 'text'
+        AND is_nullable = 'YES'
+    ) THEN
+      RAISE EXCEPTION 'billing_invoices.plan_id is missing — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'free'
+        AND name = 'Free'
+        AND price_cop_monthly = 0
+        AND price_cop_yearly = 0
+        AND modules = ARRAY['crm_ai']
+        AND max_agents = 1
+        AND max_conversations_mo = 50
+        AND is_active = true
+        AND sort_order = 0
+        AND is_free = true
+        AND allow_byok = false
+        AND allow_ai_packs = false
+        AND trial_days = 0
+        AND included_seats = 1
+        AND extra_seat_price_cop_monthly IS NULL
+        AND extra_seat_price_cop_yearly IS NULL
+        AND ai_conversations_mo = 5
+        AND ai_messages_mo IS NULL
+        AND ai_max_per_conversation = 10
+    ) THEN
+      RAISE EXCEPTION 'free plan seed is wrong — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'starter'
+        AND price_cop_monthly = 90000
+        AND price_cop_yearly = 900000
+        AND modules = ARRAY['crm_ai','collections']
+        AND max_agents = 2
+        AND max_conversations_mo = 200
+        AND is_free = false
+        AND allow_byok = false
+        AND allow_ai_packs = true
+        AND trial_days = 15
+        AND included_seats = 2
+        AND extra_seat_price_cop_monthly IS NULL
+        AND extra_seat_price_cop_yearly IS NULL
+        AND ai_conversations_mo = 30
+        AND ai_messages_mo IS NULL
+        AND ai_max_per_conversation = 10
+    ) THEN
+      RAISE EXCEPTION 'starter plan seed is wrong — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'pro'
+        AND price_cop_monthly = 150000
+        AND price_cop_yearly = 1500000
+        AND modules = ARRAY['crm_ai','collections','scheduling']
+        AND max_agents = 5
+        AND max_conversations_mo = 500
+        AND is_free = false
+        AND allow_byok = false
+        AND allow_ai_packs = true
+        AND trial_days = 20
+        AND included_seats = 5
+        AND extra_seat_price_cop_monthly IS NULL
+        AND extra_seat_price_cop_yearly IS NULL
+        AND ai_conversations_mo = 100
+        AND ai_messages_mo IS NULL
+        AND ai_max_per_conversation = 10
+    ) THEN
+      RAISE EXCEPTION 'pro plan seed is wrong — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'business'
+        AND price_cop_monthly = 249000
+        AND price_cop_yearly = 2490000
+        AND modules = ARRAY['crm_ai','collections','scheduling','dian','parser']
+        AND max_agents IS NULL
+        AND max_conversations_mo IS NULL
+        AND is_free = false
+        AND allow_byok = true
+        AND allow_ai_packs = false
+        AND trial_days = 20
+        AND included_seats = 2
+        AND extra_seat_price_cop_monthly = 69000
+        AND extra_seat_price_cop_yearly = 690000
+        AND ai_conversations_mo IS NULL
+        AND ai_messages_mo = 10000
+        AND ai_max_per_conversation = 10
+    ) THEN
+      RAISE EXCEPTION 'business plan seed is wrong — migration 106 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.routines
+      WHERE routine_schema = 'public'
+        AND routine_name = 'account_allows_byok'
+        AND security_type = 'DEFINER'
+    ) THEN
+      RAISE EXCEPTION 'account_allows_byok is missing — migration 106 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.account_allows_byok(uuid)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.account_allows_byok(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.account_allows_byok(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'account_allows_byok grants are wrong — migration 106 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.start_trial(uuid,text)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.start_trial(uuid,text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.start_trial(uuid,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'start_trial grants are wrong — migration 106 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.start_trial(uuid,text)'::regprocedure) NOT ILIKE '%v_is_free%'
+       OR pg_get_functiondef('public.start_trial(uuid,text)'::regprocedure) NOT ILIKE '%trial_days%' THEN
+      RAISE EXCEPTION 'start_trial does not handle free plans/trial_days — migration 106 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

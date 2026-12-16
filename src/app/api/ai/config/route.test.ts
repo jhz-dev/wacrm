@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
     ai_conversations_mo: 30 as number | null,
     ai_messages_mo: null as number | null,
     can_override: false,
+    allow_byok: true,
   },
 }))
 
@@ -157,6 +158,7 @@ beforeEach(() => {
     ai_conversations_mo: 30,
     ai_messages_mo: null,
     can_override: false,
+    allow_byok: true,
   }
   h.stored = {
     id: 'cfg-1',
@@ -333,6 +335,7 @@ describe('GET /api/ai/config', () => {
       configured: false,
       ai_mode: 'platform',
       platform_available: true,
+      allow_byok: true,
       has_key: false,
       has_embeddings_key: false,
       quota: {
@@ -345,6 +348,7 @@ describe('GET /api/ai/config', () => {
         plan_max_per_conversation: 10,
         max_per_conversation_override: null,
         can_override_max_per_conversation: false,
+        allow_byok: true,
         renewal_period: currentPeriodKey(),
       },
     })
@@ -438,6 +442,7 @@ describe('GET /api/ai/config', () => {
       ai_conversations_mo: null,
       ai_messages_mo: 10000,
       can_override: true,
+      allow_byok: true,
     }
     h.stored = null
     // (quota is additive on configured:false too)
@@ -453,6 +458,7 @@ describe('GET /api/ai/config', () => {
       plan_max_per_conversation: 10,
       max_per_conversation_override: 25,
       can_override_max_per_conversation: true,
+      allow_byok: true,
       renewal_period: currentPeriodKey(),
     })
     const wire = JSON.stringify(res.body)
@@ -475,6 +481,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
     ai_conversations_mo: null,
     ai_messages_mo: 10000,
     can_override: true,
+    allow_byok: true,
   })
 
   it('accepts and persists 1 and 50 for an enforced Business account', async () => {
@@ -551,6 +558,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
       ai_conversations_mo: 30,
       ai_messages_mo: null,
       can_override: false,
+      allow_byok: false,
     }
     const starter = await post({
       ai_mode: 'platform',
@@ -594,5 +602,126 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
     expect(res.status).toBe(200)
     expect(h.updates[0].auto_reply_max_per_conversation).toBe(20)
     expect(h.accountUpdates).toEqual([])
+  })
+})
+
+
+describe('POST /api/ai/config — BYOK gating (Free/Starter/Pro blocked)', () => {
+  const platformEnv = () => {
+    vi.stubEnv('AI_PLATFORM_ENABLED', 'true')
+    vi.stubEnv('NAN_API_KEY', 'nan-canary-key')
+  }
+
+  it.each([
+    ['free', 'Free'],
+    ['starter', 'Starter'],
+    ['pro', 'Pro'],
+  ])('rejects BYOK and any BYOK field with 403 for %s', async (planId, name) => {
+    platformEnv()
+    h.planQuota = {
+      plan_id: planId,
+      plan_name: name,
+      plan_max: 10,
+      override: null,
+      effective_max: 10,
+      ai_conversations_mo: 30,
+      ai_messages_mo: null,
+      can_override: false,
+      allow_byok: false,
+    }
+    const bodies: Record<string, unknown>[] = [
+      { ai_mode: 'byok', provider: 'openai', model: 'gpt', api_key: 'k' },
+      { provider: 'openai', model: 'gpt', api_key: 'k' },
+      { ai_mode: 'platform', api_key: 'k' },
+      { ai_mode: 'platform', provider: 'openai' },
+      { ai_mode: 'platform', base_url: 'https://x.test/v1' },
+      { ai_mode: 'platform', embeddings_api_key: 'k' },
+      { ai_mode: 'platform', embeddings_api_key: null },
+      { ai_mode: 'platform', embedding_model: 'x' },
+      { ai_mode: 'platform', embedding_dims: 768 },
+    ]
+    for (const body of bodies) {
+      const res = await post(body)
+      expect(res.status, JSON.stringify(body)).toBe(403)
+      expect(res.body.code).toBe('byok_not_allowed')
+      expect(res.body.error).toBe(enMessages.Api.ai.byokNotAllowed)
+    }
+    expect(h.validateCalls).toHaveLength(0)
+    expect(h.embedCalls).toHaveLength(0)
+    expect(h.updates).toHaveLength(0)
+    expect(h.inserts).toHaveLength(0)
+  })
+
+  it('allows platform mode and clears stored BYOK/embeddings columns', async () => {
+    platformEnv()
+    h.planQuota = { ...h.planQuota, allow_byok: false, plan_id: 'free', plan_name: 'Free' }
+    const res = await post({
+      ai_mode: 'platform',
+      system_prompt: 'Hola',
+      is_active: true,
+    })
+    expect(res.status).toBe(200)
+    expect(h.updates).toHaveLength(1)
+    expect(h.updates[0]).toMatchObject({
+      ai_mode: 'platform',
+      api_key: null,
+      embeddings_api_key: null,
+      embedding_model: null,
+      embedding_dims: null,
+    })
+    expect(h.updates[0].provider).toBe('openai_compatible')
+  })
+
+  it('Business (allow_byok true) keeps the existing BYOK flow', async () => {
+    h.planQuota = {
+      ...h.planQuota,
+      plan_id: 'business',
+      plan_name: 'Business',
+      allow_byok: true,
+      can_override: true,
+    }
+    const res = await post({
+      ai_mode: 'byok',
+      provider: 'openai',
+      model: 'gpt',
+      api_key: 'new-key',
+    })
+    expect(res.status).toBe(200)
+    expect(h.validateCalls).toHaveLength(1)
+    expect(h.updates[0]).toMatchObject({
+      ai_mode: 'byok',
+      provider: 'openai',
+      model: 'gpt',
+      api_key: 'enc:new-key',
+    })
+  })
+
+  it('GET reports platform mode and masks stored BYOK fields when plan disallows BYOK', async () => {
+    h.planQuota = { ...h.planQuota, allow_byok: false, plan_id: 'pro', plan_name: 'Pro' }
+    h.stored = {
+      ai_mode: 'byok',
+      provider: 'openai',
+      model: 'gpt-x',
+      base_url: 'https://secret.test/v1',
+      api_key: 'enc-byok-key',
+      embeddings_api_key: 'enc-emb',
+      system_prompt: null,
+      is_active: true,
+      auto_reply_enabled: false,
+      auto_reply_max_per_conversation: 3,
+      handoff_agent_id: null,
+    }
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({
+      configured: true,
+      ai_mode: 'platform',
+      allow_byok: false,
+      has_key: false,
+      has_embeddings_key: false,
+    })
+    expect(res.body).not.toHaveProperty('provider')
+    expect(res.body).not.toHaveProperty('model')
+    expect(res.body).not.toHaveProperty('base_url')
   })
 })

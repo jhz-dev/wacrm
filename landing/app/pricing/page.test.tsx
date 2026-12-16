@@ -54,19 +54,21 @@ describe('/pricing (pública)', () => {
     const html = renderToStaticMarkup(await PricingPage());
     expect(html).toContain('<h1');
     expect(html).toContain(pricing.title);
+    expect(html).toContain('Free');
     expect(html).toContain('Starter');
     expect(html).toContain('Pro');
     expect(html).toContain('Business');
+    expect(html).toContain('5 AI conversations per month');
     expect(html).toContain('30 AI conversations per month');
     expect(html).toContain('100 AI conversations per month');
     expect(html).toContain('Unlimited AI conversations (fair use)');
     expect(html).toContain(pricing.comparisonTitle);
     expect(html).toContain('<table');
     expect(html).toContain(pricing.faq.title);
-    for (const key of ['q1', 'q2', 'q3', 'q4'] as const) {
+    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
-    for (const key of ['a1', 'a2', 'a3', 'a4'] as const) {
+    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
     expect(html).not.toMatch(/agents? included/i);

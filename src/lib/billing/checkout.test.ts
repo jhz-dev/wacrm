@@ -111,6 +111,7 @@ describe("runCheckout — camino feliz", () => {
     expect(state.invoices).toHaveLength(1);
     expect(state.invoices[0]).toMatchObject({
       account_id: "acc-1",
+      plan_id: "pro",
       amount_cop: 150_000,
       status: "paid",
       gateway_transaction_id: "txn-1",
@@ -172,6 +173,75 @@ describe("runCheckout — camino feliz", () => {
     expect(err).toBeInstanceOf(CheckoutError);
     expect((err as CheckoutError).status).toBe(409);
     expect(gw.calls.some((c) => c.name === "charge")).toBe(false);
+  });
+
+  it("plan Free → CheckoutError 400 sin tocar el gateway", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      plans: [
+        {
+          id: "free",
+          name: "Free",
+          price_cop_monthly: 0,
+          price_cop_yearly: 0,
+          is_active: true,
+          is_free: true,
+        },
+      ],
+    });
+    const err = await runCheckout({
+      ...BASE,
+      planId: "free",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(400);
+    expect(gw.calls).toHaveLength(0);
+    expect(state.invoices).toHaveLength(0);
+  });
+
+  it("suscripción Free active → permite upgrade a plan pago, persiste plan_id y activa el plan", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      plans: [
+        {
+          id: "free",
+          name: "Free",
+          price_cop_monthly: 0,
+          price_cop_yearly: 0,
+          is_active: true,
+          is_free: true,
+        },
+        { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true, is_free: false },
+      ],
+    });
+    state.subscriptions[0] = {
+      ...state.subscriptions[0],
+      plan_id: "free",
+      status: "active",
+      trial_ends_at: null,
+    };
+    const res = await runCheckout({
+      ...BASE,
+      planId: "pro",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("approved");
+    expect(state.invoices).toHaveLength(1);
+    expect(state.invoices[0]).toMatchObject({
+      plan_id: "pro",
+      amount_cop: 150000,
+      status: "paid",
+    });
+    const subUpdate = state.updates.find((u) => u.table === "subscriptions");
+    expect(subUpdate?.patch).toMatchObject({
+      status: "active",
+      plan_id: "pro",
+    });
+    const charge = gw.calls.find((c) => c.name === "charge")!;
+    expect((charge.args as Record<string, unknown>).amountInCents).toBe(15_000_000);
   });
 });
 

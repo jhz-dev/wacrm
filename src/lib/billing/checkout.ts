@@ -291,29 +291,48 @@ export async function runCheckout(
     const effectivePlanId = session?.plan_id ?? planId;
     const { data: planRow } = await db
       .from("plans")
-      .select("id, name, price_cop_monthly")
+      .select("id, name, price_cop_monthly, is_free")
       .eq("id", effectivePlanId)
       .eq("is_active", true)
       .maybeSingle();
     const plan = planRow as
-      | { id: string; name: string; price_cop_monthly: number }
+      | { id: string; name: string; price_cop_monthly: number; is_free?: boolean | null }
       | null;
     if (!plan) {
       throw new CheckoutError(404, t("planNotFound"));
     }
+    if (plan.is_free === true || plan.price_cop_monthly <= 0) {
+      throw new CheckoutError(400, t("freePlanNoCheckout"));
+    }
     const amountCop = plan.price_cop_monthly;
     const amountInCents = amountCop * 100;
 
-    // 2) Suscripción viva: si ya está `active`, no se doble-cobra.
+    // 2) Suscripción viva: si ya está `active` en un plan pago, no se
+    //    doble-cobra. Una suscripción Free activa SÍ puede hacer upgrade
+    //    a un plan pago (el cobro reemplaza el plan y abre período).
     const { data: subRow } = await db
       .from("subscriptions")
-      .select("id, status")
+      .select("id, status, plan_id")
       .eq("account_id", accountId)
       .in("status", [...LIVE_SUBSCRIPTION_STATUSES])
       .maybeSingle();
-    const liveSub = subRow as { id: string; status: string } | null;
+    const liveSub = subRow as
+      | { id: string; status: string; plan_id?: string | null }
+      | null;
     if (liveSub?.status === "active") {
-      throw new CheckoutError(409, t("alreadyActive"));
+      let liveIsFree = false;
+      if (liveSub.plan_id) {
+        const { data: livePlanRow } = await db
+          .from("plans")
+          .select("is_free")
+          .eq("id", liveSub.plan_id)
+          .maybeSingle();
+        liveIsFree =
+          (livePlanRow as { is_free?: boolean | null } | null)?.is_free === true;
+      }
+      if (!liveIsFree) {
+        throw new CheckoutError(409, t("alreadyActive"));
+      }
     }
 
     // 3) Fuente de pago: en el resume se lee SIEMPRE la que la sesión
@@ -402,6 +421,7 @@ export async function runCheckout(
       .insert({
         account_id: accountId,
         subscription_id: liveSub?.id ?? null,
+        plan_id: effectivePlanId,
         number,
         amount_cop: amountCop,
         status: "open",
@@ -473,6 +493,7 @@ export async function runCheckout(
       const { data: claimed, error: bumpError } = await db
         .from("billing_invoices")
         .update({
+          plan_id: effectivePlanId,
           amount_cop: amountCop,
           attempts: attempts + 1,
           last_attempt_at: now.toISOString(),

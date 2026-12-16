@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { allowsByok } from '@/lib/billing/subscription'
 import type { AiConfig, AiMode, EmbeddingsConfig } from './types'
 import {
   isPlatformAiEnabled,
@@ -72,8 +73,9 @@ export function buildByokEmbeddingsConfig(
 function resolveEmbeddingsFromRow(
   row: EmbeddingsRow | null,
   accountId: string,
+  allowByok: boolean,
 ): EmbeddingsResolution {
-  if (row?.embeddings_api_key) {
+  if (allowByok && row?.embeddings_api_key) {
     try {
       const apiKey = decrypt(row.embeddings_api_key)
       return {
@@ -98,14 +100,19 @@ function resolveEmbeddingsFromRow(
  * auto-reply). Returns `null` when AI is not available for the account.
  *
  * Routing (when `AI_PLATFORM_ENABLED` is on):
- *  - `ai_mode = 'byok'` with a stored API key → decrypt and use the
- *    account's own provider key.
- *  - otherwise (`ai_mode = 'platform'`, missing/empty key, or no row) →
- *    use the deployment's platform provider (`loadPlatformAiConfig`),
- *    overlaying per-account settings from the row when it exists.
+ *  - `ai_mode = 'byok'` with a stored API key AND a plan that allows
+ *    BYOK (Business) → decrypt and use the account's own provider key.
+ *  - otherwise (`ai_mode = 'platform'`, missing/empty key, no row, or
+ *    plan without BYOK) → use the deployment's platform provider
+ *    (`loadPlatformAiConfig`), overlaying per-account settings.
+ *
+ * BYOK gating (106): `account_allows_byok` is consulted fail-closed
+ * (any RPC/DB error denies BYOK). Stored BYOK keys/embeddings for a
+ * plan without BYOK are ignored and never decrypted.
  *
  * With `AI_PLATFORM_ENABLED` off/unset the legacy BYOK-only path runs
- * unchanged: no row, inactive row, or missing key → null.
+ * unchanged for BYOK-allowed plans: no row, inactive row, missing key,
+ * or plan without BYOK → null.
  *
  * Accounts with no row never get auto-reply enabled — `autoReplyEnabled`
  * defaults to false just like an unconfigured row today. `requireActive`
@@ -132,14 +139,16 @@ export async function loadAiConfig(
 
   if (error) throw error
   const row = (data ?? null) as AiConfigRow | null
+  const allowByok = await allowsByok(accountId)
 
   const platformEnabled = isPlatformAiEnabled()
   if (!platformEnabled) {
-    // Exact legacy BYOK path.
+    // Legacy BYOK-only path — gated fail-closed by plan policy.
+    if (!allowByok) return null
     if (!row) return null
     if (requireActive && !row.is_active) return null
     if (!row.api_key) return null
-    const embeddings = resolveEmbeddingsFromRow(row, accountId)
+    const embeddings = resolveEmbeddingsFromRow(row, accountId, allowByok)
     return {
       provider: row.provider,
       model: row.model,
@@ -157,10 +166,11 @@ export async function loadAiConfig(
     }
   }
 
-  const useByok = row?.ai_mode === 'byok' && Boolean(row.api_key)
+  const useByok =
+    allowByok && row?.ai_mode === 'byok' && Boolean(row.api_key)
   if (useByok && row) {
     if (requireActive && !row.is_active) return null
-    const embeddings = resolveEmbeddingsFromRow(row, accountId)
+    const embeddings = resolveEmbeddingsFromRow(row, accountId, allowByok)
     return {
       provider: row.provider,
       model: row.model,
@@ -186,7 +196,7 @@ export async function loadAiConfig(
   // the Playground still works via requireActive:false.
   if (requireActive && !isActive) return null
 
-  const embeddings = resolveEmbeddingsFromRow(row, accountId)
+  const embeddings = resolveEmbeddingsFromRow(row, accountId, allowByok)
   return {
     ...platform,
     // Per-account overlay: behaviour settings live in the row, while
@@ -224,7 +234,12 @@ export async function resolveEmbeddingsConfig(
     .eq('account_id', accountId)
     .maybeSingle()
   if (error) return { config: null, corrupt: false }
-  return resolveEmbeddingsFromRow(data as EmbeddingsRow | null, accountId)
+  const allowByok = await allowsByok(accountId)
+  return resolveEmbeddingsFromRow(
+    data as EmbeddingsRow | null,
+    accountId,
+    allowByok,
+  )
 }
 
 /**

@@ -27,11 +27,12 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | Capa | Archivo | Qué hace |
 | --- | --- | --- |
 | Schema + RPCs + seed de planes | `supabase/migrations/073_billing_saas.sql` | `plans`, `subscriptions`, `usage_counters`, `billing_invoices`, `wompi_events` |
+| Catálogo comercial vigente (106) | `supabase/migrations/106_pricing_free_seats.sql` | columnas de catálogo, seed Free/Starter/Pro/Business híbrido, `start_trial`, `account_allows_byok`, `billing_invoices.plan_id` |
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
 | Tipos y constantes | `src/lib/billing/types.ts` | enums espejo, `DUNNING_OFFSET_DAYS`, `MAX_CHARGE_ATTEMPTS` |
-| Catálogo TS | `src/lib/billing/plans.ts` | espejo del seed (validado por `plans.test.ts`) |
+| Catálogo TS | `src/lib/billing/plans.ts` | espejo del seed 106 (validado por `plans.test.ts`) |
 | Lectura de suscripción / gating | `src/lib/billing/subscription.ts`, `require-module.ts` | `getCurrentSubscription`, `hasModule`, `requireModule` |
 | Metering | `src/lib/billing/usage.ts` | `incrementUsage`, `getMonthlyUsage` |
 | Primer cobro | `src/lib/billing/checkout.ts` | `runCheckout`, numeración, activación |
@@ -41,35 +42,46 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 
 ## Modelo de datos
 
-### `plans` (catálogo, 061)
+### `plans` (catálogo, 061 + 106)
 
 | Columna | Tipo | Notas |
 | --- | --- | --- |
-| `id` | TEXT PK | `starter` \| `pro` \| `business` |
+| `id` | TEXT PK | `free` \| `starter` \| `pro` \| `business` |
 | `name` | TEXT | |
 | `price_cop_monthly` | INTEGER | pesos; Wompi `amount_in_cents` = precio × 100 |
 | `price_cop_yearly` | INTEGER | nullable |
 | `modules` | TEXT[] | `crm_ai`, `collections`, `scheduling`, `dian`, `parser` |
-| `max_agents` | INTEGER | NULL = sin límite |
+| `max_agents` | INTEGER | NULL = sin límite estático (Business se gobierna por asientos) |
 | `max_conversations_mo` | INTEGER | NULL = sin límite |
 | `is_active` | BOOLEAN | la política `plans_read_active` solo expone los activos |
 | `sort_order` | INTEGER | orden del catálogo |
+| `ai_conversations_mo` / `ai_messages_mo` / `ai_max_per_conversation` | INTEGER | límites IA (089/092/106) |
+| `is_free` | BOOLEAN NOT NULL DEFAULT false | plan gratuito (sin trial ni cobro) |
+| `allow_byok` | BOOLEAN NOT NULL DEFAULT false | BYOK permitido solo en `business` |
+| `allow_ai_packs` | BOOLEAN NOT NULL DEFAULT false | packs IA comprables (`starter`/`pro`) |
+| `trial_days` | INTEGER NOT NULL DEFAULT 0 | días de prueba (0 = sin trial) |
+| `included_seats` | INTEGER NOT NULL DEFAULT 1 | asientos incluidos en la base |
+| `extra_seat_price_cop_monthly` | INTEGER | NULL = no se venden asientos extra |
+| `extra_seat_price_cop_yearly` | INTEGER | NULL = no se venden asientos extra |
 
-Seed (migración 061, verificado en la DB local):
+Seed vigente (migración 106, expand-only/idempotente):
 
-| id | mensual | anual | módulos | agentes | conversaciones/mes | trial |
-| --- | --- | --- | --- | --- | --- | --- |
-| `starter` | 90.000 | 900.000 | `crm_ai`, `collections` | 2 | 1.000 | 15 días |
-| `pro` | 150.000 | 1.500.000 | + `scheduling` | sin límite | sin límite | 20 días |
-| `business` | 249.000 | 2.490.000 | + `dian`, `parser` | sin límite | sin límite | 20 días |
+| id | mensual | anual | módulos | usuarios | WhatsApp/mes | IA/mes | resp/conv | trial | BYOK | packs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `free` | 0 | 0 | `crm_ai` | 1 | 50 | 5 | 10 | — (active rodante) | no | no |
+| `starter` | 90.000 | 900.000 | `crm_ai`, `collections` | 2 | 200 | 30 | 10 | 15 días | no | sí |
+| `pro` | 150.000 | 1.500.000 | + `scheduling` | 5 | 500 | 100 | 10 | 20 días | no | sí |
+| `business` | 249.000 | 2.490.000 | todos | 2 incluidos + extra $69.000/mes ($690.000/año) | ilimitado | ilimitado fair-use (10.000 resp/mes) | 1–50 (default 10) | 20 días | sí | no |
 
-Precio de Business actualizado por la migración `096_business_price_249k.sql`
-(expand-only/idempotente): `price_cop_monthly = 249000`,
-`price_cop_yearly = 2490000` COP (10 meses, 2 meses gratis). El seed base de
-073 conserva los valores históricos.
+Business es híbrido: el precio base incluye `included_seats = 2`; los
+asientos adicionales se cobran a `extra_seat_price_cop_monthly/yearly`. La
+venta/facturación real de asientos y el enforcement de invitaciones llegan con
+`seat-management` (107); en este slice el checkout cobra una unidad base.
 
-Los días de trial por tier salen de `start_trial()` (061) y están espejados en
-`TRIAL_DAYS` (`src/lib/billing/plans.ts`).
+Los días de trial salen de `plans.trial_days` (usado por `start_trial()` en
+106) y están espejados en `TRIAL_DAYS` (`src/lib/billing/plans.ts`,
+`landing/lib/billing/plans.ts`). Los valores históricos de 073/089/092/096
+quedan como historia: 106 es la fuente vigente.
 
 ### `subscriptions` (061)
 
@@ -117,6 +129,7 @@ cliente final (eso es el módulo M2).
 | `id` | UUID PK | |
 | `account_id` | UUID FK | |
 | `subscription_id` | UUID FK → `subscriptions` | nullable (cuentas legacy) |
+| `plan_id` | TEXT FK → `plans` | nullable; plan destino de la invoice (fix upgrades, incluido PSE pendiente; 106) |
 | `number` | TEXT UNIQUE | clave de reconciliación con el webhook (ver [numeración](#numeración-de-facturas)) |
 | `amount_cop` | INTEGER | pesos |
 | `status` | TEXT | `open` \| `paid` \| `void` \| `failed` (app-managed, sin CHECK) |
@@ -214,6 +227,7 @@ Firmas instaladas (verificadas con `pg_get_function_identity_arguments`):
 
 ```
 public.account_has_module(target_account_id uuid, target_module text) → boolean
+public.account_allows_byok(target_account_id uuid) → boolean
 public.increment_usage(target_account_id uuid, target_metric billing_metric, amount integer) → void
 public.start_trial(target_account_id uuid, target_plan text) → uuid
 ```
@@ -265,28 +279,32 @@ order by metric;
  2026-12-01 | payment_links |    1
 ```
 
-### `start_trial` — trial por tier
+### `start_trial` — trial por tier y plan Free activo
 
-Inserta la suscripción `trialing` con 15 días (starter) o 20 (pro/business).
-La llama el trigger `on_auth_user_created_trial` (062) cuando el signup manda
-`data.plan`; un signup por invitación no manda plan y por eso no abre trial
-(si lo abriera, el data-guard de `redeem_invitation` bloquearía el canje).
+Desde 106 lee `plans.trial_days` y `plans.is_free`. Para planes pagos inserta
+la suscripción `trialing` (15 días starter, 20 días pro/business). Para
+`free` inserta una suscripción `active` rodante de 1 mes con
+`trial_ends_at = NULL` (sin trial, sin tarjeta, sin factura). La llama el
+trigger `on_auth_user_created_trial` (074) cuando el signup manda `data.plan`
+(incluido `free`); un signup por invitación no manda plan y por eso no abre
+suscripción.
 
 ```sql
 select public.start_trial('<ACCOUNT_ID>', 'pro');
+select public.start_trial('<ACCOUNT_ID>', 'free');
 ```
 
-Si la cuenta ya tiene una suscripción viva, el índice único parcial rechaza el
-segundo trial. Error real:
+Es **idempotente** desde 106: si la cuenta ya tiene una suscripción viva
+(`trialing`/`active`/`past_due`), devuelve su id sin crear otra. Un plan
+inexistente/inactivo lanza `plan desconocido: …`.
 
-```
-ERROR:  duplicate key value violates unique constraint "subscriptions_one_active_per_account"
-DETAIL:  Key (account_id)=(…) already exists.
-```
+### `account_allows_byok` — política BYOK solo Business (106)
 
-Ese error es **esperable** y el trigger lo degrada a WARNING para no romper el
-signup. Si lo ves al operar a mano, significa que la cuenta ya está suscripta:
-no insistas, mirá el caso (d) del runbook.
+`STABLE SECURITY DEFINER SET search_path = public`, solo `service_role`.
+Devuelve true únicamente si la cuenta tiene una suscripción viva (`active` o
+`trialing` no vencida) de un plan activo con `allow_byok = true` (Business).
+La app la consume vía `allowsByok()` (`src/lib/billing/subscription.ts`) con
+fail-closed: error de RPC/DB ⇒ BYOK denegado.
 
 ## Gating por módulo en la app
 
@@ -308,10 +326,13 @@ cargo recurrente lo inicia el comercio con `POST /transactions` +
 
 `runDailyBilling()` (`src/lib/billing/renewals.ts`) hace, en orden:
 
+0. **planes `is_free` se ignoran por completo** (no pasan a `past_due`, no
+   generan invoice, cobro ni notificación).
 1. trials vencidos → `past_due` + notificación.
 2. `cancel_at_period_end` vencidas → `canceled`.
 3. vencidas sin fuente tokenizada → `past_due` + notificación.
-4. vencidas con fuente → busca o crea la invoice del período nuevo y cobra (3RI).
+4. vencidas con fuente → busca o crea la invoice del período nuevo (con
+   `plan_id = sub.plan_id`) y cobra (3RI).
 5. dunning sobre esa invoice: intento inicial + reintentos en días 1/3/5.
 
 ### Endpoint
@@ -632,6 +653,45 @@ Incluye los tests estáticos de migraciones (`billing-migration.test.ts`,
 `checkout-migration.test.ts`, `byoa-migration.test.ts`), que parsean el SQL
 como texto: si tocás una migración de billing, corré esto antes de commitear.
 `pnpm typecheck` completa la verificación.
+
+
+## Pricing catalog and Free lifecycle (migration 106)
+
+- `free` is an active rolling subscription (`status = 'active'`,
+  `trial_ends_at = NULL`, 1-month period, no card/invoice). The signup page
+  defaults to Free but still lists all four plans. `start_trial` is idempotent
+  and `account_has_module` already grants `crm_ai` (only) to active Free.
+- **Checkout**: `runCheckout` rejects `free`/zero-price plans with
+  `CheckoutError 400 freePlanNoCheckout` before touching the gateway. An active
+  Free subscription **can** upgrade to a paid plan (active paid still returns
+  409). Invoices store `plan_id`; the Wompi webhook applies
+  `invoice.plan_id ?? sub.plan_id` on activation, fixing pending PSE upgrades.
+- **Cron**: `runDailyBilling` skips `is_free` plans (no charges, invoices,
+  past_due or notifications).
+- **BYOK**: only `business` (`plans.allow_byok = true`). Server-side:
+  `POST /api/ai/config` rejects BYOK mode or any BYOK field (`provider`,
+  `model`, `base_url`, `api_key`, `embeddings_api_key`, `embedding_model`,
+  `embedding_dims`) with 403 `byok_not_allowed` for Free/Starter/Pro/no plan;
+  platform mode still works and clears stored BYOK columns. `GET /api/ai/config`
+  exposes `allow_byok` and masks a stored BYOK row as `ai_mode: 'platform'`.
+  `POST /api/ai/test` returns 403 for plans without BYOK before decrypting any
+  key. Runtime `loadAiConfig`/`resolveEmbeddingsConfig` consult
+  `account_allows_byok` (fail-closed) and ignore stored BYOK chat/embeddings
+  when disallowed, using platform config instead (or `null` if platform is
+  off). UI hides BYOK controls and shows the included-AI note for non-Business.
+- **AI packs**: `plans.allow_ai_packs` gates `GET /api/billing/addons` and
+  add-on checkout. Starter/Pro are eligible; Free and Business are blocked
+  (`packs_not_allowed` / `business_unlimited`). Pack expiry semantics are
+  unchanged in this slice (1-month-from-purchase term lands in `ai-pack-term`).
+- **Out of scope here** (follow-up changes): `subscriptions.seats` and seat
+  purchase UI (`seat-management` 107), paid→Free downgrade member removal,
+  single-session (108), conversation over-limit send blocking (109), pack
+  expiry semantics (110).
+- **Rollback**: migration is expand-only. App rollback is safe (older code
+  ignores the new columns). To disable Free operationally:
+  `UPDATE plans SET is_active = false WHERE id = 'free';` and review any active
+  Free subscriptions or pending invoices carrying `plan_id`. Restoring previous
+  tier limits is an explicit `UPDATE plans` (never silently drop columns).
 
 ## Relacionado
 

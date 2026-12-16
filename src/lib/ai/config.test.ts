@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+const h = vi.hoisted(() => ({ allowByok: true }))
+
 // decrypt is identity in tests so we don't depend on real ciphertext.
 vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: (v: string) => `plain:${v}`,
+}))
+
+vi.mock('@/lib/billing/subscription', () => ({
+  allowsByok: async () => h.allowByok,
 }))
 
 import { loadAiConfig, resolveEmbeddingsConfig } from './config'
@@ -56,6 +62,7 @@ const PLATFORM_ENV_KEYS = [
 ]
 
 beforeEach(() => {
+  h.allowByok = true
   for (const key of PLATFORM_ENV_KEYS) delete process.env[key]
 })
 
@@ -449,5 +456,78 @@ describe('resolveEmbeddingsConfig', () => {
     spy.mockRestore()
     vi.doUnmock('@/lib/whatsapp/encryption')
     vi.resetModules()
+  })
+})
+
+
+describe('loadAiConfig BYOK gating (plan without BYOK)', () => {
+  it('ignores a stored BYOK row and uses platform when allow_byok is false', async () => {
+    h.allowByok = false
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const config = await loadAiConfig(
+      dbReturning({
+        ...ROW,
+        ai_mode: 'byok',
+        provider: 'openai',
+        model: 'gpt-x',
+        api_key: 'enc-key',
+        embeddings_api_key: 'enc-emb',
+        is_active: true,
+        system_prompt: 'ctx',
+      }),
+      'acct',
+    )
+    expect(config).not.toBeNull()
+    expect(config!.source).toBe('platform')
+    expect(config!.apiKey).toBe('nan-key')
+    expect(config!.model).toBe('deepseek-v4-flash')
+    expect(config!.embeddingsApiKey).toBe('nan-key')
+    expect(config!.systemPrompt).toBe('ctx')
+  })
+
+  it('returns null when BYOK is disallowed and platform AI is off (ignores stored key)', async () => {
+    h.allowByok = false
+    const config = await loadAiConfig(
+      dbReturning({ ...ROW, ai_mode: 'byok', api_key: 'enc-key', is_active: true }),
+      'acct',
+    )
+    expect(config).toBeNull()
+  })
+
+  it('ignores stored BYOK embeddings and falls back to platform embeddings', async () => {
+    h.allowByok = false
+    process.env.AI_PLATFORM_ENABLED = 'true'
+    process.env.NAN_API_KEY = 'nan-key'
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'enc-emb',
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res).toEqual({
+      corrupt: false,
+      config: {
+        baseUrl: 'https://api.nan.builders/v1',
+        apiKey: 'nan-key',
+        model: 'qwen3-embedding',
+        dimensions: 4096,
+      },
+    })
+  })
+
+  it('does not decrypt or use stored embeddings when BYOK disallowed and platform off', async () => {
+    h.allowByok = false
+    const res = await resolveEmbeddingsConfig(
+      dbReturning({
+        embeddings_api_key: 'enc-emb',
+        embedding_model: null,
+        embedding_dims: null,
+      }),
+      'acct',
+    )
+    expect(res).toEqual({ corrupt: false, config: null })
   })
 })

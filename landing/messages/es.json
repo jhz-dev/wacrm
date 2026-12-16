@@ -60,7 +60,7 @@
     },
     "pricing": {
       "title": "Precios claros, en pesos",
-      "subtitle": "Elige tu plan y empieza tu prueba gratis. Puedes cambiar de plan cuando quieras.",
+      "subtitle": "Elige tu plan: gratis para siempre o prueba gratis de 15 a 20 días. Puedes cambiar de plan cuando quieras.",
       "perMonth": "/mes",
       "yearlyNote": "o {price} al año",
       "trialNote": "{days} días de prueba gratis",
@@ -89,17 +89,27 @@
       },
       "faq": {
         "title": "Preguntas frecuentes",
-        "q1": "¿Puedo cambiar de plan cuando quiera?",
-        "a1": "Sí. Elige Starter, Pro o Business y cambia de plan cuando lo necesites; los módulos y límites incluidos se ajustan al plan que elijas.",
+        "q1": "¿Qué planes ofrece Chatteo y puedo cambiar cuando quiera?",
+        "a1": "Chatteo tiene 4 planes: Free (gratis para siempre), Starter, Pro y Business. Puedes cambiar de plan cuando lo necesites; los módulos y límites incluidos se ajustan al plan que elijas.",
         "q2": "¿La prueba gratis pide tarjeta de crédito?",
-        "a2": "No. La prueba gratis dura 15 días en Starter y 20 días en Pro y Business, sin tarjeta de crédito, y puedes cancelar cuando quieras.",
+        "a2": "No. El plan Free es gratis para siempre y no requiere tarjeta ni prueba. Los planes pagos tienen prueba gratis de 15 días en Starter y 20 días en Pro y Business, sin tarjeta de crédito, y puedes cancelar cuando quieras.",
         "q3": "¿Qué es una conversación con IA?",
         "a3": "Es una conversación distinta en la que la IA envía al menos una respuesta a tu cliente durante el mes. Se cuenta aparte de las conversaciones de WhatsApp incluidas en tu plan.",
         "q4": "¿Qué significa uso razonable en Business?",
-        "a4": "Significa que puedes tener conversaciones con IA sin un tope mensual publicado, siempre que el uso sea normal para operar tu negocio. Aplicamos límites técnicos internos para evitar abusos y proteger el servicio."
+        "a4": "Significa que puedes tener conversaciones con IA sin un tope mensual publicado, siempre que el uso sea normal para operar tu negocio. Aplicamos límites técnicos internos para evitar abusos y proteger el servicio.",
+        "q5": "¿Puedo usar mi propia clave de IA (BYOK)?",
+        "a5": "BYOK está disponible solo en el plan Business. En Free, Starter y Pro la IA de Chatteo está incluida en el plan, sin necesidad de configurar claves propias."
       },
       "cta": "Empezar prueba gratis",
-      "featured": "Más popular"
+      "featured": "Más popular",
+      "freePrice": "Gratis",
+      "freeForever": "Gratis para siempre",
+      "businessMonthlyNote": "incluye {included} usuarios · usuario adicional {extra}/mes",
+      "businessYearlyNote": "{price}/año incluye {included} usuarios · adicional {extra}/año",
+      "seatsIncludedWithExtra": "{included} usuarios incluidos · adicional {extra}/mes",
+      "byokIncluded": "Tu propia clave de IA (BYOK)",
+      "byokBusinessOnly": "BYOK (tu propia clave de IA) está disponible solo en el plan Business.",
+      "seatsValueOne": "1 usuario del equipo"
     },
     "modules": {
       "crm_ai": "CRM con IA conversacional",

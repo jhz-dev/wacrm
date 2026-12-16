@@ -60,7 +60,7 @@
     },
     "pricing": {
       "title": "명확한 페소 가격",
-      "subtitle": "플랜을 선택하고 무료 체험을 시작하세요. 플랜은 언제든 변경할 수 있습니다.",
+      "subtitle": "영원히 무료 또는 15~20일 무료 체험 중 선택하세요. 언제든지 요금제를 변경할 수 있습니다.",
       "perMonth": "/월",
       "yearlyNote": "또는 연 {price}",
       "trialNote": "{days}일 무료 체험",
@@ -89,17 +89,27 @@
       },
       "faq": {
         "title": "자주 묻는 질문",
-        "q1": "플랜은 언제든 변경할 수 있나요?",
-        "a1": "네. Starter, Pro, Business 중 선택하고 필요할 때 플랜을 변경하세요. 선택한 플랜에 따라 포함 모듈과 한도가 조정됩니다.",
+        "q1": "Chatteo는 어떤 요금제를 제공하며 언제든 변경할 수 있나요?",
+        "a1": "Chatteo는 Free(영원히 무료), Starter, Pro, Business 4가지 요금제를 제공합니다. 필요할 때 언제든 변경할 수 있으며 포함된 모듈과 한도가 선택한 요금제에 맞게 조정됩니다.",
         "q2": "무료 체험에 신용카드가 필요한가요?",
-        "a2": "아니요. 무료 체험은 Starter 15일, Pro와 Business 20일이며 신용카드가 필요 없고 언제든 해지할 수 있습니다.",
+        "a2": "아니요. Free 요금제는 영원히 무료이며 카드나 체험이 필요 없습니다. 유료 요금제는 Starter 15일, Pro 및 Business 20일 무료 체험이 제공되며 신용카드 없이 언제든 취소할 수 있습니다.",
         "q3": "AI 대화란 무엇인가요?",
         "a3": "해당 월 동안 AI가 고객에게 최소 한 번 응답한 서로 다른 대화입니다. 플랜에 포함된 WhatsApp 대화와는 별도로 계산됩니다.",
         "q4": "Business의 공정 사용은 무슨 뜻인가요?",
-        "a4": "비즈니스 운영에 일반적인 범위에서 AI 대화를 월 공개 한도 없이 사용할 수 있다는 뜻입니다. 남용을 방지하고 서비스를 보호하기 위해 내부 기술 한도를 적용합니다."
+        "a4": "비즈니스 운영에 일반적인 범위에서 AI 대화를 월 공개 한도 없이 사용할 수 있다는 뜻입니다. 남용을 방지하고 서비스를 보호하기 위해 내부 기술 한도를 적용합니다.",
+        "q5": "자체 AI 키(BYOK)를 사용할 수 있나요?",
+        "a5": "BYOK는 Business 요금제에서만 사용할 수 있습니다. Free, Starter, Pro에서는 자체 키를 설정할 필요 없이 Chatteo AI가 요금제에 포함됩니다."
       },
       "cta": "무료 체험 시작",
-      "featured": "가장 인기"
+      "featured": "가장 인기",
+      "freePrice": "무료",
+      "freeForever": "영원히 무료",
+      "businessMonthlyNote": "{included}명 사용자 포함 · 추가 사용자 {extra}/월",
+      "businessYearlyNote": "{price}/년 {included}명 사용자 포함 · 추가 {extra}/년",
+      "seatsIncludedWithExtra": "{included}명 사용자 포함 · 추가 {extra}/월",
+      "byokIncluded": "자체 AI 키(BYOK)",
+      "byokBusinessOnly": "BYOK(자체 AI 키)는 Business 요금제에서만 사용할 수 있습니다.",
+      "seatsValueOne": "팀 사용자 1명"
     },
     "modules": {
       "crm_ai": "대화형 AI CRM",

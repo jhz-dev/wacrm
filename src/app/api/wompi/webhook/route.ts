@@ -70,6 +70,7 @@ interface InvoiceRow {
   number: string | null;
   account_id: string;
   subscription_id: string | null;
+  plan_id: string | null;
   status: string;
   period_start: string;
   period_end: string;
@@ -364,7 +365,7 @@ async function processTransaction(
   const { data: invoice } = await db
     .from("billing_invoices")
     .select(
-      "id, number, account_id, subscription_id, status, period_start, period_end",
+      "id, number, account_id, subscription_id, plan_id, status, period_start, period_end",
     )
     .eq("number", reference)
     .maybeSingle();
@@ -457,20 +458,28 @@ async function activateSubscription(invoice: InvoiceRow, db: Db): Promise<void> 
     return;
   }
 
-  // Guarda de estado: ya activa con este mismo período → no-op.
+  // Plan destino: la invoice manda cuando lo trae (upgrades, incluido
+  // PSE pendiente que se acredita después); legacy cae al plan actual.
+  const targetPlanId =
+    invoice.plan_id ?? (typeof sub.plan_id === "string" ? sub.plan_id : null);
+
+  // Guarda de estado: ya activa con este mismo período y plan → no-op.
   if (
     sub.status === "active" &&
-    sub.current_period_end === invoice.period_end
+    sub.current_period_end === invoice.period_end &&
+    (targetPlanId === null || sub.plan_id === targetPlanId)
   ) {
     return;
   }
 
+  const patch: Record<string, unknown> = {
+    status: "active",
+    current_period_start: invoice.period_start,
+    current_period_end: invoice.period_end,
+  };
+  if (targetPlanId) patch.plan_id = targetPlanId;
   await db
     .from("subscriptions")
-    .update({
-      status: "active",
-      current_period_start: invoice.period_start,
-      current_period_end: invoice.period_end,
-    })
+    .update(patch)
     .eq("id", String(sub.id));
 }

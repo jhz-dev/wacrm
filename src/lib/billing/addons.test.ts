@@ -20,7 +20,8 @@ const starterPlan = {
   ai_conversations_mo: 30,
   ai_max_per_conversation: 10,
   ai_messages_mo: null,
-  max_conversations_mo: 1000,
+  max_conversations_mo: 200,
+  allow_ai_packs: true,
 };
 
 function baseTables(overrides: Partial<TableMap> = {}): TableMap {
@@ -181,6 +182,7 @@ describe("checkAddonEligibility", () => {
           name: "Business",
           ai_conversations_mo: null,
           ai_messages_mo: 10000,
+          allow_ai_packs: false,
         },
       ],
     });
@@ -206,6 +208,32 @@ describe("checkAddonEligibility", () => {
       NOW,
     );
     expect(res).toMatchObject({ eligible: false, reason: "no_ai_module" });
+  });
+
+  it("Free / allow_ai_packs false → packs_not_allowed", async () => {
+    const tables = baseTables({
+      plans: [
+        {
+          ...starterPlan,
+          id: "free",
+          name: "Free",
+          modules: ["crm_ai"],
+          max_conversations_mo: 50,
+          ai_conversations_mo: 5,
+          allow_ai_packs: false,
+        },
+      ],
+    });
+    tables.subscriptions[0] = { ...tables.subscriptions[0], plan_id: "free" };
+    const res = await checkAddonEligibility(
+      createFakeDb(tables) as never,
+      "acc-1",
+      NOW,
+    );
+    expect(res).toMatchObject({
+      eligible: false,
+      reason: "packs_not_allowed",
+    });
   });
 
   it("is cross-tenant: account B has no subscription for account A's rows", async () => {
@@ -331,7 +359,7 @@ describe("listRemainingAddonPacks / getAddonsStatus", () => {
 
   it("reports business_unlimited / no_live_subscription / no_ai_module reasons", async () => {
     const business = baseTables({
-      plans: [{ ...starterPlan, id: "business", name: "Business", ai_conversations_mo: null }],
+      plans: [{ ...starterPlan, id: "business", name: "Business", ai_conversations_mo: null, allow_ai_packs: false }],
     });
     business.subscriptions[0] = { ...business.subscriptions[0], plan_id: "business" };
     const b = await getAddonsStatus(createFakeDb(business) as never, "acc-1", {

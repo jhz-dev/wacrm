@@ -70,11 +70,23 @@ describe("SignupPage — selector de plan (F4: hydration-safe)", () => {
     expect(html).not.toContain("COP 249,000");
   });
 
-  it("mantiene el copy del selector (planLabel + trial por tier)", () => {
+  it("mantiene el copy del selector con 4 planes (Free preseleccionado por defecto)", () => {
     const html = renderSignup();
     expect(html).toContain(esMessages.SignupPage.planLabel);
-    // trialDaysNote con los días del tier Starter (15) — el preseleccionado.
+    expect(html).toContain("Free");
+    expect(html).toContain("Starter");
+    expect(html).toContain("Pro");
+    expect(html).toContain("Business");
+    expect(html).toContain(esMessages.SignupPage.freePrice);
+    expect(html).toContain(esMessages.SignupPage.freeForever);
     expect(html).toContain("15 días de prueba gratis");
+    expect(html).toContain("20 días de prueba gratis");
     expect(html).toContain(esMessages.Billing.settings.perMonth);
+    // 4 botones de plan y el preseleccionado es Free (aria-pressed=true).
+    expect(html.match(/aria-pressed="(true|false)"/g)).toHaveLength(4);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    const freeIdx = html.indexOf(">Free</span>");
+    expect(freeIdx).toBeGreaterThan(-1);
+    expect(html.indexOf('aria-pressed="true"')).toBeLessThan(freeIdx);
   });
 });

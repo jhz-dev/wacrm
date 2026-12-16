@@ -6,6 +6,7 @@ import { validateAiCredentials } from '@/lib/ai/validate'
 import { AiError, type AiProvider } from '@/lib/ai/types'
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible'
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key'
+import { getAiPlanQuota } from '@/lib/ai/quota'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -29,6 +30,16 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: t('common.invalidRequestBody') }, { status: 400 })
+    }
+
+    // BYOK test endpoint is Business-only (106): reject before validating
+    // or decrypting any key material.
+    const planQuota = await getAiPlanQuota(supabase, accountId)
+    if (planQuota.allow_byok !== true) {
+      return NextResponse.json(
+        { error: t('ai.byokNotAllowed'), code: 'byok_not_allowed' },
+        { status: 403 },
+      )
     }
 
     const provider = body.provider as AiProvider
