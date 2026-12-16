@@ -48,6 +48,13 @@ export interface Plan {
   maxAgents: number | null;
   /** NULL = sin límite. */
   maxConversationsMo: number | null;
+  /** Conversaciones distintas con IA por mes. NULL = ilimitado (Business). */
+  aiConversationsMo: number | null;
+  /** Respuestas salientes del bot por mes. NULL en Starter/Pro (tope derivado);
+   *  Business = 10000 fair-use interno, no publicado en la landing. */
+  aiMessagesMo: number | null;
+  /** Tope de respuestas del bot por conversación (default por plan). */
+  aiMaxPerConversation: number | null;
   /** D3: 15 días Starter, 20 días Pro/Business. */
   trialDays: number;
 }

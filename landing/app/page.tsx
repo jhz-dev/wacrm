@@ -4,7 +4,9 @@ import { getTranslations } from 'next-intl/server';
 import { LandingCta } from '@/components/marketing/landing-cta';
 import { LandingHero } from '@/components/marketing/landing-hero';
 import { LandingHowItWorks } from '@/components/marketing/landing-how-it-works';
+import { LandingPricing } from '@/components/marketing/landing-pricing';
 import { LandingValueProps } from '@/components/marketing/landing-value-props';
+import { loadPublicPricingTiers } from '@/lib/marketing/pricing-server';
 import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 
 // ============================================================
@@ -12,12 +14,19 @@ import { OG_LOCALE, SITE_NAME, canonicalUrl } from '@/lib/marketing/seo';
 //
 // Accesible sin sesión (el middleware no protege `/` ni
 // `/pricing`): hero con la visión y la conversación ilustrativa,
-// los 3 bloques de valor, los 3 pasos de cómo funciona y la banda
-// de CTA al signup. Los usuarios con sesión igual la ven —
-// su casa sigue siendo /dashboard, y agregar un redirect por
-// sesión acá solo sumaría una llamada a Supabase en la ruta más
-// pública del sitio.
+// los 3 bloques de valor, los 3 pasos de cómo funciona, la sección
+// de precios (tiers leídos de Supabase vía ISR con fallback al
+// catálogo espejo, enlaza a /pricing) y la banda de CTA al signup.
+// Los usuarios con sesión igual la ven — su casa sigue siendo
+// /dashboard, y agregar un redirect por sesión acá solo sumaría una
+// llamada a Supabase en la ruta más pública del sitio.
+//
+// ISR: la sección de precios se regenera cada 5 min (mismo
+// revalidate que el layout y /pricing), así un cambio en `plans` se
+// ve sin rebuild.
 // ============================================================
+
+export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Marketing');
@@ -49,12 +58,15 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const tiers = await loadPublicPricingTiers();
+
   return (
     <>
       <LandingHero />
       <LandingValueProps />
       <LandingHowItWorks />
+      <LandingPricing tiers={tiers} />
       <LandingCta />
     </>
   );

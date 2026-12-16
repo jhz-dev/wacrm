@@ -5,9 +5,10 @@
 //
 // La página es pública y sin auth: cualquier basura que traiga la
 // tabla (ids desconocidos, precios malformed, módulos fuera del
-// enum) se filtra acá, no en el render. El catálogo TS (PLANS,
-// espejo testeado del seed 061) sirve de fallback cuando la DB no
-// responde — catalogTiers() lo expone como PricingTier[].
+// enum, límites IA no numéricos) se filtra acá, no en el render. El
+// catálogo TS (PLANS, espejo testeado de los seeds 061/089/092)
+// sirve de fallback cuando la DB no responde — catalogTiers() lo
+// expone como PricingTier[].
 // ============================================================
 import { describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +23,7 @@ import {
   type PlanRowsSource,
 } from './pricing';
 
-/** Fila base válida (réplica del seed 061, plan starter). */
+/** Fila base válida (réplica de los seeds 061/089/092, plan starter). */
 function starterRow(overrides: Partial<PlanRow> = {}): PlanRow {
   return {
     id: 'starter',
@@ -32,6 +33,9 @@ function starterRow(overrides: Partial<PlanRow> = {}): PlanRow {
     modules: ['crm_ai', 'collections'],
     max_agents: 2,
     max_conversations_mo: 1_000,
+    ai_conversations_mo: 30,
+    ai_messages_mo: null,
+    ai_max_per_conversation: 10,
     sort_order: 1,
     ...overrides,
   };
@@ -48,9 +52,53 @@ describe('toPricingTier', () => {
       modules: ['crm_ai', 'collections'],
       maxAgents: 2,
       maxConversationsMo: 1_000,
+      aiConversationsMo: 30,
+      aiMessagesMo: null,
+      aiMaxPerConversation: 10,
       trialDays: TRIAL_DAYS.starter,
       sortOrder: 1,
     });
+  });
+
+  it('mapea los límites de IA del plan (conversaciones, mensajes internos, respuestas)', () => {
+    const pro = toPricingTier(
+      starterRow({
+        id: 'pro',
+        name: 'Pro',
+        ai_conversations_mo: 100,
+        ai_messages_mo: null,
+        ai_max_per_conversation: 10,
+      })
+    );
+    expect(pro?.aiConversationsMo).toBe(100);
+    expect(pro?.aiMessagesMo).toBeNull();
+    expect(pro?.aiMaxPerConversation).toBe(10);
+
+    const business = toPricingTier(
+      starterRow({
+        id: 'business',
+        name: 'Business',
+        ai_conversations_mo: null,
+        ai_messages_mo: 10_000,
+        ai_max_per_conversation: 10,
+      })
+    );
+    expect(business?.aiConversationsMo).toBeNull();
+    expect(business?.aiMessagesMo).toBe(10_000);
+    expect(business?.aiMaxPerConversation).toBe(10);
+  });
+
+  it('normaliza campos de IA no numéricos o ausentes a null', () => {
+    const tier = toPricingTier(
+      starterRow({
+        ai_conversations_mo: '30' as unknown as number,
+        ai_messages_mo: Number.NaN,
+        ai_max_per_conversation: undefined as unknown as number,
+      })
+    );
+    expect(tier?.aiConversationsMo).toBeNull();
+    expect(tier?.aiMessagesMo).toBeNull();
+    expect(tier?.aiMaxPerConversation).toBeNull();
   });
 
   it.each([
@@ -148,8 +196,28 @@ describe('catalogTiers (fallback sin DB)', () => {
       expect(tier.priceCopMonthly).toBe(plan?.priceCopMonthly);
       expect(tier.priceCopYearly).toBe(plan?.priceCopYearly);
       expect(tier.modules).toEqual(plan?.modules);
+      expect(tier.maxAgents).toBe(plan?.maxAgents);
+      expect(tier.maxConversationsMo).toBe(plan?.maxConversationsMo);
+      expect(tier.aiConversationsMo).toBe(plan?.aiConversationsMo);
+      expect(tier.aiMessagesMo).toBe(plan?.aiMessagesMo);
+      expect(tier.aiMaxPerConversation).toBe(plan?.aiMaxPerConversation);
       expect(tier.trialDays).toBe(TRIAL_DAYS[tier.id]);
     }
+  });
+
+  it('incluye los límites IA de los planes aprobados (30/10, 100/10, null/10)', () => {
+    expect(
+      catalogTiers().map((t) => [
+        t.id,
+        t.aiConversationsMo,
+        t.aiMessagesMo,
+        t.aiMaxPerConversation,
+      ])
+    ).toEqual([
+      ['starter', 30, null, 10],
+      ['pro', 100, null, 10],
+      ['business', null, 10_000, 10],
+    ]);
   });
 });
 
@@ -187,6 +255,18 @@ describe('loadPricingTiers (comportamiento de la carga de /pricing)', () => {
     expect(tiers).toHaveLength(1);
     expect(tiers[0].name).toBe('Starter DB');
     expect(tiers[0].priceCopMonthly).toBe(95_000);
+  });
+
+  it('DB ok con límites IA override → respeta los valores de la DB', async () => {
+    const dbRow = starterRow({
+      ai_conversations_mo: 45,
+      ai_messages_mo: 500,
+      ai_max_per_conversation: 7,
+    });
+    const tiers = await loadPricingTiers(okSource([dbRow]));
+    expect(tiers[0].aiConversationsMo).toBe(45);
+    expect(tiers[0].aiMessagesMo).toBe(500);
+    expect(tiers[0].aiMaxPerConversation).toBe(7);
   });
 
   it('DB error → catálogo espejo (y lo loggea)', async () => {
@@ -296,6 +376,9 @@ describe('planRowsSource (adaptador del cliente anon)', () => {
     expect(result.rows).toEqual([starterRow()]);
     expect(calls[0]).toBe('from(plans)');
     expect(calls[1]).toContain('price_cop_monthly');
+    expect(calls[1]).toContain('ai_conversations_mo');
+    expect(calls[1]).toContain('ai_messages_mo');
+    expect(calls[1]).toContain('ai_max_per_conversation');
     expect(calls).toContain('eq(is_active,true)');
     expect(calls).toContain('order(sort_order)');
   });

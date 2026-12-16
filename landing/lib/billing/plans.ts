@@ -1,17 +1,16 @@
 // ============================================================
 // Catálogo de planes — espejo del src/lib/billing/plans.ts del app
-// (que a su vez espeja el seed de la migración 061).
+// (que a su vez espeja el seed de las migraciones 061/089/092).
 //
-// En la landing este catálogo es el FALLBACK de /pricing cuando el
-// build no tiene env de Supabase (o la consulta falla): la página
-// pública nunca debe verse vacía. Los números NO se cambian acá:
-// la fuente de verdad es la tabla `plans` (migración 061) y el
-// catálogo del app; plans.test.ts fija estos valores para que un
-// cambio accidental en cualquiera de los dos espejos falle en CI.
+// En la landing este catálogo es el FALLBACK de /pricing y de la
+// sección de precios de la home cuando Supabase no responde o no hay
+// env (ver lib/marketing/pricing.ts): la página pública nunca debe
+// verse vacía. Los números NO se cambian acá: la fuente de verdad es
+// la tabla `plans` y el catálogo del app; plans.test.ts fija estos
+// valores para que cualquier drift falle en CI.
 //
-// ⚠ El build del landing hornea estos precios en el HTML estático:
-// cambiar precios en la DB requiere REBUILD + redeploy del landing
-// (ver landing/README.md).
+// ISR: un cambio en la tabla `plans` se refleja en ≤5 min sin rebuild
+// (revalidate=300 en layout, home y /pricing; ver landing/README.md).
 // ============================================================
 
 import { isPlanId, type Plan, type PlanId } from "./types";
@@ -32,6 +31,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections"],
     maxAgents: 2,
     maxConversationsMo: 1_000,
+    aiConversationsMo: 30,
+    aiMessagesMo: null,
+    aiMaxPerConversation: 10,
     trialDays: TRIAL_DAYS.starter,
   },
   {
@@ -42,6 +44,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections", "scheduling"],
     maxAgents: null,
     maxConversationsMo: null,
+    aiConversationsMo: 100,
+    aiMessagesMo: null,
+    aiMaxPerConversation: 10,
     trialDays: TRIAL_DAYS.pro,
   },
   {
@@ -52,6 +57,9 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
     maxAgents: null,
     maxConversationsMo: null,
+    aiConversationsMo: null,
+    aiMessagesMo: 10_000,
+    aiMaxPerConversation: 10,
     trialDays: TRIAL_DAYS.business,
   },
 ];
