@@ -5,7 +5,11 @@
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `SCHEDULING_ENABLED` | no (default on) | Global kill switch. `false`/`0` disables dashboard, AI tools, cron and portal writes. |
-| `SCHEDULING_GOOGLE_SYNC_ENABLED` | no (default off) | S5 Google Calendar sync flag. |
+| `SCHEDULING_GOOGLE_SYNC_ENABLED` | no (default off) | S5 Google Calendar sync kill switch (default off, fail-closed). Enables connect/callback/disconnect/webhook + cron calendar sync. |
+| `GOOGLE_CLIENT_ID` | yes for Google sync | Google OAuth 2.0 Web client id. Empty placeholder in `.env.example`. |
+| `GOOGLE_CLIENT_SECRET` | yes for Google sync | Google OAuth 2.0 Web client secret. Empty placeholder in `.env.example`. |
+| `GOOGLE_OAUTH_REDIRECT_URI` | optional | Explicit OAuth callback URL. Defaults to `${NEXT_PUBLIC_SITE_URL}/api/scheduling/calendar/google/callback`. |
+| `GOOGLE_CALENDAR_API_BASE` | optional | Calendar API base URL override (defaults to official `https://www.googleapis.com/calendar/v3`; tests/proxy only). |
 | `SCHEDULING_DEPOSITS_ENABLED` | no (default off) | S6 Wompi deposits flag. |
 | `SCHEDULING_PORTAL_SECRET` | yes for portal | Signs `/b/<token>` and `/api/portal/*` HMAC tokens. 32+ random bytes (`openssl rand -hex 32`). Missing/empty fails closed: no portal links are generated and portal APIs return 503. Rotating it invalidates previously sent links. |
 | `SCHEDULING_CRON_SECRET` | yes for cron | Shared secret for `GET /api/scheduling/cron` via `x-cron-secret`. Falls back to `AUTOMATION_CRON_SECRET` when unset. |
@@ -17,7 +21,8 @@ Never commit real values; `.env.example` only documents placeholders.
 
 - `097_scheduling_core.sql` (S1): tables, exclusion constraint, RLS/grants, booking RPCs.
 - `098_scheduling_reminders_portal.sql` (S4): widens `appointment_reminders.status` with terminal `failed` for exhausted reminder retries. Expand-only/idempotent, no new tables (portal tokens are stateless; portal actions audit in `appointment_events` with `actor_type='portal'`).
-- S5 Google Calendar / S6 deposits will use later migration numbers.
+- `099_scheduling_google_calendar.sql` (S5): adds `calendar_integrations` (encrypted access/refresh tokens, status, calendar id, watch channel/resource/expiration + token hash, sync token, last sync/error) and `calendar_busy_blocks` (ranges only, unique per integration+event), same-account triggers, RLS/column-level grants (authenticated can read safe integration columns and busy ranges; tokens/sync/watch secrets are not selectable; writes service_role only), and redeclares `redeem_invitation` to guard both tables. Expand-only/idempotent.
+- S6 deposits will use a later migration number.
 
 ## Cron pinger
 
@@ -54,7 +59,41 @@ Each run is idempotent/concurrent-safe:
    - **Outside 24h**: only sends the account's configured `reminder_template_name` if a local `message_templates` row exists with `category='Utility'` and `status='APPROVED'`. Otherwise marks the reminder `skipped` with `error='no_template_outside_window'` and never attempts freeform.
 5. Failures retry with bounded backoff (5 min, then 10 min; max 3 attempts). After the 3rd failure the row becomes `failed` with the sanitized error code and a `reminder_failed` event.
 
+When `SCHEDULING_GOOGLE_SYNC_ENABLED=true`, each cron run also:
+
+6. Processes due `appointment_events` outbox rows (`booked`/`rescheduled`/`cancelled`) with an atomic claim/lease: creates, patches or deletes the Google event, stores `external_event_id`, marks `calendar_synced` or retries with exponential backoff (1m, 2m, 4m, 8m; max 5 attempts → `failed`). Auth failures mark the integration `needs_reauth`. Google failures never revert the appointment. `calendar_synced`/`calendar_failed` count successful/failed calendar operations (outbox pushes + busy pulls).
+7. Pulls busy blocks for connected integrations that were never synced, have `sync_requested_at` (webhook push signal), or are older than 5 minutes. Incremental `events.list` uses `syncToken`; `410 Gone` triggers a full bounded resync (±1/90 days). Own mirror events (`extendedProperties.private.chatteoAppointmentId`/`chatteoAccountId` or known external event ids) and transparent/cancelled events are excluded. Only time ranges are stored (never titles/descriptions/attendees).
+8. Renews Google watch channels expiring within 24h when `NEXT_PUBLIC_SITE_URL` provides a public webhook URL.
+
+Fail-closed: an integration in `needs_reauth`/`error`, or `connected` with `last_synced_at` null/stale (>15 min), blocks availability and RPC slot validation with `calendar_unavailable`. `revoked`/`disconnected` integrations don't block and are ignored. Without any integration the staff operates normally.
+
 Logs include only account/appointment/reminder ids and error codes — never message text, notes, phone numbers or portal tokens.
+
+## Google Calendar sync (S5)
+
+Feature flag `SCHEDULING_GOOGLE_SYNC_ENABLED` defaults **off** (fail-closed) until the Google OAuth app is verified. While off, connect/callback/disconnect/webhook return an error and the settings Calendars tab shows a disabled notice; cron calendar work is skipped.
+
+### OAuth app setup
+1. In Google Cloud Console create an OAuth 2.0 Client ID (Web application) and enable the Google Calendar API.
+2. Add the authorized redirect URI `${NEXT_PUBLIC_SITE_URL}/api/scheduling/calendar/google/callback` (or the explicit `GOOGLE_OAUTH_REDIRECT_URI`).
+3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, a strong `ENCRYPTION_KEY` (used for AES-256-GCM token encryption and OAuth state HMAC), and `NEXT_PUBLIC_SITE_URL`.
+4. Because `calendar.events`/`calendar.freebusy` are sensitive scopes, complete Google OAuth verification (privacy policy, demo, verified domain; 1–3 weeks lead time). Until verified, only test users (cap ~100) can connect.
+5. Enable `SCHEDULING_GOOGLE_SYNC_ENABLED=true` when ready.
+
+### Flow and endpoints
+- UI: Admin → Settings → Scheduling → **Calendars** tab (feature-flag + module gated) shows one card per staff member: status (`connected`, `needs_reauth`, `error`, `revoked`), account email, last sync/error, connect/reconnect link and disconnect button. `needs_reauth`/`error` shows a warning.
+- `GET /api/scheduling/calendar/google/connect?staff_id=<uuid>[&calendar_id=primary]` (admin + module + flag + rate limit): validates staff belongs to the session account, signs a 10-minute HMAC OAuth state bound to account+staff+user (+ optional calendar id), creates a PKCE S256 verifier in an HttpOnly SameSite=Lax cookie, redirects to Google with `access_type=offline`, `prompt=consent`, `include_granted_scopes=true`, minimal scopes (`calendar.events`, `calendar.freebusy`, `openid`, `email`).
+- `GET /api/scheduling/calendar/google/callback` (admin + module + flag + rate limit): unauthenticated browsers are safely redirected to login; invalid/tampered/expired state → 400; cross-account/cross-user state → 403; provider denial/missing code/verifier/exchange failure → safe redirect to `/settings/scheduling?calendar=error&reason=...`. On success exchanges code+PKCE, encrypts access/refresh tokens with AES-256-GCM, upserts `calendar_integrations` (preserving the existing refresh token when Google omits it on reconnect), runs an initial busy sync and watch creation best-effort, clears the PKCE cookie and redirects with `?calendar=connected`. Tokens never appear in responses or logs.
+- `POST /api/scheduling/calendar/google/disconnect` `{staff_id}` (admin + module + flag + rate limit): revokes tokens at Google, stops the watch channel (best-effort), deletes `calendar_busy_blocks` for the integration, clears encrypted tokens/sync/watch fields and sets `status='revoked'`.
+- `GET /api/scheduling/calendar/google/status` (admin + module + rate limit): returns `{ enabled, configured, integrations: CalendarIntegrationSafe[] }`; never includes tokens, sync tokens or watch secrets.
+- `POST /api/scheduling/calendar/google/webhook` (public, channel-authenticated): fail-closed when flag off; validates `x-goog-channel-id`, `x-goog-resource-id` and `x-goog-channel-token` against the stored channel id/resource id and SHA-256 token hash (timing-safe), then only flags `sync_requested_at` and returns 200 quickly. The cron worker performs the incremental sync.
+- Cron `/api/scheduling/cron` pushes outbox events, pulls busy blocks, and renews watch channels (see above).
+
+### Tradeoff / v1.1 notes
+- Watch channels require a publicly reachable HTTPS webhook (`NEXT_PUBLIC_SITE_URL`). If not configured or watch creation fails, busy sync still runs via cron polling every 5 minutes (cron pinger every 5 min keeps `last_synced_at` fresh under the 15-minute fail-closed threshold). Watch channels expire (~7 days) and are renewed 24h before expiry by the cron.
+- Own mirror events use deterministic base32hex event ids + `extendedProperties.private.chatteoAppointmentId/chatteoAccountId` so retries converge idempotently (409 conflict → patch). Appointment notes are never sent to Google.
+- Complete/no-show leave the Google event in place (processed outbox events only cover booked/rescheduled/cancelled); notes/PHI never leave the app.
+- If the OAuth refresh token is revoked or Google returns 401/`invalid_grant`, the integration becomes `needs_reauth` and availability fails closed until an admin reconnects from the Calendars tab.
 
 ## Reminder template setup
 

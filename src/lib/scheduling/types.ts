@@ -29,6 +29,37 @@ export type ReminderStatus =
   | "cancelled";
 export type TimeOffKind = "block" | "extra";
 export type LocationMode = "in_person" | "virtual" | "phone" | "other";
+export type CalendarIntegrationStatus =
+  | "connected"
+  | "needs_reauth"
+  | "error"
+  | "revoked"
+  | "disconnected";
+
+/** Safe client DTO — never carries tokens, sync tokens or watch secrets. */
+export interface CalendarIntegrationSafe {
+  id: string;
+  account_id: string;
+  staff_id: string;
+  provider: "google";
+  provider_account_email: string | null;
+  calendar_id: string;
+  token_expires_at: string | null;
+  scopes: string[];
+  status: CalendarIntegrationStatus;
+  watch_expires_at: string | null;
+  last_synced_at: string | null;
+  last_error: string | null;
+  connected_by: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CalendarStatusResponse {
+  enabled: boolean;
+  configured: boolean;
+  integrations: CalendarIntegrationSafe[];
+}
 
 export const APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
   "held",

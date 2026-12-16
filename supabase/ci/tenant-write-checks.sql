@@ -189,6 +189,31 @@ VALUES (current_setting('ci.account_a')::uuid, '53000000-0000-4000-8000-00000000
 INSERT INTO appointment_reminders (account_id, appointment_id, offset_minutes, run_at)
 VALUES (current_setting('ci.account_a')::uuid, '53000000-0000-4000-8000-00000000000a', 1440, '2030-01-03T15:00:00Z');
 
+-- Calendar integration/busy fixtures (099)
+INSERT INTO calendar_integrations (
+  id, account_id, staff_id, provider, provider_account_email,
+  access_token_enc, refresh_token_enc, token_expires_at, scopes, status, last_synced_at
+) VALUES (
+  '54000000-0000-4000-8000-0000000000a1', current_setting('ci.account_a')::uuid,
+  '52000000-0000-4000-8000-0000000000a1', 'google', 'a-cal@ci.test',
+  'enc-access-a', 'enc-refresh-a', now() + interval '1 hour',
+  ARRAY['https://www.googleapis.com/auth/calendar.events'], 'connected', now()
+), (
+  '54000000-0000-4000-8000-0000000000b1', current_setting('ci.account_b')::uuid,
+  '52000000-0000-4000-8000-0000000000b1', 'google', 'b-cal@ci.test',
+  'enc-access-b', 'enc-refresh-b', now() + interval '1 hour',
+  ARRAY['https://www.googleapis.com/auth/calendar.events'], 'connected', now()
+);
+
+INSERT INTO calendar_busy_blocks (account_id, integration_id, external_event_id, starts_at, ends_at)
+VALUES (
+  current_setting('ci.account_a')::uuid, '54000000-0000-4000-8000-0000000000a1',
+  'evt-a-busy', '2030-01-05T15:00:00Z', '2030-01-05T16:00:00Z'
+), (
+  current_setting('ci.account_b')::uuid, '54000000-0000-4000-8000-0000000000b1',
+  'evt-b-busy', '2030-01-05T15:00:00Z', '2030-01-05T16:00:00Z'
+);
+
 -- Direct exclusion constraint behavior (independent of RPCs).
 DO $$
 BEGIN
@@ -323,6 +348,69 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
+  SELECT count(*) INTO v_count FROM calendar_integrations;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account A saw % calendar integrations (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM calendar_integrations WHERE id = '54000000-0000-4000-8000-0000000000b1') THEN
+    RAISE EXCEPTION 'account A saw account B calendar integration';
+  END IF;
+  SELECT count(*) INTO v_count FROM calendar_busy_blocks;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account A saw % busy blocks (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM calendar_busy_blocks WHERE external_event_id = 'evt-b-busy') THEN
+    RAISE EXCEPTION 'account A saw account B busy block';
+  END IF;
+
+  BEGIN
+    PERFORM access_token_enc FROM calendar_integrations;
+    RAISE EXCEPTION 'authenticated read calendar access_token_enc';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM refresh_token_enc FROM calendar_integrations;
+    RAISE EXCEPTION 'authenticated read calendar refresh_token_enc';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO calendar_integrations (account_id, staff_id, provider)
+    VALUES (current_setting('ci.account_a')::uuid, '52000000-0000-4000-8000-0000000000a1', 'google');
+    RAISE EXCEPTION 'authenticated inserted a calendar integration directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE calendar_integrations SET status = 'error'
+    WHERE id = '54000000-0000-4000-8000-0000000000a1';
+    RAISE EXCEPTION 'authenticated updated a calendar integration directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM calendar_integrations WHERE id = '54000000-0000-4000-8000-0000000000a1';
+    RAISE EXCEPTION 'authenticated deleted a calendar integration directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO calendar_busy_blocks (account_id, integration_id, external_event_id, starts_at, ends_at)
+    VALUES (
+      current_setting('ci.account_a')::uuid, '54000000-0000-4000-8000-0000000000a1',
+      'evt-injected', '2030-01-06T15:00:00Z', '2030-01-06T16:00:00Z'
+    );
+    RAISE EXCEPTION 'authenticated inserted a calendar busy block directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE calendar_busy_blocks SET ends_at = '2030-01-05T17:00:00Z'
+    WHERE external_event_id = 'evt-a-busy';
+    RAISE EXCEPTION 'authenticated updated a calendar busy block directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM calendar_busy_blocks WHERE external_event_id = 'evt-a-busy';
+    RAISE EXCEPTION 'authenticated deleted a calendar busy block directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
   BEGIN
     PERFORM public.scheduling_expire_stale_holds(current_setting('ci.account_a')::uuid, NULL, now());
     RAISE EXCEPTION 'authenticated executed scheduling_expire_stale_holds';
@@ -366,6 +454,26 @@ BEGIN
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'account B saw account A appointment reminders';
   END IF;
+
+  SELECT count(*) INTO v_count FROM calendar_integrations;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account B saw % calendar integrations (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM calendar_integrations WHERE id = '54000000-0000-4000-8000-0000000000a1') THEN
+    RAISE EXCEPTION 'account B saw account A calendar integration';
+  END IF;
+  SELECT count(*) INTO v_count FROM calendar_busy_blocks;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account B saw % busy blocks (expected only its 1)', v_count;
+  END IF;
+  IF EXISTS (SELECT 1 FROM calendar_busy_blocks WHERE external_event_id = 'evt-a-busy') THEN
+    RAISE EXCEPTION 'account B saw account A busy block';
+  END IF;
+  BEGIN
+    PERFORM access_token_enc FROM calendar_integrations;
+    RAISE EXCEPTION 'account B read calendar access_token_enc';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
   UPDATE scheduling_services SET name = 'hacked'
   WHERE id = '51000000-0000-4000-8000-00000000000a';
@@ -455,6 +563,27 @@ BEGIN
   IF v_ok OR v_err <> 'not_found' THEN
     RAISE EXCEPTION 'cross-tenant reschedule was not rejected (ok=%, err=%)', v_ok, v_err;
   END IF;
+
+  -- Calendar same-account triggers reject cross-tenant references.
+  BEGIN
+    INSERT INTO calendar_integrations (account_id, staff_id, provider)
+    VALUES (
+      current_setting('ci.account_a')::uuid,
+      '52000000-0000-4000-8000-0000000000b1', 'google'
+    );
+    RAISE EXCEPTION 'cross-tenant calendar integration was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO calendar_busy_blocks (account_id, integration_id, external_event_id, starts_at, ends_at)
+    VALUES (
+      current_setting('ci.account_a')::uuid,
+      '54000000-0000-4000-8000-0000000000b1',
+      'evt-cross', '2030-01-07T15:00:00Z', '2030-01-07T16:00:00Z'
+    );
+    RAISE EXCEPTION 'cross-tenant calendar busy block was inserted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END;
 $$;
 

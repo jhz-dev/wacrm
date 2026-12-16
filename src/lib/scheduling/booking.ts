@@ -651,10 +651,10 @@ export async function getAvailability(
       status: string;
       last_synced_at: string | null;
     }>) {
-      integrationStaff.set(row.id, row.staff_id);
       if (row.status === "needs_reauth" || row.status === "error") {
         blockedStaff.add(row.staff_id);
       } else if (row.status === "connected") {
+        integrationStaff.set(row.id, row.staff_id);
         const syncedMs = row.last_synced_at ? Date.parse(row.last_synced_at) : Number.NaN;
         if (!Number.isFinite(syncedMs) || syncedMs < staleMs) {
           blockedStaff.add(row.staff_id);

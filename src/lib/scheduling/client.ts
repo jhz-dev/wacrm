@@ -14,6 +14,7 @@ import type {
   AppointmentStatus,
   AvailabilityErrorCode,
   BookingErrorCode,
+  CalendarStatusResponse,
   PortalAppointmentSummary,
   SchedulingAvailabilityRule,
   SchedulingAvailabilityRuleInput,
@@ -459,6 +460,32 @@ export async function deleteTimeOff(id: string): Promise<void> {
   await requestJson<{ ok: true }>(
     `/api/scheduling/time-off/${encodeURIComponent(id)}`,
     { method: "DELETE" },
+  );
+}
+
+// ------------------------------------------------------------
+// Google Calendar connections (admin settings)
+// ------------------------------------------------------------
+export function googleCalendarConnectHref(
+  staffId: string,
+  calendarId?: string | null,
+): string {
+  const params = new URLSearchParams({ staff_id: staffId });
+  const trimmed = calendarId?.trim();
+  if (trimmed) params.set("calendar_id", trimmed);
+  return `/api/scheduling/calendar/google/connect?${params.toString()}`;
+}
+
+export async function getCalendarStatus(): Promise<CalendarStatusResponse> {
+  return requestJson<CalendarStatusResponse>(
+    "/api/scheduling/calendar/google/status",
+  );
+}
+
+export async function disconnectGoogleCalendar(staffId: string): Promise<void> {
+  await requestJson<{ ok: true; status: string }>(
+    "/api/scheduling/calendar/google/disconnect",
+    { method: "POST", body: jsonBody({ staff_id: staffId }) },
   );
 }
 

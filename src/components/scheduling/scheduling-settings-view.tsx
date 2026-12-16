@@ -48,12 +48,13 @@ import type {
 } from "@/lib/scheduling/types";
 import type { AccountMember } from "@/types";
 import { cn } from "@/lib/utils";
+import { CalendarConnections } from "./calendar-connections";
 import { PoliciesForm } from "./policies-form";
 import { ServiceForm } from "./service-form";
 import { StaffScheduleEditor } from "./staff-schedule-editor";
 import { TimeOffEditor } from "./time-off-editor";
 
-type SettingsTab = "services" | "team" | "policies";
+type SettingsTab = "services" | "team" | "policies" | "calendars";
 
 const selectClass =
   "h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary";
@@ -416,6 +417,7 @@ export function SchedulingSettingsView() {
                 ["services", t("tabs.services")],
                 ["team", t("tabs.team")],
                 ["policies", t("tabs.policies")],
+                ["calendars", t("tabs.calendars")],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -678,6 +680,8 @@ export function SchedulingSettingsView() {
               onSaved={(updated) => setSettings(updated)}
             />
           ) : null}
+
+          {tab === "calendars" ? <CalendarConnections staff={staff} /> : null}
         </>
       )}
 
