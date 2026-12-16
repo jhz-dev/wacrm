@@ -18,6 +18,39 @@ export function normalizeHost(host: string): string {
   return host.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
 }
 
+/** Extract the lower-case hostname of a base URL, or null when invalid. */
+export function hostOfUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  try {
+    return normalizeHost(new URL(raw.trim()).hostname)
+  } catch {
+    return null
+  }
+}
+
+export function isHostOrSubdomain(host: string | null, domain: string): boolean {
+  if (!host) return false
+  return host === domain || host.endsWith(`.${domain}`)
+}
+
+export function isOpenRouterHost(host: string | null): boolean {
+  return isHostOrSubdomain(host, 'openrouter.ai')
+}
+
+export function isNanHost(host: string | null): boolean {
+  return isHostOrSubdomain(host, 'nan.builders')
+}
+
+export function isMistralHost(host: string | null): boolean {
+  if (!host) return false
+  return (
+    host === 'api.mistral.ai' ||
+    host === 'api.eu.mistral.ai' ||
+    host === 'api.us.mistral.ai' ||
+    isHostOrSubdomain(host, 'mistral.ai')
+  )
+}
+
 export function allowedPrivateHosts(): Set<string> {
   return new Set(
     (process.env[PRIVATE_HOST_ALLOWLIST_ENV] ?? '')

@@ -116,6 +116,10 @@ describe('modelSupportsVision', () => {
     expect(modelSupportsVision('gpt-4o-mini')).toBe(true)
     expect(modelSupportsVision('claude-haiku-4-5-20251001')).toBe(true)
     expect(modelSupportsVision('google/gemini-3.5-flash')).toBe(true)
+    expect(modelSupportsVision('google/gemini-3.8-flash')).toBe(true)
+    expect(modelSupportsVision('qwen/qwen3.8-flash')).toBe(true)
+    expect(modelSupportsVision('mistral-small-latest')).toBe(true)
+    expect(modelSupportsVision('mistral-small-2603')).toBe(true)
     expect(modelSupportsVision('meta-llama/llama-4-scout')).toBe(true)
   })
 
@@ -153,8 +157,8 @@ describe('resolveVisionModel', () => {
 
   it('returns the multimodal default ONLY on an OpenRouter base URL (FIX 1a)', () => {
     delete process.env.AI_VISION_MODEL
-    expect(DEFAULT_VISION_MODEL).toBe('google/gemini-3.5-flash')
-    expect(resolveVisionModel(OPENROUTER)).toBe('google/gemini-3.5-flash')
+    expect(DEFAULT_VISION_MODEL).toBe('google/gemini-3.8-flash')
+    expect(resolveVisionModel(OPENROUTER)).toBe('google/gemini-3.8-flash')
     // A BYOK account on somebody else's gateway must never receive an
     // OpenRouter model ID — it doesn't exist there and would 400.
     expect(resolveVisionModel(GROQ)).toBeNull()

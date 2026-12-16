@@ -1,4 +1,8 @@
-import { AiError, type EmbeddingsConfig } from './types'
+import {
+  AiError,
+  type EmbeddingsConfig,
+  type EmbeddingsEndpointConfig,
+} from './types'
 import { aiRequestTimeoutMs } from './defaults'
 import { providerHttpError, toNetworkError } from './providers/shared'
 import {
@@ -6,6 +10,17 @@ import {
   allowedPrivateHosts,
   normalizeOpenAiCompatibleBaseUrl,
 } from './providers/base-url'
+import {
+  embeddingsModelsCompatible,
+  openRouterRoutingForBaseUrl,
+  providerNameForHost,
+} from './platform'
+import {
+  circuitBreakerKey,
+  isCircuitOpen,
+  recordFailure,
+  recordSuccess,
+} from './resilience'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
 import { getT } from '@/lib/i18n/translate'
@@ -58,10 +73,153 @@ function embeddingsEndpoint(baseUrl: string): string {
   return `${chatEndpoint.slice(0, -'/chat/completions'.length)}/embeddings`
 }
 
+function isRetryableEmbeddingsError(err: unknown): boolean {
+  if (!(err instanceof AiError)) return false
+  if (
+    err.code === 'blocked_url' ||
+    err.code === 'invalid_base_url' ||
+    err.code === 'embeddings_config_invalid' ||
+    err.code === 'embeddings_malformed' ||
+    err.code === 'embeddings_dim_mismatch'
+  ) {
+    return false
+  }
+  if (err.upstreamStatus !== undefined) {
+    const status = err.upstreamStatus
+    return (
+      status === 401 ||
+      status === 402 ||
+      status === 403 ||
+      status === 429 ||
+      status >= 500
+    )
+  }
+  if (
+    err.code === 'invalid_key' ||
+    err.code === 'rate_limited' ||
+    err.code === 'provider_error' ||
+    err.code === 'network_error' ||
+    err.code === 'timeout' ||
+    err.code === 'providers_unavailable'
+  ) {
+    return true
+  }
+  return err.status === 401 || err.status === 402 || err.status === 429 || err.status >= 500
+}
+
+function embeddingsUnavailableError(): AiError {
+  return new AiError('All embeddings providers are unavailable.', {
+    code: 'providers_unavailable',
+    status: 503,
+  })
+}
+
+function breakerKeyForEmbeddings(
+  config: EmbeddingsEndpointConfig,
+  role: 'primary' | 'fallback',
+): string {
+  return circuitBreakerKey({
+    providerName: providerNameForHost(config.baseUrl),
+    baseUrl: config.baseUrl,
+    model: config.model,
+    role,
+  })
+}
+
+async function requestEmbeddingsBatch(
+  config: EmbeddingsEndpointConfig,
+  batch: string[],
+  timeoutMs: number,
+): Promise<number[][]> {
+  const endpoint = embeddingsEndpoint(config.baseUrl)
+  let deliverable = false
+  try {
+    deliverable = await isDeliverableUrl(endpoint, {
+      allowPrivateHosts: allowedPrivateHosts(),
+    })
+  } catch {
+    deliverable = false
+  }
+  if (!deliverable) throw blockedUrlError()
+
+  const routing = openRouterRoutingForBaseUrl(config.baseUrl)
+  let res: Response
+  try {
+    res = await pinnedFetch(
+      endpoint,
+      {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          input: batch,
+          ...(routing ? { provider: routing } : {}),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      { allowPrivateHosts: allowedPrivateHosts() },
+    )
+  } catch (err) {
+    if (isBlockedDestinationError(err)) throw blockedUrlError()
+    throw toNetworkError(err)
+  }
+
+  if (!res.ok) {
+    throw await providerHttpError('Embeddings provider', res)
+  }
+
+  const data = (await res.json().catch(() => null)) as EmbeddingResponse | null
+  const rows = data?.data
+  if (!rows || rows.length !== batch.length) {
+    throw new AiError(t('ai.embeddingsMalformed'), {
+      code: 'embeddings_malformed',
+    })
+  }
+
+  // Sort by index so order matches the input batch regardless of how
+  // the provider returns them. Require a real numeric index — defaulting
+  // a missing one to 0 would silently misalign chunks with their
+  // vectors (chunk N gets chunk M's embedding), so fail loud instead.
+  if (rows.some((r) => typeof r.index !== 'number')) {
+    throw new AiError(t('ai.embeddingsMissingIndices'), {
+      code: 'embeddings_malformed',
+    })
+  }
+  const ordered = [...rows].sort((a, b) => a.index! - b.index!)
+  const out: number[][] = []
+  for (const r of ordered) {
+    if (!Array.isArray(r.embedding)) {
+      throw new AiError(t('ai.embeddingsMissingVector'), {
+        code: 'embeddings_malformed',
+      })
+    }
+    if (r.embedding.length !== config.dimensions) {
+      throw new AiError(
+        t('ai.embeddingsDimMismatch', {
+          expected: config.dimensions,
+          actual: r.embedding.length,
+        }),
+        { code: 'embeddings_dim_mismatch' },
+      )
+    }
+    out.push(r.embedding)
+  }
+  return out
+}
+
 /**
  * Embed a list of strings, preserving input order. Batched; throws
  * `AiError` on provider/network/SSRF/dimension failure so callers can
  * decide whether to degrade (retrieval) or surface (ingest).
+ *
+ * When `config.fallback` is configured with the same model/dimensions,
+ * a retryable failure retries the batch once against the fallback
+ * (honoring the shared circuit breaker). OpenRouter endpoints receive
+ * the ZDR routing options in the request body.
  */
 export async function embedTexts(
   config: EmbeddingsConfig,
@@ -75,16 +233,18 @@ export async function embedTexts(
     })
   }
 
-  const endpoint = embeddingsEndpoint(config.baseUrl)
-  let deliverable = false
-  try {
-    deliverable = await isDeliverableUrl(endpoint, {
-      allowPrivateHosts: allowedPrivateHosts(),
-    })
-  } catch {
-    deliverable = false
+  let fallback = config.fallback
+  if (
+    fallback &&
+    (!Number.isInteger(fallback.dimensions) ||
+      fallback.dimensions !== config.dimensions ||
+      !embeddingsModelsCompatible(fallback.model, config.model))
+  ) {
+    console.warn(
+      '[ai embeddings] fallback ignored — model/dimensions must match the primary embeddings config.',
+    )
+    fallback = undefined
   }
-  if (!deliverable) throw blockedUrlError()
 
   const timeoutMs = aiRequestTimeoutMs()
   const out: number[][] = []
@@ -92,65 +252,49 @@ export async function embedTexts(
   for (let start = 0; start < inputs.length; start += BATCH_SIZE) {
     const batch = inputs.slice(start, start + BATCH_SIZE)
 
-    let res: Response
+    if (!fallback) {
+      out.push(...(await requestEmbeddingsBatch(config, batch, timeoutMs)))
+      continue
+    }
+
+    const primaryKey = breakerKeyForEmbeddings(config, 'primary')
+    const fallbackKey = breakerKeyForEmbeddings(fallback, 'fallback')
+
+    if (isCircuitOpen(primaryKey, Date.now())) {
+      if (isCircuitOpen(fallbackKey, Date.now())) {
+        throw embeddingsUnavailableError()
+      }
+      try {
+        const vectors = await requestEmbeddingsBatch(fallback, batch, timeoutMs)
+        recordSuccess(fallbackKey)
+        out.push(...vectors)
+      } catch (err) {
+        if (isRetryableEmbeddingsError(err)) recordFailure(fallbackKey, err)
+        throw err
+      }
+      continue
+    }
+
     try {
-      res = await pinnedFetch(
-        endpoint,
-        {
-          method: 'POST',
-          redirect: 'manual',
-          headers: {
-            Authorization: `Bearer ${config.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ model: config.model, input: batch }),
-          signal: AbortSignal.timeout(timeoutMs),
-        },
-        { allowPrivateHosts: allowedPrivateHosts() },
-      )
+      const vectors = await requestEmbeddingsBatch(config, batch, timeoutMs)
+      recordSuccess(primaryKey)
+      out.push(...vectors)
     } catch (err) {
-      if (isBlockedDestinationError(err)) throw blockedUrlError()
-      throw toNetworkError(err)
-    }
-
-    if (!res.ok) {
-      throw await providerHttpError('Embeddings provider', res)
-    }
-
-    const data = (await res.json().catch(() => null)) as EmbeddingResponse | null
-    const rows = data?.data
-    if (!rows || rows.length !== batch.length) {
-      throw new AiError(t('ai.embeddingsMalformed'), {
-        code: 'embeddings_malformed',
-      })
-    }
-
-    // Sort by index so order matches the input batch regardless of how
-    // the provider returns them. Require a real numeric index — defaulting
-    // a missing one to 0 would silently misalign chunks with their
-    // vectors (chunk N gets chunk M's embedding), so fail loud instead.
-    if (rows.some((r) => typeof r.index !== 'number')) {
-      throw new AiError(t('ai.embeddingsMissingIndices'), {
-        code: 'embeddings_malformed',
-      })
-    }
-    const ordered = [...rows].sort((a, b) => a.index! - b.index!)
-    for (const r of ordered) {
-      if (!Array.isArray(r.embedding)) {
-        throw new AiError(t('ai.embeddingsMissingVector'), {
-          code: 'embeddings_malformed',
-        })
+      if (!isRetryableEmbeddingsError(err)) throw err
+      recordFailure(primaryKey, err)
+      if (isCircuitOpen(fallbackKey, Date.now())) {
+        throw embeddingsUnavailableError()
       }
-      if (r.embedding.length !== config.dimensions) {
-        throw new AiError(
-          t('ai.embeddingsDimMismatch', {
-            expected: config.dimensions,
-            actual: r.embedding.length,
-          }),
-          { code: 'embeddings_dim_mismatch' },
-        )
+      try {
+        const vectors = await requestEmbeddingsBatch(fallback, batch, timeoutMs)
+        recordSuccess(fallbackKey)
+        out.push(...vectors)
+      } catch (fallbackErr) {
+        if (isRetryableEmbeddingsError(fallbackErr)) {
+          recordFailure(fallbackKey, fallbackErr)
+        }
+        throw fallbackErr
       }
-      out.push(r.embedding)
     }
   }
 

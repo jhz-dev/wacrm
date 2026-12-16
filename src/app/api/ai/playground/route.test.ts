@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AiConfig, ChatMessage } from '@/lib/ai/types'
+import { AiError, type AiConfig, type ChatMessage } from '@/lib/ai/types'
 
 const h = vi.hoisted(() => ({
   loadAiConfig: vi.fn(),
@@ -221,5 +221,17 @@ describe('POST /api/ai/playground — runAgentTurn wiring (S6b)', () => {
     expect(h.runAgentTurn).not.toHaveBeenCalled()
     expect(error).toHaveBeenCalled()
     error.mockRestore()
+  })
+
+  it('maps providers_unavailable to 503 JSON without crashing', async () => {
+    h.runAgentTurn.mockRejectedValue(
+      new AiError('All platform AI providers are unavailable.', {
+        code: 'providers_unavailable',
+        status: 503,
+      }),
+    )
+    const res = await post({ messages: [{ role: 'user', content: 'Hola' }] })
+    expect(res.status).toBe(503)
+    expect(res.body).toMatchObject({ code: 'providers_unavailable' })
   })
 })

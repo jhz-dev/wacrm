@@ -5,6 +5,7 @@ import {
   isPlatformAiEnabled,
   loadPlatformAiConfig,
   loadPlatformEmbeddingsConfig,
+  providerNameForConfig,
 } from './platform'
 
 interface AiConfigRow {
@@ -152,6 +153,7 @@ export async function loadAiConfig(
       embeddingsApiKey: embeddings.config?.apiKey ?? null,
       source: 'byok',
       embeddings: embeddings.config,
+      providerName: providerNameForConfig(row.provider, row.base_url),
     }
   }
 
@@ -172,6 +174,7 @@ export async function loadAiConfig(
       embeddingsApiKey: embeddings.config?.apiKey ?? null,
       source: 'byok',
       embeddings: embeddings.config,
+      providerName: providerNameForConfig(row.provider, row.base_url),
     }
   }
 

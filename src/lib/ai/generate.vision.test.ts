@@ -139,11 +139,11 @@ describe('generateReply — openai-compatible part serialization + routing', () 
     })
     const body = sentBody()
     // Same key, same endpoint — only the model swaps for this call.
-    expect(body.model).toBe('google/gemini-3.5-flash')
+    expect(body.model).toBe('google/gemini-3.8-flash')
     // The image survives the routing.
     expect(JSON.stringify(body.messages)).toContain('image_url')
     // FIX 3: the result reports the model that ACTUALLY served the call.
-    expect(res.modelUsed).toBe('google/gemini-3.5-flash')
+    expect(res.modelUsed).toBe('google/gemini-3.8-flash')
   })
 
   it('reports modelUsed = config.model when nothing was routed', async () => {

@@ -135,6 +135,7 @@ export interface AgentTurnResult {
   usage: AiUsage | null
   /** Actual provider/model/source that served the final call (fallback aware). */
   provider: AiProvider
+  providerName: string
   source: AiMode
   model: string
   fallbackUsed: boolean
@@ -166,9 +167,17 @@ function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
 function attributionOf(
   config: AiConfig,
   result: GenerateResult,
-): { provider: AiProvider; source: AiMode; model: string; fallbackUsed: boolean } {
+): {
+  provider: AiProvider
+  providerName: string
+  source: AiMode
+  model: string
+  fallbackUsed: boolean
+} {
   return {
     provider: result.providerUsed ?? config.provider,
+    providerName:
+      result.providerNameUsed ?? config.providerName ?? config.provider,
     source: result.sourceUsed ?? config.source ?? 'byok',
     model: result.modelUsed,
     fallbackUsed: result.fallbackUsed === true,
@@ -244,6 +253,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
 
   const baseAttribution = {
     provider: config.provider,
+    providerName: config.providerName ?? config.provider,
     source: config.source ?? ('byok' as AiMode),
     model: config.model,
     fallbackUsed: false,
@@ -371,6 +381,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
       const retryAttribution = attributionOf(config, retry)
       attribution = {
         provider: retryAttribution.provider,
+        providerName: retryAttribution.providerName,
         source: retryAttribution.source,
         model: retryAttribution.model,
         fallbackUsed,
@@ -434,6 +445,7 @@ function buildResult(input: {
   usage: AiUsage | null
   attribution: {
     provider: AiProvider
+    providerName: string
     source: AiMode
     model: string
     fallbackUsed: boolean
@@ -486,6 +498,7 @@ function buildResult(input: {
       : {}),
     usage,
     provider: attribution.provider,
+    providerName: attribution.providerName,
     source: attribution.source,
     model: attribution.model,
     fallbackUsed,

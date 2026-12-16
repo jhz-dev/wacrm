@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { AiConfig } from './types'
+import { AiError, type AiConfig } from './types'
 
 // Shared, hoisted mock state so the module mocks can close over it.
 const h = vi.hoisted(() => ({
@@ -1434,6 +1434,54 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
     expect(
       h.state.rpcCalls.some((c) => c.name === 'increment_usage'),
     ).toBe(false)
+    error.mockRestore()
+  })
+
+  it('AC-3.4: total generation failure hands off without outbound and logs no PII/secret', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffAgentId: 'agent-9' }))
+    h.generateReply.mockRejectedValue(
+      new AiError('sk-secret-key customer private message', {
+        code: 'providers_unavailable',
+        status: 503,
+      }),
+    )
+
+    await expect(dispatchInboundToAiReply(ARGS)).resolves.toBeUndefined()
+
+    expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.updateConversationMemory).not.toHaveBeenCalled()
+    expect(h.qualifyLead).not.toHaveBeenCalled()
+    expect(h.state.rpcCalls).toContainEqual({
+      name: 'release_ai_reply_quota',
+      args: {
+        p_account_id: 'acct-1',
+        p_conversation_id: 'conv-1',
+        p_release_conversation: true,
+      },
+    })
+    const logged = error.mock.calls.map((args) => args.map(String).join(' ')).join('\n')
+    expect(logged).toContain('acct-1')
+    expect(logged).toContain('conv-1')
+    expect(logged).toContain('providers_unavailable')
+    expect(logged).toContain('503')
+    expect(logged).not.toContain('sk-secret-key')
+    expect(logged).not.toContain('customer private message')
+    expect(h.state.updates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            ai_autoreply_disabled: true,
+            ai_disable_reason: 'handoff',
+            ai_quota_paused_period: null,
+            ai_handoff_summary: expect.any(String),
+          }),
+        }),
+        expect.objectContaining({
+          payload: { assigned_agent_id: 'agent-9' },
+        }),
+      ]),
+    )
     error.mockRestore()
   })
 

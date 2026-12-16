@@ -82,6 +82,8 @@ const VISION_CAPABLE_PATTERNS: readonly RegExp[] = [
   /(^|\/)o[134](-|$)/,
   /llama-?(3\.2|4)/,
   /qwen.*vl/,
+  /qwen.*flash/,
+  /^mistral-small-(latest|4|2603)/,
   /pixtral/,
 ]
 
@@ -116,11 +118,12 @@ export function modelSupportsVision(model: string): boolean {
 
 /**
  * Default vision model for image turns (Chatteo preset, decision D7):
- * `google/gemini-3.5-flash` on OpenRouter — multimodal, cheap, same key
- * and base URL as the text model, so routing is a per-call model swap.
+ * `google/gemini-3.8-flash` on OpenRouter — multimodal, same key and
+ * base URL as the text model, so routing is a per-call model swap.
+ * Override with `AI_VISION_MODEL` (e.g. the cheaper `qwen/qwen3.8-flash`).
  * Referenced by `PRESET_CHATTEO.visionModel` (presets.ts).
  */
-export const DEFAULT_VISION_MODEL = 'google/gemini-3.5-flash'
+export const DEFAULT_VISION_MODEL = 'google/gemini-3.8-flash'
 
 /** True when the base URL points at openrouter.ai (or a subdomain).
  *  The built-in vision default is an OpenRouter model ID — it only

@@ -29,6 +29,11 @@ export interface ProviderArgs {
   tools?: ToolDefinition[]
   /** Optional output cap; adapters fall back to MAX_OUTPUT_TOKENS. */
   maxOutputTokens?: number
+  /** Provider-specific routing (OpenRouter ZDR / data_collection / only).
+   *  Never sent to non-OpenRouter hosts. */
+  providerRouting?: Record<string, unknown>
+  /** OpenRouter attribution headers (app URL + title). */
+  attribution?: { referer?: string; title?: string }
 }
 
 /**
@@ -104,8 +109,10 @@ export async function providerHttpError(
   return new AiError(detail ? `${base}: ${detail}` : base, {
     code,
     // Surface an auth failure as 401 so the settings "Test key" button
-    // can show "invalid key"; everything else is an upstream 502.
+    // can show "invalid key"; everything else is an upstream 502. The
+    // raw status rides along for retry/failover/breaker classification.
     status: code === 'invalid_key' ? 401 : 502,
+    upstreamStatus: status,
   })
 }
 

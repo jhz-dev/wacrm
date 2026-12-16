@@ -354,6 +354,7 @@ describe('GET /api/ai/config', () => {
   it('platform row never leaks env values or key material', async () => {
     vi.stubEnv('AI_PLATFORM_ENABLED', 'true')
     vi.stubEnv('NAN_API_KEY', 'nan-canary-key')
+    vi.stubEnv('AI_PLATFORM_API_KEY', 'platform-canary-key')
     vi.stubEnv('AI_PLATFORM_BASE_URL', 'https://secret-platform.example/v1')
     h.stored = {
       ai_mode: 'platform',
@@ -388,6 +389,7 @@ describe('GET /api/ai/config', () => {
     expect(res.body).not.toHaveProperty('embeddings_api_key')
     const wire = JSON.stringify(res.body)
     expect(wire).not.toContain('nan-canary-key')
+    expect(wire).not.toContain('platform-canary-key')
     expect(wire).not.toContain('secret-platform.example')
     expect(wire).not.toContain('enc-emb')
   })

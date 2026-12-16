@@ -6,6 +6,7 @@ vi.mock('@/lib/webhooks/pinned-fetch', () => ({
 }))
 import { generateReply, parseGeneration } from './generate'
 import { AiError, type AiConfig } from './types'
+import { __resetCircuitBreakerForTests } from './resilience'
 
 function config(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
@@ -40,6 +41,7 @@ function errResponse(status: number, json: unknown): Response {
 }
 
 beforeEach(() => {
+  __resetCircuitBreakerForTests()
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(() => {
@@ -301,6 +303,43 @@ describe('generateReply — OpenAI-compatible', () => {
     }
   })
 
+  it('passes platform providerRouting and OpenRouter attribution headers to the adapter', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: 'OpenRouter reply' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('AI_PLATFORM_ATTRIBUTION_URL', 'https://chatteo.example')
+    vi.stubEnv('AI_PLATFORM_ATTRIBUTION_TITLE', 'Chatteo QA')
+
+    await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        model: 'deepseek/deepseek-v4-flash',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        apiKey: 'or-key',
+        source: 'platform',
+        providerName: 'openrouter',
+        providerRouting: { zdr: true, data_collection: 'deny' },
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(JSON.parse(init.body).provider).toEqual({
+      zdr: true,
+      data_collection: 'deny',
+    })
+    expect(init.headers).toMatchObject({
+      'HTTP-Referer': 'https://chatteo.example',
+      'X-OpenRouter-Title': 'Chatteo QA',
+      'X-Title': 'Chatteo QA',
+    })
+  })
+
   it('does not follow redirects', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 302 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -354,6 +393,7 @@ describe('generateReply — platform fallback', () => {
     expect(res.providerUsed).toBe('openai_compatible')
     expect(res.sourceUsed).toBe('platform')
     expect(res.fallbackUsed).toBe(true)
+    expect(res.providerNameUsed).toBe('openai_compatible')
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0][0]).toBe('https://8.8.8.8/v1/chat/completions')
     expect(fetchMock.mock.calls[1][0]).toBe('https://1.1.1.1/v1/chat/completions')
@@ -382,7 +422,7 @@ describe('generateReply — platform fallback', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('does not call the fallback again if the fallback also fails', async () => {
+  it('throws controlled providers_unavailable (503) when the fallback also fails', async () => {
     vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
     vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
     const fetchMock = vi
@@ -398,8 +438,36 @@ describe('generateReply — platform fallback', () => {
         systemPrompt: 'sys',
         messages: [{ role: 'user', content: 'Hi' }],
       }),
-    ).rejects.toMatchObject({ status: 502 })
+    ).rejects.toMatchObject({ code: 'providers_unavailable', status: 503 })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('defaults the fallback to Mistral and reports its real providerName', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(503, { error: { message: 'down' } }))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Mistral reply' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expect(res.text).toBe('Mistral reply')
+    expect(res.modelUsed).toBe('mistral-small-latest')
+    expect(res.fallbackUsed).toBe(true)
+    expect(res.providerNameUsed).toBe('mistral')
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'https://api.mistral.ai/v1/chat/completions',
+    )
+    const fallbackBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(fallbackBody.provider).toBeUndefined()
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('HTTP-Referer')
   })
 
   it('never falls back for BYOK configs', async () => {
@@ -458,5 +526,132 @@ describe('generateReply — platform fallback', () => {
       }),
     ).rejects.toMatchObject({ code: 'invalid_key', status: 401 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes directly to the fallback with zero primary requests while primary circuit is open', async () => {
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_MODEL', 'fb-model')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad key' } }))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Fallback 1' } }] }),
+      )
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Fallback 2' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const first = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    const second = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Again' }],
+    })
+    expect(first.text).toBe('Fallback 1')
+    expect(second.text).toBe('Fallback 2')
+    expect(second.fallbackUsed).toBe(true)
+    expect(second.providerNameUsed).toBe('openai_compatible')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      'https://8.8.8.8/v1/chat/completions',
+      'https://1.1.1.1/v1/chat/completions',
+      'https://1.1.1.1/v1/chat/completions',
+    ])
+  })
+
+  it('fails with providers_unavailable without requests when both circuits are open', async () => {
+    vi.stubEnv('AI_BREAKER_THRESHOLD', '1')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_API_KEY', 'fb-key')
+    vi.stubEnv('AI_PLATFORM_FALLBACK_BASE_URL', 'https://1.1.1.1/v1')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+      .mockResolvedValueOnce(errResponse(503, { error: { message: 'down' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'providers_unavailable', status: 503 })
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi again' }],
+      }),
+    ).rejects.toMatchObject({ code: 'providers_unavailable', status: 503 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not apply the platform breaker or fallback to BYOK calls', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'BYOK works' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_key' })
+
+    const byok = await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        model: 'primary-model',
+        baseUrl: 'https://8.8.8.8/v1',
+        apiKey: 'byok-key',
+        source: 'byok',
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expect(byok.text).toBe('BYOK works')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe(
+      'Bearer byok-key',
+    )
+  })
+
+  it('AI_BREAKER_ENABLED=false disables circuit opening', async () => {
+    vi.stubEnv('AI_BREAKER_ENABLED', 'false')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Second try' } }] }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      generateReply({
+        config: platformConfig(),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_key' })
+    const res = await generateReply({
+      config: platformConfig(),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expect(res.text).toBe('Second try')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
