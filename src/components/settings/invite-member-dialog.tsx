@@ -15,6 +15,7 @@
 // ============================================================
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { Copy, Loader2, MessageCircle, Sparkles } from 'lucide-react';
 
@@ -47,6 +48,12 @@ interface InviteMemberDialogProps {
   /** Called after a successful create so the parent re-fetches the
    *  pending-invitations list. */
   onCreated: () => void;
+  /** CTA mostrado si el POST falla por falta de asientos (403). */
+  seatLimitCta?: {
+    label: string;
+    href?: string;
+    onClick?: () => void;
+  };
 }
 
 const EXPIRY_OPTIONS = [
@@ -73,6 +80,7 @@ export function InviteMemberDialog({
   open,
   onOpenChange,
   onCreated,
+  seatLimitCta,
 }: InviteMemberDialogProps) {
   const t = useTranslations('Settings.invite');
   const tRoles = useTranslations('Settings.roles');
@@ -82,6 +90,7 @@ export function InviteMemberDialog({
   const [label, setLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CreatedInvite | null>(null);
+  const [limitError, setLimitError] = useState<string | null>(null);
 
   function reset() {
     setRole('agent');
@@ -89,6 +98,7 @@ export function InviteMemberDialog({
     setLabel('');
     setResult(null);
     setSubmitting(false);
+    setLimitError(null);
   }
 
   async function handleCreate() {
@@ -104,6 +114,7 @@ export function InviteMemberDialog({
       return;
     }
     setSubmitting(true);
+    setLimitError(null);
     try {
       const res = await fetch('/api/account/invitations', {
         method: 'POST',
@@ -117,6 +128,9 @@ export function InviteMemberDialog({
 
       if (!res.ok) {
         const payload = await res.json().catch(() => ({}));
+        if (res.status === 403) {
+          setLimitError(payload.error || t('seatLimitHint'));
+        }
         toast.error(payload.error || t('createFailed'));
         return;
       }
@@ -267,6 +281,31 @@ export function InviteMemberDialog({
             </DialogHeader>
 
             <div className="space-y-4 py-2">
+              {limitError ? (
+                <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+                  <p className="font-semibold">{t('seatLimitTitle')}</p>
+                  <p className="mt-1">{limitError}</p>
+                  <p className="mt-1 text-muted-foreground">{t('seatLimitHint')}</p>
+                  {seatLimitCta ? (
+                    seatLimitCta.href ? (
+                      <Link href={seatLimitCta.href} className="mt-2 inline-block">
+                        <Button size="sm" variant="outline">
+                          {seatLimitCta.label}
+                        </Button>
+                      </Link>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2"
+                        onClick={seatLimitCta.onClick}
+                      >
+                        {seatLimitCta.label}
+                      </Button>
+                    )
+                  ) : null}
+                </div>
+              ) : null}
               <div className="space-y-2">
                 <Label className="text-muted-foreground">{t('roleLabel')}</Label>
                 <Select

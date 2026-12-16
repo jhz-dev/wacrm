@@ -40,6 +40,13 @@ import {
 } from "@/components/ui/card";
 import { getDateLocale } from "@/i18n/date-locale";
 import { formatCop } from "@/lib/currency";
+import {
+  MAX_SEATS,
+  checkoutAmountCop,
+  includedSeatsFor,
+  isHybridSeatPlan,
+  type SeatPlan,
+} from "@/lib/billing/seats";
 import { isPlanId, type PlanId } from "@/lib/billing/types";
 import type { PlanPayload } from "@/components/billing/types";
 import {
@@ -73,6 +80,17 @@ interface CheckoutConfig {
   } | null;
 }
 
+function planToSeatPlan(plan: PlanPayload): SeatPlan {
+  return {
+    maxAgents: plan.max_agents,
+    includedSeats: plan.included_seats ?? plan.max_agents ?? 1,
+    extraSeatPriceCopMonthly: plan.extra_seat_price_cop_monthly ?? null,
+    extraSeatPriceCopYearly: plan.extra_seat_price_cop_yearly ?? null,
+    priceCopMonthly: plan.price_cop_monthly,
+    priceCopYearly: plan.price_cop_yearly,
+  };
+}
+
 export default function CheckoutPage() {
   return (
     <Suspense fallback={null}>
@@ -87,6 +105,7 @@ function CheckoutPageInner() {
   const dateLocale = getDateLocale(useLocale());
 
   const requestedPlan = searchParams.get("plan");
+  const querySeats = searchParams.get("seats");
   const [config, setConfig] = useState<CheckoutConfig | null>(null);
   const [plans, setPlans] = useState<PlanPayload[]>([]);
   const [phase, setPhase] = useState<Phase>("loading");
@@ -100,11 +119,35 @@ function CheckoutPageInner() {
   const [cvc, setCvc] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptHabeas, setAcceptHabeas] = useState(false);
+  const [seatsInput, setSeatsInput] = useState("2");
 
   const pollingRef = useRef(false);
 
   const planId: PlanId = isPlanId(requestedPlan) ? requestedPlan : "starter";
   const plan = plans.find((p) => p.id === planId) ?? null;
+  const seatPlan = plan ? planToSeatPlan(plan) : null;
+  const isHybrid = isHybridSeatPlan(seatPlan);
+  const includedSeats = seatPlan ? includedSeatsFor(seatPlan) : 1;
+  const minSeats = isHybrid ? includedSeats : 1;
+  const parsedSeats = Number(seatsInput);
+  const seatsValid =
+    !isHybrid ||
+    (Number.isInteger(parsedSeats) &&
+      parsedSeats >= minSeats &&
+      parsedSeats <= MAX_SEATS);
+  const effectiveSeats = isHybrid
+    ? seatsValid
+      ? parsedSeats
+      : minSeats
+    : 1;
+  const totalAmountCop =
+    seatPlan != null
+      ? checkoutAmountCop(seatPlan, effectiveSeats, "monthly")
+      : 0;
+  const extraSeatsCount = isHybrid
+    ? Math.max(effectiveSeats - includedSeats, 0)
+    : 0;
+  const extraSeatPrice = seatPlan?.extraSeatPriceCopMonthly ?? 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -127,6 +170,20 @@ function CheckoutPageInner() {
           ? requestedPlan
           : "starter";
         const selectedPlan = loadedPlans.find((p) => p.id === selectedId);
+        if (selectedPlan) {
+          const selectedSeatPlan = planToSeatPlan(selectedPlan);
+          if (isHybridSeatPlan(selectedSeatPlan)) {
+            const min = includedSeatsFor(selectedSeatPlan);
+            const fromQuery = Number(querySeats);
+            const initial =
+              Number.isInteger(fromQuery) && fromQuery >= min && fromQuery <= MAX_SEATS
+                ? fromQuery
+                : min;
+            setSeatsInput(String(initial));
+          } else {
+            setSeatsInput("1");
+          }
+        }
         const freeSelected =
           selectedId === "free" || selectedPlan?.is_free === true;
         setPhase(
@@ -146,7 +203,7 @@ function CheckoutPageInner() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [requestedPlan, querySeats]);
 
   async function tokenizeCard(): Promise<string | null> {
     if (!config?.baseUrl || !config?.publicKey) return null;
@@ -227,6 +284,13 @@ function CheckoutPageInner() {
     e.preventDefault();
     setError(null);
     if (planId === "free" || plan?.is_free === true) return;
+    if (!seatsValid) {
+      setError(
+        t("checkout.seatsOutOfRange", { min: minSeats, max: MAX_SEATS }),
+      );
+      setPhase("form");
+      return;
+    }
     if (!acceptTerms || !acceptHabeas || !config?.acceptance) {
       setError(t("checkout.mustAccept"));
       return;
@@ -245,6 +309,7 @@ function CheckoutPageInner() {
     setPhase("processing");
     const r = await sendCheckout({
       planId,
+      seats: isHybrid ? effectiveSeats : 1,
       cardToken,
       acceptanceToken: config.acceptance.acceptanceToken,
       acceptPersonalAuth: config.acceptance.acceptPersonalAuth,
@@ -268,6 +333,7 @@ function CheckoutPageInner() {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
         const r = await sendCheckout({
           planId,
+          seats: isHybrid ? effectiveSeats : 1,
           checkoutSessionId,
           acceptanceToken: config.acceptance!.acceptanceToken,
           acceptPersonalAuth: config.acceptance!.acceptPersonalAuth,
@@ -413,7 +479,7 @@ function CheckoutPageInner() {
             <CardDescription className="flex items-baseline gap-1">
               {t("checkout.totalLabel")}:{" "}
               <span className="text-lg font-bold text-foreground">
-                {formatCop(plan.price_cop_monthly)}
+                {formatCop(totalAmountCop)}
               </span>
               <span>{t("settings.perMonth")}</span>
             </CardDescription>
@@ -425,6 +491,47 @@ function CheckoutPageInner() {
                   {error}
                 </div>
               )}
+              {isHybrid ? (
+                <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3">
+                  <Label htmlFor="seats" className="text-muted-foreground">
+                    {t("checkout.seatsLabel")}
+                  </Label>
+                  <Input
+                    id="seats"
+                    type="number"
+                    min={minSeats}
+                    max={MAX_SEATS}
+                    value={seatsInput}
+                    onChange={(e) => setSeatsInput(e.target.value)}
+                    disabled={busy}
+                    required
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t("checkout.seatsHint", {
+                      min: minSeats,
+                      price: formatCop(extraSeatPrice),
+                    })}
+                  </p>
+                  <div className="text-xs text-muted-foreground">
+                    <p>
+                      {t("checkout.seatsBaseLine", {
+                        plan: plan.name,
+                        included: includedSeats,
+                        price: formatCop(plan.price_cop_monthly),
+                      })}
+                    </p>
+                    {extraSeatsCount > 0 ? (
+                      <p>
+                        {t("checkout.seatsExtraLine", {
+                          count: extraSeatsCount,
+                          price: formatCop(extraSeatPrice),
+                          total: formatCop(extraSeatsCount * extraSeatPrice),
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="cardNumber" className="text-muted-foreground">
                   {t("checkout.cardNumberLabel")}

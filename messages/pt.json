@@ -552,14 +552,14 @@
       "xhRemaining": "{hours}h restantes",
       "xmRemaining": "{minutes}min restantes",
       "noCustomerMessages": "Nenhuma mensagem do cliente",
-      "windowHint": "24 h window to reply on WhatsApp"
+      "windowHint": "A Meta só permite respostas de texto livre em até 24 h após a última mensagem do cliente"
     },
     "composer": {
       "draftHint": "Toque em ✨ para redigir uma resposta com IA — você pode editá-la antes de enviar",
-      "sessionExpiredHint": "A sessão de 24 horas expirou. Use um modelo para retomar o contato.",
+      "sessionExpiredHint": "A Meta só permite respostas de texto livre em até 24 horas após a última mensagem do cliente. Depois desse prazo, a sessão expira: use um modelo aprovado para retomar o contato.",
       "templates": "Modelos",
       "readOnlyPlaceholder": "Somente leitura — visualizadores podem navegar, mas não responder",
-      "sessionExpiredPlaceholder": "Sessão expirada - use um modelo",
+      "sessionExpiredPlaceholder": "Sessão de 24 h expirada - use um modelo",
       "typeMessagePlaceholder": "Digite uma mensagem... (Shift+Enter para nova linha)",
       "readOnlyTitle": "Somente leitura — sua função não pode enviar mensagens",
       "recording": "Gravando… {current} / {max}",
@@ -1874,7 +1874,20 @@
       "leaveDialogDesc": "Você perderá imediatamente o acesso às conversas, contatos e configurações desta conta, e as conversas atribuídas a você ficarão sem responsável. Você continuará na sua própria conta pessoal. Para voltar, um administrador precisará convidá-lo novamente.",
       "leaving": "Saindo...",
       "leaveFailed": "Não foi possível sair da conta",
-      "leftToast": "Você saiu de {account}"
+      "leftToast": "Você saiu de {account}",
+      "seatsTitle": "Assentos",
+      "seatsUsedOfLimit": "{used} de {limit} assentos usados",
+      "seatsUnlimited": "Assentos ilimitados (conta legada)",
+      "seatsBreakdown": "{members} membros + {pending} convites pendentes",
+      "seatsFull": "Não há assentos disponíveis.",
+      "seatsFullNonAdmin": "Peça a um administrador para ampliar os assentos ou melhorar o plano.",
+      "buySeats": "Comprar assentos",
+      "manageSeats": "Gerenciar assentos",
+      "upgradePlan": "Melhorar plano",
+      "seatsTrialFreeHint": "Os assentos extras são grátis durante o teste.",
+      "seatsLoadFailed": "Não foi possível carregar o estado dos assentos",
+      "removeFreesSeatHint": "Remover este membro liberará o assento dele.",
+      "revokeFreesSeatHint": "Revogar este convite liberará o assento dele."
     },
     "invite": {
       "inviteCreated": "Convite criado",
@@ -1905,7 +1918,11 @@
       "copied": "Link do convite copiado",
       "clipboardBlocked": "Área de transferência bloqueada — copie o link manualmente",
       "whatsappMessage": "Entre em {accountName} no Chatteo usando este link (válido por {expiresInDays, plural, =1 {# dia} other {# dias}}): {url}",
-      "createFailed": "Falha ao criar o convite"
+      "createFailed": "Falha ao criar o convite",
+      "seatLimitTitle": "Sem assentos disponíveis",
+      "seatLimitHint": "Revogue um convite ou remova um membro, ou amplie os assentos do plano.",
+      "buySeats": "Comprar assentos",
+      "upgradePlan": "Melhorar plano"
     },
     "tagsAndFields": {
       "title": "Campos e tags",
@@ -3156,7 +3173,7 @@
         "roleInvalid": "A função deve ser admin, agent ou viewer",
         "labelTooLong": "O rótulo deve ter no máximo {max} caracteres",
         "createFailed": "Falha ao criar o convite",
-        "seatLimit": "O plano {plan} permite até {max} membros. Faça upgrade em Configurações → Faturamento para convidar mais."
+        "seatLimit": "O plano {plan} permite até {max} assentos (membros e convites pendentes). Melhore seu plano ou compre mais assentos em Configurações → Faturamento."
       },
       "members": {
         "loadFailed": "Falha ao carregar os membros",
@@ -3177,7 +3194,8 @@
     },
     "invitations": {
       "redeemFailed": "Falha ao aceitar o convite",
-      "missingToken": "Token de convite ausente"
+      "missingToken": "Token de convite ausente",
+      "noSeatsAvailable": "Não há mais assentos disponíveis nesta conta."
     },
     "ai": {
       "pausedRequired": "paused (booleano) é obrigatório",
@@ -3345,7 +3363,22 @@
       "syncFailed": "Falha ao sincronizar os modelos"
     },
     "billing": {
-      "loadFailed": "Falha ao carregar as informações de faturamento"
+      "loadFailed": "Falha ao carregar as informações de faturamento",
+      "seats": {
+        "forbidden": "Somente um administrador pode alterar os assentos.",
+        "invalid": "A quantidade de assentos deve ser um inteiro entre 1 e 100.",
+        "notBusiness": "Somente o plano Business permite alterar assentos.",
+        "belowIncluded": "Business inclui pelo menos {included} assentos.",
+        "belowUsage": "Você não pode reduzir abaixo de {used} assentos ocupados.",
+        "notAllowed": "Você não pode alterar assentos no estado atual da assinatura.",
+        "updateFailed": "Não foi possível atualizar os assentos."
+      },
+      "downgrade": {
+        "forbidden": "Somente o proprietário pode mudar o plano para Free.",
+        "noSubscription": "Não há assinatura ativa para mudar para Free.",
+        "alreadyFree": "Sua conta já está no plano Free.",
+        "failed": "Não foi possível agendar a mudança para Free."
+      }
     },
     "scheduling": {
       "invalidBody": "O corpo da requisição não é um JSON válido.",
@@ -3600,7 +3633,32 @@
       "byokIncluded": "Sua própria chave de IA (BYOK) disponível",
       "aiPlatformIncluded": "IA da Chatteo incluída no seu plano",
       "freePlanNoCheckout": "Grátis para sempre; não requer pagamento.",
-      "maxAgentsValueOne": "1 usuário da equipe incluído"
+      "maxAgentsValueOne": "1 usuário da equipe incluído",
+      "seatsPurchased": "{seats} assentos contratados",
+      "seatsIncludedNote": "Inclui {included} assentos no preço base",
+      "manageSeats": "Gerenciar assentos",
+      "seatsDialogTitle": "Gerenciar assentos",
+      "seatsDialogDesc": "Escolha quantos assentos sua conta precisa. Assentos adicionais custam {price}/mês cada.",
+      "seatsCountLabel": "Assentos",
+      "seatsCurrentTotal": "Total estimado: {total}/mês",
+      "seatsBaseIncluded": "Inclui {included} assentos",
+      "seatsExtraLine": "Assentos adicionais: {count} × {price}/mês",
+      "seatsRuleNoProrate": "A alteração aplica imediatamente. Aumentar é cobrado integralmente na próxima renovação (sem proporcionalidade); reduzir não gera reembolso e exige assentos suficientes para seus membros e convites pendentes.",
+      "seatsTrialFree": "Durante o teste, as alterações de assentos são grátis. Ao ativar o plano será cobrado o total selecionado.",
+      "seatsOccupiedMin": "Mínimo pela ocupação atual: {used} assentos.",
+      "seatsMaxHint": "Máximo {max} assentos.",
+      "seatsUpdateFailed": "Não foi possível atualizar os assentos.",
+      "seatsUpdatedToast": "Assentos atualizados para {seats}.",
+      "downgradeToFree": "Mudar para Free",
+      "downgradeScheduled": "Seu plano mudará para Free em {date}. Os demais membros perderão o acesso à conta; você manterá seus dados.",
+      "downgradeDialogTitle": "Mudar para Free?",
+      "downgradeDialogDesc": "No fim do período atual sua conta passará para Free (1 usuário e limites do Free). Os demais membros perderão o acesso a esta conta e receberão uma conta pessoal; você manterá todos os dados e conversas. Não aplica imediatamente e você pode cancelar antes da data.",
+      "downgradeConfirm": "Agendar mudança para Free",
+      "downgradeCancel": "Cancelar mudança",
+      "downgradeCanceledToast": "Mudança para Free cancelada.",
+      "downgradeScheduledToast": "Mudança para Free agendada.",
+      "downgradeFailed": "Não foi possível agendar a mudança para Free.",
+      "cancel": "Cancelar"
     },
     "checkoutErrors": {
       "planNotFound": "O plano escolhido não existe ou não está disponível.",
@@ -3621,7 +3679,9 @@
       "addonPacksDisabled": "A compra de pacotes de IA está desabilitada no momento.",
       "packNotFound": "O pacote escolhido não existe ou não está disponível.",
       "freePlanNoCheckout": "O plano Free é gratuito e não requer pagamento.",
-      "addonNotAllowedForPlan": "Os pacotes de IA estão disponíveis apenas nos planos Starter e Pro."
+      "addonNotAllowedForPlan": "Os pacotes de IA estão disponíveis apenas nos planos Starter e Pro.",
+      "invalidSeats": "A quantidade de assentos não é válida para este plano (Business: mínimo 2, máximo 100).",
+      "seatsBelowUsage": "A conta tem {used} assentos ocupados (membros e convites pendentes); escolha pelo menos essa quantidade."
     },
     "checkout": {
       "pageTitle": "Checkout",
@@ -3656,7 +3716,12 @@
       "loadFailed": "Não foi possível carregar a configuração de pagamento.",
       "expInvalid": "Verifique a data de validade (formato MM/AA).",
       "freePlanTitle": "O plano Free não requer pagamento",
-      "freePlanDesc": "Você pode usar a Chatteo grátis para sempre, sem cartão nem checkout. Se precisar de mais limites ou módulos, escolha um plano pago em Cobrança."
+      "freePlanDesc": "Você pode usar a Chatteo grátis para sempre, sem cartão nem checkout. Se precisar de mais limites ou módulos, escolha um plano pago em Cobrança.",
+      "seatsLabel": "Assentos",
+      "seatsHint": "Mínimo de {min} assentos. Cada assento adicional custa {price}/mês.",
+      "seatsBaseLine": "Plano {plan} (inclui {included} assentos): {price}",
+      "seatsExtraLine": "Assentos adicionais ({count} × {price}): {total}",
+      "seatsOutOfRange": "A quantidade de assentos deve estar entre {min} e {max}."
     },
     "notifications": {
       "trialReminder": {

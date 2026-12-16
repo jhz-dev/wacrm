@@ -22,9 +22,11 @@
 // ============================================================
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  Armchair,
   Loader2,
   Mail,
   MailX,
@@ -72,6 +74,7 @@ import {
   PRESENCE_DOT_CLASS,
   PresenceDot,
 } from '@/components/presence/presence-dot';
+import { SeatsDialog } from '@/components/billing/seats-dialog';
 import { InviteMemberDialog } from './invite-member-dialog';
 import { LeaveAccountCard } from './leave-account-card';
 import { SettingsPanelHead } from './settings-panel-head';
@@ -92,6 +95,25 @@ interface Invitation {
   label: string | null;
   created_at: string;
   expires_at: string;
+}
+
+interface SeatState {
+  seatLimit: number | null;
+  seatsUsed: number;
+  members: number;
+  pendingInvitations: number;
+  seatsPurchased: number | null;
+  includedSeats: number;
+  planId: string | null;
+  planName: string | null;
+  perSeat: boolean;
+  status: string | null;
+  trialEndsAt: string | null;
+  extraSeatPriceCopMonthly: number | null;
+  extraSeatPriceCopYearly: number | null;
+  pendingPlanId: string | null;
+  pendingPlanAt: string | null;
+  isFree: boolean;
 }
 
 // These roles are translated via `useTranslations("Settings.roles")` where they are used.
@@ -133,9 +155,11 @@ export function MembersTab() {
 
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [seatState, setSeatState] = useState<SeatState | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [seatsOpen, setSeatsOpen] = useState(false);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
@@ -143,12 +167,20 @@ export function MembersTab() {
 
   const loadEverything = useCallback(async () => {
     try {
-      const [mres, ires] = await Promise.all([
+      const [mres, ires, sres] = await Promise.all([
         fetch('/api/account/members', { cache: 'no-store' }),
         canManageMembers
           ? fetch('/api/account/invitations', { cache: 'no-store' })
           : Promise.resolve(null),
+        fetch('/api/account/seats', { cache: 'no-store' }),
       ]);
+
+      if (sres.ok) {
+        const sdata = (await sres.json()) as SeatState;
+        setSeatState(sdata);
+      } else {
+        console.error('[MembersTab] seats endpoint failed:', sres.status);
+      }
 
       if (!mres.ok) {
         const payload = await mres.json().catch(() => ({}));
@@ -247,6 +279,7 @@ export function MembersTab() {
         prev.filter((m) => m.user_id !== removingMember.user_id),
       );
       setRemovingMember(null);
+      void loadEverything();
     } catch (err) {
       console.error('[MembersTab] remove error:', err);
       toast.error(t('networkError'));
@@ -267,6 +300,7 @@ export function MembersTab() {
       }
       toast.success(t('revokedToast'));
       setInvitations((prev) => prev.filter((i) => i.id !== invite.id));
+      void loadEverything();
     } catch (err) {
       console.error('[MembersTab] revoke error:', err);
       toast.error(t('networkError'));
@@ -281,6 +315,28 @@ export function MembersTab() {
     );
   }
 
+  const seatLimit = seatState?.seatLimit ?? null;
+  const seatsUsed = seatState
+    ? seatState.seatsUsed
+    : members.length + invitations.length;
+  const seatsFull = seatLimit != null && seatsUsed >= seatLimit;
+  const seatsPct =
+    seatLimit != null && seatLimit > 0
+      ? Math.min(100, Math.round((seatsUsed / seatLimit) * 100))
+      : 0;
+  const isPerSeat = seatState?.perSeat === true;
+  const canBuySeats = canManageMembers && isPerSeat;
+  const canUpgrade = canManageMembers && !isPerSeat;
+  const includedSeats = Math.max(
+    1,
+    seatState?.includedSeats ??
+      (seatState?.seatsPurchased != null ? seatState.seatsPurchased : 1),
+  );
+  const purchasedSeats = Math.max(
+    includedSeats,
+    seatState?.seatsPurchased ?? includedSeats,
+  );
+
   return (
     <section className="animate-in fade-in-50 space-y-6 duration-200">
       <SettingsPanelHead
@@ -288,13 +344,106 @@ export function MembersTab() {
         description={t('description')}
         action={
           <RequireRole min="admin">
-            <Button onClick={() => setInviteOpen(true)}>
+            <Button
+              onClick={() => setInviteOpen(true)}
+              disabled={seatsFull}
+              title={seatsFull ? t('seatsFull') : undefined}
+            >
               <Plus className="size-4" />
               {t('inviteMember')}
             </Button>
           </RequireRole>
         }
       />
+
+      {seatState ? (
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Armchair className="size-4 text-muted-foreground" />
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('seatsTitle')}
+                </h3>
+                {seatState.planName ? (
+                  <Badge className="border-border bg-muted text-muted-foreground">
+                    {seatState.planName}
+                  </Badge>
+                ) : null}
+              </div>
+              {seatLimit == null ? (
+                <span className="text-xs text-muted-foreground">
+                  {t('seatsUnlimited')}
+                </span>
+              ) : (
+                <span
+                  className={
+                    seatsFull
+                      ? 'text-xs font-medium text-destructive'
+                      : 'text-xs text-muted-foreground'
+                  }
+                >
+                  {t('seatsUsedOfLimit', { used: seatsUsed, limit: seatLimit })}
+                </span>
+              )}
+            </div>
+            {seatLimit != null ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  {t('seatsBreakdown', {
+                    members: seatState.members,
+                    pending: seatState.pendingInvitations,
+                  })}
+                </p>
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-valuenow={seatsPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className={
+                      seatsFull
+                        ? 'h-full rounded-full bg-destructive'
+                        : 'h-full rounded-full bg-primary'
+                    }
+                    style={{ width: `${seatsPct}%` }}
+                  />
+                </div>
+              </>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {seatsFull ? (
+                <p className="text-xs text-muted-foreground">
+                  {canManageMembers ? t('seatsFull') : t('seatsFullNonAdmin')}
+                </p>
+              ) : null}
+              {canBuySeats ? (
+                <Button
+                  size="sm"
+                  variant={seatsFull ? 'default' : 'outline'}
+                  onClick={() => setSeatsOpen(true)}
+                >
+                  {seatsFull ? t('buySeats') : t('manageSeats')}
+                </Button>
+              ) : null}
+              {seatsFull && isPerSeat && seatState?.status === 'trialing' ? (
+                <span className="text-xs text-emerald-600 dark:text-emerald-500">
+                  {t('seatsTrialFreeHint')}
+                </span>
+              ) : null}
+              {canUpgrade ? (
+                <Link href="/settings/billing">
+                  <Button size="sm" variant={seatsFull ? 'default' : 'outline'}>
+                    {seatsFull ? t('upgradePlan') : t('manageSeats')}
+                  </Button>
+                </Link>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}
@@ -550,6 +699,7 @@ export function MembersTab() {
                       >
                         <MailX className="size-4" />
                         {t('revoke')}
+                        <span className="sr-only">{t('revokeFreesSeatHint')}</span>
                       </Button>
                     </li>
                     );
@@ -563,10 +713,37 @@ export function MembersTab() {
 
       <LeaveAccountCard memberCount={members.length} />
 
+      {isPerSeat && seatState ? (
+        <SeatsDialog
+          open={seatsOpen}
+          onOpenChange={setSeatsOpen}
+          initialSeats={purchasedSeats}
+          includedSeats={includedSeats}
+          used={seatsUsed}
+          extraSeatPriceCopMonthly={seatState.extraSeatPriceCopMonthly}
+          status={seatState.status}
+          onUpdated={() => void loadEverything()}
+        />
+      ) : null}
+
       <InviteMemberDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}
         onCreated={loadEverything}
+        seatLimitCta={
+          isPerSeat
+            ? {
+                label: t('buySeats'),
+                onClick: () => {
+                  setInviteOpen(false);
+                  setSeatsOpen(true);
+                },
+              }
+            : {
+                label: t('upgradePlan'),
+                href: '/settings/billing',
+              }
+        }
       />
 
       <Dialog
@@ -586,6 +763,9 @@ export function MembersTab() {
                 name: removingMember?.full_name || t('unnamed'),
                 bold: (chunks: React.ReactNode) => <strong>{chunks}</strong>
               })}
+              <span className="mt-2 block text-xs">
+                {t('removeFreesSeatHint')}
+              </span>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-popover border-border">
