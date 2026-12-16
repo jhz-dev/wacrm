@@ -62,7 +62,10 @@ Todas con placeholder vacío en `.env.example`; valores reales sólo en
 - `DIAN_CRON_SECRET` (fallback `AUTOMATION_CRON_SECRET`).
 - `DIAN_BATCH_SIZE` (default 5, 1..20), `DIAN_MAX_ATTEMPTS` (5, 1..10),
   `DIAN_LEASE_SECONDS` (120, 30..600), `DIAN_REQUEST_TIMEOUT_MS`.
-- `DIAN_EMAIL_ENABLED`, `DIAN_EMAIL_FROM` (solo entrega email, D5).
+- `DIAN_EMAIL_ENABLED=true` + `DIAN_EMAIL_FROM` — entrega por email
+  (fail-closed: ambos requeridos; además el worker necesita
+  `RESEND_API_KEY` para enviar). El envío por WhatsApp no agrega envs:
+  reusa la conexión de WhatsApp Business y su ventana de 24 h.
 - Reusa `ENCRYPTION_KEY` (AES-256-GCM) y `RESEND_API_KEY`.
 
 ## APIs dashboard
@@ -113,10 +116,34 @@ secretos, ciphertext ni certificado.
 - `POST /api/dian/invoices/[id]/reconcile` (admin+) — encola lookup
   `reconcile_uncertain` para `submitted` o `failed/submission_uncertain`.
 - `POST /api/dian/invoices/[id]/cancel` (agent+) — sólo `draft`.
+- `POST /api/dian/invoices/[id]/send` (agent+, rate limit `dianWrite`)
+  — body `{ channel: 'whatsapp' | 'email', conversationId?, email?,
+  requestId }`. Sólo documentos `accepted` con XML/PDF almacenados;
+  WhatsApp exige una conversación del contacto en la misma cuenta;
+  email exige `DIAN_EMAIL_ENABLED` + `DIAN_EMAIL_FROM` y destinatario
+  válido (override, `contact.email` o perfil fiscal). Encola
+  `send_whatsapp`/`send_email` en outbox con dedupe
+  `send:<invoiceId>:<requestId>` (doble click no duplica) y responde
+  `202` con `{ job_id, status, channel, replayed }`. Errores:
+  `409 invalid_status | not_ready | email_not_configured`, `400
+  invalid_channel | invalid_email | invalid_body`.
+- `POST /api/dian/invoices/[id]/credit-note` (agent+, rate limit
+  `dianWrite`) — body `{ reason, items?, withholdingRates?,
+  idempotencyKey }`. Sólo facturas (`document_type='invoice'`) en
+  `accepted`; crea un borrador `credit_note` copiando
+  `referred_invoice_id`/`referred_cufe` y, si no se envían ítems, los
+  ítems originales (NC total). Los ítems se recalculan en servidor y el
+  total no puede superar la factura original (`409
+  credit_note_exceeds_original`). Replay por `idempotencyKey` responde
+  `200`; creación `201`. La emisión sigue el flujo normal
+  `confirm → issue_credit_note → provider`.
 - `GET /api/dian/invoices/[id]/file?kind=xml|pdf` (viewer+) — proxy
   del bucket privado con `Content-Disposition: attachment`,
   `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; valida
   que el path pertenezca a la cuenta.
+- `GET /api/dian/invoices/[id]` incluye además `delivery: {
+  emailConfigured }` (capacidad no secreta) para que la UI deshabilite
+  el envío por email cuando el servidor no está configurado.
 
 ## Outbox worker y cron
 
@@ -170,6 +197,32 @@ secretos, ciphertext ni certificado.
   worker/webhook/reconcile: monotónica e idempotente (`accepted` y
   `rejected` no retroceden; `draft/cancelled` ignoradas; CUFE
   obligatorio para `accepted`; evento interno sólo en transición).
+- Jobs de entrega (`send_whatsapp`/`send_email`) delegados a
+  `src/lib/dian/delivery.ts`:
+  - **WhatsApp**: verifica que la factura siga `accepted`, documentos
+    almacenados, conversación del contacto en la cuenta y ventana de
+    24 h (`conversations.last_inbound_at`). Fuera de ventana falla
+    controlado con `delivery_failed/outside_window` sin llamar a Meta
+    y sin reintentos infinitos. Dentro de ventana firma el PDF privado
+    con TTL de 10 min (`SIGNED_URL_TTL_SEC`) y llama
+    `sendMessageToConversation` (`messageType: 'document'`, filename
+    `Factura-<prefix>-<number>.pdf` o
+    `NotaCredito-...`, caption con número y total). URL firmada nunca
+    se guarda en payload/eventos/logs. Error de Meta →
+    `delivery_failed/send_failed` no reintentable.
+  - **Email**: requiere `DIAN_EMAIL_ENABLED=true`, `DIAN_EMAIL_FROM` y
+    `RESEND_API_KEY`; descarga XML/PDF del bucket privado y envía vía
+    Resend (`POST https://api.resend.com/emails`) con adjuntos base64,
+    reply-to del emisor si está configurado. `429/5xx/red` reintentan
+    con backoff del outbox; `4xx` falla permanente
+    (`delivery_failed/email_rejected`). Eventos guardan `email_hash`
+    truncado, nunca el correo completo.
+  - Eventos de auditoría en timeline: `delivery_queued`,
+    `delivery_sent`, `delivery_failed` (best-effort, idempotentes por
+    factura+canal; payload sólo canal, requestId, códigos e id/hash).
+  - Si faltan XML/PDF al procesar, el job falla `not_ready` y encola
+    `fetch_documents` (`docs:<invoiceId>`) para reintentar el envío
+    manualmente después.
 
 ## Webhook del proveedor
 
@@ -204,7 +257,7 @@ secretos, ciphertext ni certificado.
   clientes, `retention_until` default +5 años; no existe endpoint para
   borrar documentos aceptados.
 
-## UI (D4)
+## UI (D4–D5)
 
 - `/settings/dian` (admin+, módulo `dian` + `DIAN_ENABLED`):
   configuración fiscal/numeración/proveedor/credenciales enmascaradas,
@@ -214,26 +267,64 @@ secretos, ciphertext ni certificado.
   `queued/submitted`, alta de borrador con perfil fiscal del contacto.
 - `/facturacion/[id]`: detalle, edición de borrador, confirmación
   explícita con checkbox obligatorio, CUFE/descargas XML/PDF, timeline,
-  retry/reconcile/cancel/delete según rol/estado.
+  retry/reconcile/cancel/delete según rol/estado. En `accepted` y para
+  `agent+`: "Enviar por WhatsApp", "Enviar por email" (deshabilitado si
+  `delivery.emailConfigured=false`) y "Nota crédito" (sólo facturas).
+  Los diálogos encolan el envío / crean el borrador NC y navegan al
+  nuevo borrador; el timeline muestra entregas con canal y error
+  localizado.
 - Sidebar "Facturación DIAN" con `useModuleGrant('dian')`, enlace admin
   a `/settings/dian` y `/facturacion` en `protectedPaths` del
-  middleware. i18n `Dian.*` + `Sidebar/Header.invoicesDian` en los 4
-  locales.
+  middleware. i18n `Dian.*` (incluye `delivery` y `creditNote`) +
+  `Sidebar/Header.invoicesDian` en los 4 locales.
 
-## Límites del MVP (fuera de D3-D4)
+## Nota crédito y entrega — runbook corto (D5)
 
-- Entrega WhatsApp/email, nota crédito y diálogos de envío quedan para
-  D5 (`send_whatsapp`/`send_email` en el worker devuelven
-  `delivery_unavailable` hasta esa slice). En la UI accepted se muestra
-  un aviso de próximamente sin botones que llamen endpoints ausentes.
+- Crear NC: desde una factura `accepted`, el diálogo precarga ítems y
+  retenciones originales; se puede ajustar para NC parcial o dejar
+  total. El servidor recalcula totales y rechaza excesos; el borrador
+  referencia `referred_invoice_id`/`referred_cufe`. Confirmar emite
+  `issue_credit_note` por el adapter (`issueCreditNote` en `matias.ts`,
+  endpoint `/v1/documents/credit-note`; contrato exacto sujeto a PoC).
+  Aceptada/rechazada aplica webhook/worker/reconcile; el trigger de
+  metering excluye `credit_note`.
+- Envío WhatsApp: requiere conversación del contacto con
+  `last_inbound_at` dentro de 24 h; si la ventana está cerrada usar
+  email o plantilla (fuera de MVP). Un fallo de Meta queda auditado
+  `delivery_failed` sin reintentos infinitos.
+- Envío email: activar `DIAN_EMAIL_ENABLED=true`, `DIAN_EMAIL_FROM`
+  verificado en Resend y `RESEND_API_KEY`; caso contrario la API
+  responde `409 email_not_configured` y la UI deshabilita el canal.
+- No loguear URLs firmadas, tokens, secretos ni PII; los eventos de
+  entrega sólo llevan canal, requestId, códigos, message id o hash de
+  email.
+
+## Límites del MVP (fuera de D1–D5)
+
 - RADIAN (030–034), POS, nómina, documento soporte, tool IA, API
   pública, auto-envío y enforcement de cupo quedan para D6.
+- Entrega WhatsApp sólo dentro de ventana de 24 h con documento PDF
+  (sin plantilla automática); email sólo con Resend y XML+PDF
+  adjuntos; sin UI de administración de envíos.
 
 ## Runbook operativo (resumen)
 
 - Activar sólo tras PoC sandbox MATIAS y contrato/anexo: setear
   `DIAN_ENABLED=true`, `DIAN_PROVIDER=matias`, URLs/PAT/secretos,
   `DIAN_CRON_SECRET`, cron Render cada minuto con `x-cron-secret`.
+  Para email configurar además `RESEND_API_KEY`, `DIAN_EMAIL_ENABLED=true`
+  y `DIAN_EMAIL_FROM` con dominio verificado.
+- Onboarding cliente: cargar RUT/datos fiscales, certificado `.p12` y
+  contraseña, credenciales MATIAS, set de pruebas; validar con "Probar
+  conexión", completar set de pruebas y marcar lista sólo en `prod`.
+  Los servidores/cron procesan luego jobs `issue_*`, `fetch_documents`,
+  `refresh_status`, `reconcile_uncertain`, `send_whatsapp` y
+  `send_email`.
+- Entrega: si WhatsApp falla por `outside_window` o `send_failed`,
+  revisar `dian_events` (`delivery_failed`) y reenviar por email o
+  después de un mensaje del cliente. Si email falla transitoriamente,
+  el outbox reintenta con backoff; si falla `email_not_configured`,
+  revisar envs/dominio Resend y reenviar.
 - Incidente `submission_uncertain`: NO reintentar a ciegas; revisar
   timeline/outbox, dejar que cron/`reconcile` consulte el proveedor y
   recién lanzar `retry` admin si el lookup confirma inexistencia.

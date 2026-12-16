@@ -97,6 +97,19 @@ export interface UpdateInvoiceDraftInput {
   withholdingRates?: DianWithholdingRates;
 }
 
+export interface CreateCreditNoteDraftInput {
+  reason: string;
+  items?: InvoiceDraftItemInput[];
+  withholdingRates?: DianWithholdingRates;
+  idempotencyKey: string;
+  issueDate?: string;
+  notes?: string | null;
+}
+
+export interface CreateCreditNoteDraftResult extends DianInvoiceWithItems {
+  replayed: boolean;
+}
+
 export interface CreateInvoiceDraftResult extends DianInvoiceWithItems {
   replayed: boolean;
 }
@@ -631,6 +644,190 @@ export async function createInvoiceDraft(
   });
 
   return { invoice, items: itemsResult, replayed: false };
+}
+
+export async function createCreditNoteDraft(
+  db: SupabaseClient,
+  accountId: string,
+  actorId: string | null,
+  originalInvoiceId: string,
+  input: CreateCreditNoteDraftInput,
+): Promise<CreateCreditNoteDraftResult> {
+  if (!accountId) throw new DianError("invalid_account", "Account is required");
+  const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
+
+  const existing = await findByIdempotency(db, accountId, idempotencyKey);
+  if (existing) {
+    const items = await loadInvoiceItems(db, accountId, existing.id);
+    return { invoice: existing, items, replayed: true };
+  }
+
+  const original = await loadInvoice(db, accountId, originalInvoiceId);
+  if (!original) {
+    throw new DianError("invoice_not_found", "Invoice does not exist");
+  }
+  if (
+    original.status !== "accepted" ||
+    original.document_type !== "invoice"
+  ) {
+    throw new DianError(
+      "credit_note_requires_accepted_invoice",
+      "A credit note requires an accepted invoice",
+      { httpStatus: 409 },
+    );
+  }
+  const originalCufe =
+    typeof original.cufe === "string" ? original.cufe.trim().toLowerCase() : "";
+  if (!/^[0-9a-f]{96}$/.test(originalCufe)) {
+    throw new DianError("invalid_cufe", "Original invoice CUFE is invalid", {
+      httpStatus: 409,
+    });
+  }
+  if (typeof input.reason !== "string" || input.reason.trim().length === 0) {
+    throw new DianError(
+      "credit_note_reason_required",
+      "Credit note reason is required",
+    );
+  }
+  const reason = input.reason.trim();
+  if (reason.length > 500) {
+    throw new DianError(
+      "credit_note_reason_too_long",
+      "Credit note reason is too long",
+    );
+  }
+
+  const originalItems = await loadInvoiceItems(db, accountId, original.id);
+  const sourceItems: InvoiceDraftItemInput[] =
+    input.items !== undefined
+      ? input.items
+      : originalItems.map((item) => ({
+          description: item.description,
+          itemCode: item.item_code,
+          unitCode: item.unit_code,
+          quantityMicros: item.quantity_micros,
+          unitPriceCents: item.unit_price_cents,
+          discountCents: item.discount_cents,
+          taxType: item.tax_type,
+          taxRateBp: item.tax_rate_bp,
+        }));
+
+  const issueDate = input.issueDate?.trim() || todayInBogota();
+  if (!isValidIsoDate(issueDate)) {
+    throw new DianError("invalid_date", "Invalid issue date");
+  }
+  const notes =
+    input.notes === undefined || input.notes === null
+      ? null
+      : input.notes.trim() || null;
+  const items = normalizeDraftItems(sourceItems);
+  const withholdingRates =
+    input.withholdingRates ?? original.withholding_rates ?? {};
+  validateDraftOrThrow({ issueDate, notes, items, withholdingRates });
+  const calculation = calculateInvoiceTotals(items, withholdingRates);
+  if (calculation.totals.totalCents <= 0) {
+    throw new DianError("invalid_amount", "Credit note total must be positive");
+  }
+  if (calculation.totals.totalCents > original.total_cents) {
+    throw new DianError(
+      "credit_note_exceeds_original",
+      "Credit note exceeds the original invoice total",
+      { httpStatus: 409 },
+    );
+  }
+  const normalizedRates = normalizeWithholdingRates(withholdingRates);
+  const nowIso = new Date().toISOString();
+
+  const invoiceInsert = {
+    account_id: accountId,
+    document_type: "credit_note",
+    status: "draft",
+    contact_id: original.contact_id,
+    deal_id: original.deal_id,
+    conversation_id: original.conversation_id,
+    payment_link_id: null,
+    referred_invoice_id: original.id,
+    referred_cufe: originalCufe,
+    credit_note_reason: reason,
+    issue_date: issueDate,
+    currency: "COP",
+    subtotal_cents: calculation.totals.subtotalCents,
+    discounts_cents: calculation.totals.discountsCents,
+    iva_cents: calculation.totals.ivaCents,
+    inc_cents: calculation.totals.incCents,
+    ica_cents: calculation.totals.icaCents,
+    tax_total_cents: calculation.totals.taxTotalCents,
+    withholding_income_cents: calculation.totals.withholdingIncomeCents,
+    withholding_iva_cents: calculation.totals.withholdingIvaCents,
+    withholding_ica_cents: calculation.totals.withholdingIcaCents,
+    withholding_total_cents: calculation.totals.withholdingTotalCents,
+    total_cents: calculation.totals.totalCents,
+    withholding_rates: normalizedRates,
+    notes,
+    source: "manual",
+    idempotency_key: idempotencyKey,
+    created_by: actorId,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  const { data: insertedInvoice, error: invoiceError } = await db
+    .from("dian_invoices")
+    .insert(invoiceInsert)
+    .select("*")
+    .single();
+  if (invoiceError || !insertedInvoice) {
+    const code =
+      invoiceError &&
+      typeof invoiceError === "object" &&
+      "code" in invoiceError
+        ? String((invoiceError as { code?: unknown }).code)
+        : "";
+    if (code === "23505") {
+      const replay = await findByIdempotency(db, accountId, idempotencyKey);
+      if (replay) {
+        const replayItems = await loadInvoiceItems(db, accountId, replay.id);
+        return { invoice: replay, items: replayItems, replayed: true };
+      }
+    }
+    throw new DianError(
+      "invoice_create_failed",
+      "Could not create credit note draft",
+      { transient: true },
+    );
+  }
+  const creditNote = insertedInvoice as DianInvoiceRow;
+  const itemRows = buildItemRows(accountId, creditNote.id, calculation.lines);
+  const { data: insertedItems, error: itemsError } = await db
+    .from("dian_invoice_items")
+    .insert(itemRows)
+    .select("*");
+  if (itemsError) {
+    await db
+      .from("dian_invoices")
+      .delete()
+      .eq("id", creditNote.id)
+      .eq("account_id", accountId);
+    throw new DianError(
+      "invoice_create_failed",
+      "Could not create credit note items",
+      { transient: true },
+    );
+  }
+  const itemsResult = Array.isArray(insertedItems)
+    ? (insertedItems as DianInvoiceItemRow[])
+        .slice()
+        .sort((a, b) => a.line_number - b.line_number)
+    : await loadInvoiceItems(db, accountId, creditNote.id);
+
+  await recordEvent(db, accountId, creditNote.id, "draft_created", {
+    source: "manual",
+    item_count: items.length,
+    credit_note: true,
+    referred_invoice_id: original.id,
+  });
+
+  return { invoice: creditNote, items: itemsResult, replayed: false };
 }
 
 export async function updateInvoiceDraft(

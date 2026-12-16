@@ -16,6 +16,7 @@ import {
   requireDianContext,
 } from "@/lib/dian/api";
 import { getDianConfig } from "@/lib/dian/config";
+import { dianDeliveryEmailEnabled } from "@/lib/dian/gate";
 import {
   deleteInvoiceDraft,
   getInvoiceDetail,
@@ -73,7 +74,11 @@ export async function GET(_request: Request, { params }: Params) {
     } catch {
       configSummary = null;
     }
-    return NextResponse.json({ ...detail, config: configSummary });
+    return NextResponse.json({
+      ...detail,
+      config: configSummary,
+      delivery: { emailConfigured: dianDeliveryEmailEnabled() },
+    });
   } catch (err) {
     return dianErrorResponse(err);
   }

@@ -148,7 +148,16 @@ export const DIAN_ERROR_CODES = [
   "provider_not_configured",
   "credit_note_requires_accepted_invoice",
   "credit_note_exceeds_original",
+  "credit_note_reason_required",
   "credit_note_reason_too_long",
+  "not_ready",
+  "email_not_configured",
+  "whatsapp_not_configured",
+  "outside_window",
+  "send_failed",
+  "email_send_failed",
+  "email_rejected",
+  "invalid_channel",
   "invalid_cufe",
   "missing_cufe",
   "storage_error",
@@ -839,11 +848,16 @@ export interface DianInvoiceConfigSummary {
   dv: string | null;
 }
 
+export interface DianDeliveryCapabilities {
+  emailConfigured: boolean;
+}
+
 export interface DianInvoiceDetail {
   invoice: DianInvoiceRow;
   items: DianInvoiceItemRow[];
   events: DianEventRow[];
   config?: DianInvoiceConfigSummary | null;
+  delivery?: DianDeliveryCapabilities | null;
 }
 
 export async function getDianInvoice(id: string): Promise<DianInvoiceDetail> {
@@ -855,6 +869,7 @@ export async function getDianInvoice(id: string): Promise<DianInvoiceDetail> {
     items: Array.isArray(data.items) ? data.items : [],
     events: Array.isArray(data.events) ? data.events : [],
     config: data.config ?? null,
+    delivery: data.delivery ?? null,
   };
 }
 
@@ -964,6 +979,51 @@ export async function reconcileDianInvoice(
   );
 }
 
+export interface CreateDianCreditNoteInput {
+  reason: string;
+  items?: DianDraftItemInput[];
+  withholdingRates?: DianWithholdingRates;
+  idempotencyKey: string;
+  issueDate?: string;
+  notes?: string | null;
+}
+
+export async function createDianCreditNote(
+  invoiceId: string,
+  input: CreateDianCreditNoteInput,
+): Promise<DianInvoiceWithItems & { replayed?: boolean }> {
+  return requestJson<DianInvoiceWithItems & { replayed?: boolean }>(
+    `/api/dian/invoices/${encodeURIComponent(invoiceId)}/credit-note`,
+    { method: "POST", body: jsonBody(input) },
+  );
+}
+
+export type DianDeliveryChannel = "whatsapp" | "email";
+
+export interface SendDianInvoiceInput {
+  channel: DianDeliveryChannel;
+  conversationId?: string | null;
+  email?: string | null;
+  requestId: string;
+}
+
+export interface SendDianInvoiceResult {
+  job_id: string;
+  status: string;
+  channel: DianDeliveryChannel;
+  replayed: boolean;
+}
+
+export async function sendDianInvoice(
+  invoiceId: string,
+  input: SendDianInvoiceInput,
+): Promise<SendDianInvoiceResult> {
+  return requestJson<SendDianInvoiceResult>(
+    `/api/dian/invoices/${encodeURIComponent(invoiceId)}/send`,
+    { method: "POST", body: jsonBody(input) },
+  );
+}
+
 export function dianInvoiceFileUrl(
   id: string,
   kind: DianFileKind,
@@ -1004,6 +1064,11 @@ export function generateDianIdempotencyKey(prefix = "invoice"): string {
       ? globalThis.crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}:${randomPart}`.slice(0, 120);
+}
+
+/** Stable requestId for delivery dedupe (UUID when available). */
+export function generateDianRequestId(): string {
+  return generateDianIdempotencyKey("req").slice(4);
 }
 
 // ------------------------------------------------------------

@@ -228,5 +228,6 @@ export function detailFixture(
             dv: "8",
           }
         : options.config,
+    delivery: { emailConfigured: true },
   };
 }

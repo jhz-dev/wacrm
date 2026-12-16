@@ -193,13 +193,107 @@ describe("InvoiceDetailContent — estados emitidos", () => {
     );
     expect(html).toContain('href="https://example.test/qr"');
     expect(html).toContain(esMessages.Dian.events.accepted);
-    expect(html).toContain(
+    expect(html).toContain(esMessages.Dian.delivery.triggerWhatsapp);
+    expect(html).toContain(esMessages.Dian.delivery.triggerEmail);
+    expect(html).toContain(esMessages.Dian.creditNote.trigger);
+    expect(html).not.toContain(
       esMessages.Dian.invoices.detail.deliveryComingSoon,
     );
-    expect(html).toContain(
+    expect(html).not.toContain(
       esMessages.Dian.invoices.detail.creditNoteComingSoon,
     );
     expect(html).not.toContain(esMessages.Dian.invoices.detail.confirmButton);
+  });
+
+  it("accepted: viewer no ve acciones de envío/nota crédito; email deshabilitado sin config", () => {
+    const cufe = "a".repeat(96);
+    const detail = detailFixture({
+      status: "accepted",
+      prefix: "SETT",
+      number: 42,
+      cufe,
+      xml_path: "account-acc-1/invoices/inv/document.xml",
+      pdf_path: "account-acc-1/invoices/inv/document.pdf",
+    });
+    const viewerHtml = renderWithIntl(
+      <InvoiceDetailContent
+        {...contentProps(detail, { canWrite: false, isAdmin: false })}
+      />,
+    );
+    expect(viewerHtml).not.toContain(esMessages.Dian.delivery.triggerWhatsapp);
+    expect(viewerHtml).not.toContain(esMessages.Dian.delivery.triggerEmail);
+    expect(viewerHtml).not.toContain(esMessages.Dian.creditNote.trigger);
+
+    const emailOff = renderWithIntl(
+      <InvoiceDetailContent
+        {...contentProps(
+          { ...detail, delivery: { emailConfigured: false } },
+          { canWrite: true },
+        )}
+      />,
+    );
+    expect(emailOff).toContain(esMessages.Dian.delivery.triggerEmail);
+    const idx = emailOff.indexOf(esMessages.Dian.delivery.triggerEmail);
+    const start = emailOff.lastIndexOf("<button", idx);
+    const tag = emailOff.slice(start, emailOff.indexOf(">", start) + 1);
+    expect(tag).toContain("disabled");
+    expect(emailOff).toContain(esMessages.Dian.delivery.triggerWhatsapp);
+  });
+
+  it("accepted credit note no muestra acción de nota crédito", () => {
+    const detail = detailFixture({
+      status: "accepted",
+      document_type: "credit_note",
+      cufe: "a".repeat(96),
+      xml_path: "account-acc-1/invoices/inv/document.xml",
+      pdf_path: "account-acc-1/invoices/inv/document.pdf",
+    });
+    const html = renderWithIntl(<InvoiceDetailContent {...contentProps(detail)} />);
+    expect(html).toContain(esMessages.Dian.delivery.triggerWhatsapp);
+    expect(html.includes(`</svg>${esMessages.Dian.creditNote.trigger}</button>`)).toBe(
+      false,
+    );
+  });
+
+  it("timeline de entrega muestra canal y error localizado", () => {
+    const html = renderWithIntl(
+      <InvoiceTimeline
+        events={[
+          {
+            id: "ev-d1",
+            account_id: "acc-1",
+            invoice_id: TEST_INVOICE_ID,
+            event_type: "delivery_failed",
+            provider_event_id: null,
+            payload: {
+              channel: "whatsapp",
+              error_code: "outside_window",
+            },
+            signature_verified: false,
+            processed_at: null,
+            processing_error: null,
+            created_at: "2026-12-15T00:00:00.000Z",
+          },
+          {
+            id: "ev-d2",
+            account_id: "acc-1",
+            invoice_id: TEST_INVOICE_ID,
+            event_type: "delivery_sent",
+            provider_event_id: null,
+            payload: { channel: "email" },
+            signature_verified: false,
+            processed_at: null,
+            processing_error: null,
+            created_at: "2026-12-15T01:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain(esMessages.Dian.events.delivery_failed);
+    expect(html).toContain(esMessages.Dian.delivery.channelWhatsapp);
+    expect(html).toContain(esMessages.Dian.errors.outside_window);
+    expect(html).toContain(esMessages.Dian.events.delivery_sent);
+    expect(html).toContain(esMessages.Dian.delivery.channelEmail);
   });
 
   it("accepted sin documentos muestra aviso de documentos pendientes", () => {
