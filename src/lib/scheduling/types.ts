@@ -6,6 +6,8 @@
 
 export const DEFAULT_SCHEDULING_TIMEZONE = "America/Bogota";
 export const CALENDAR_MAX_STALENESS_MIN = 15;
+export const DEFAULT_DEPOSIT_HOLD_MINUTES = 30;
+export type DepositType = "fixed" | "percent";
 
 export type AppointmentStatus =
   | "held"
@@ -84,6 +86,7 @@ export interface SchedulingSettings {
   min_notice_min: number;
   max_future_days: number;
   hold_ttl_min: number;
+  deposit_hold_minutes: number;
   reminders_enabled: boolean;
   reminder_offsets_min: number[];
   reminder_template_name: string | null;
@@ -116,6 +119,9 @@ export interface SchedulingService {
   color: string | null;
   sort_order: number;
   capacity: number;
+  deposit_required: boolean;
+  deposit_type: DepositType;
+  deposit_value: number | null;
   created_by: string | null;
   created_at?: string;
   updated_at?: string;
@@ -123,10 +129,20 @@ export interface SchedulingService {
 
 export type SchedulingServiceInput = Omit<
   SchedulingService,
-  "id" | "account_id" | "created_by" | "created_at" | "updated_at"
+  | "id"
+  | "account_id"
+  | "created_by"
+  | "created_at"
+  | "updated_at"
+  | "deposit_required"
+  | "deposit_type"
+  | "deposit_value"
 > & {
   name: string;
   duration_min: number;
+  deposit_required?: boolean;
+  deposit_type?: DepositType;
+  deposit_value?: number | null;
 };
 
 export type SchedulingServicePatch = Partial<
@@ -218,6 +234,9 @@ export interface Appointment {
   notes: string | null;
   price_cents: number | null;
   hold_expires_at: string | null;
+  deposit_amount_cents: number | null;
+  deposit_payment_link_id: string | null;
+  deposit_paid_at: string | null;
   idempotency_key: string | null;
   reschedule_count: number;
   cancelled_at: string | null;
@@ -385,6 +404,8 @@ export type BookingErrorCode =
   | "not_found"
   | "invalid_status"
   | "policy_window"
+  | "deposit_unavailable"
+  | "deposit_link_failed"
   | "idempotency_conflict"
   | "conflict"
   | "invalid_request";
@@ -429,6 +450,8 @@ export interface BookedAppointment {
   serviceId: string;
   staffId: string;
   priceCents: number | null;
+  depositAmountCents: number | null;
+  depositPaymentLinkId: string | null;
 }
 
 export type BookAppointmentResult =
@@ -520,6 +543,8 @@ export interface PortalAppointmentSummary {
   location_mode: LocationMode | null;
   location_text: string | null;
   price_cents: number | null;
+  deposit_amount_cents: number | null;
+  deposit_paid: boolean;
   policy_text: string | null;
   can_cancel: boolean;
   can_reschedule: boolean;

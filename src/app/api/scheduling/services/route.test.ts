@@ -170,6 +170,29 @@ describe("POST /api/scheduling/services", () => {
     expect(h.createCalls).toEqual([]);
   });
 
+  it("passes deposit fields through the request parser", async () => {
+    const res = await post({
+      name: "Consulta",
+      duration_min: 30,
+      price_cents: 5000000,
+      deposit_required: true,
+      deposit_type: "percent",
+      deposit_value: 20,
+    });
+    expect(res.status).toBe(201);
+    expect(h.createCalls[0]).toMatchObject({
+      input: {
+        deposit_required: true,
+        deposit_type: "percent",
+        deposit_value: 20,
+      },
+    });
+    expect(
+      (await post({ name: "Consulta", duration_min: 30, deposit_required: "yes" }))
+        .status,
+    ).toBe(400);
+  });
+
   it("returns 400 when domain validation fails", async () => {
     h.createResult = {
       ok: false,

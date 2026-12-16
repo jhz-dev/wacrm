@@ -10,7 +10,7 @@
 | `GOOGLE_CLIENT_SECRET` | yes for Google sync | Google OAuth 2.0 Web client secret. Empty placeholder in `.env.example`. |
 | `GOOGLE_OAUTH_REDIRECT_URI` | optional | Explicit OAuth callback URL. Defaults to `${NEXT_PUBLIC_SITE_URL}/api/scheduling/calendar/google/callback`. |
 | `GOOGLE_CALENDAR_API_BASE` | optional | Calendar API base URL override (defaults to official `https://www.googleapis.com/calendar/v3`; tests/proxy only). |
-| `SCHEDULING_DEPOSITS_ENABLED` | no (default off) | S6 Wompi deposits flag. |
+| `SCHEDULING_DEPOSITS_ENABLED` | no (default off) | S6 Wompi BYOA deposits flag (fail-closed). Also requires `collections` module and a connected Wompi BYOA account with private key; otherwise booking a deposit service returns `deposit_unavailable` without creating an appointment. |
 | `SCHEDULING_PORTAL_SECRET` | yes for portal | Signs `/b/<token>` and `/api/portal/*` HMAC tokens. 32+ random bytes (`openssl rand -hex 32`). Missing/empty fails closed: no portal links are generated and portal APIs return 503. Rotating it invalidates previously sent links. |
 | `SCHEDULING_CRON_SECRET` | yes for cron | Shared secret for `GET /api/scheduling/cron` via `x-cron-secret`. Falls back to `AUTOMATION_CRON_SECRET` when unset. |
 | `NEXT_PUBLIC_SITE_URL` | yes for portal links | Canonical public origin used to build absolute `/b/<token>` links (via `canonicalUrl`). Without it messages/reminders omit the link rather than emit a broken URL. |
@@ -22,7 +22,7 @@ Never commit real values; `.env.example` only documents placeholders.
 - `097_scheduling_core.sql` (S1): tables, exclusion constraint, RLS/grants, booking RPCs.
 - `098_scheduling_reminders_portal.sql` (S4): widens `appointment_reminders.status` with terminal `failed` for exhausted reminder retries. Expand-only/idempotent, no new tables (portal tokens are stateless; portal actions audit in `appointment_events` with `actor_type='portal'`).
 - `099_scheduling_google_calendar.sql` (S5): adds `calendar_integrations` (encrypted access/refresh tokens, status, calendar id, watch channel/resource/expiration + token hash, sync token, last sync/error) and `calendar_busy_blocks` (ranges only, unique per integration+event), same-account triggers, RLS/column-level grants (authenticated can read safe integration columns and busy ranges; tokens/sync/watch secrets are not selectable; writes service_role only), and redeclares `redeem_invitation` to guard both tables. Expand-only/idempotent.
-- S6 deposits will use a later migration number.
+- `100_scheduling_deposits.sql` (S6): adds `scheduling_settings.deposit_hold_minutes` (default 30, 5–1440), per-service deposit config (`deposit_required`, `deposit_type` fixed/percent, `deposit_value` with consistency CHECKs), appointment deposit snapshot/link/paid columns (`deposit_amount_cents`, `deposit_payment_link_id`, `deposit_paid_at`), additive `payment_links.appointment_id` correlation + index, same-account triggers for both new references, notification types `scheduling_deposit_paid`/`scheduling_deposit_late`, booking RPC handling `pending_payment` with deposit snapshot/expiry (no reminders until paid), and `deposit_timeout` expiry reason. Expand-only/idempotent.
 
 ## Cron pinger
 
@@ -51,7 +51,7 @@ The endpoint has no user session, compares the secret timing-safe (`401` if wron
 
 Each run is idempotent/concurrent-safe:
 
-1. Expires `held`/`pending_payment` appointments whose `hold_expires_at <= now` per account via `scheduling_expire_stale_holds`, and cancels their pending/sending reminders.
+1. Expires `held`/`pending_payment` appointments whose `hold_expires_at <= now` per account via `scheduling_expire_stale_holds` (`pending_payment` records `cancel_reason='deposit_timeout'` and event reason `deposit_timeout`; held keeps `hold_expired`), and cancels their pending/sending reminders. `deposits_expired` counts expired pending-payment holds.
 2. Requeues orphaned `sending` reminders older than 15 minutes (crashed worker).
 3. Drains up to 50 due `pending` reminders with a conditional claim (`pending → sending`), so overlapping runs cannot double-send.
 4. Delivery:
@@ -107,6 +107,16 @@ Create/approve a Utility template in Settings → Templates (Meta approval requi
 - Responses are `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`; rate limited per IP+token and per appointment (`portalView` 60/min, `portalAction` 10/min). Invalid tokens → 401, expired → 410, unknown/cross-tenant appointment → generic 404, missing secret → 503.
 - Writes require the scheduling module/global flag and `portal_enabled`; reads remain available for a valid token when the plan lapses (so customers can still see their appointment). Writes use the booking RPCs with `actor_type='portal'`, respecting cancellation/reschedule windows and updating reminders transactionally.
 - Audit: `appointment_events` rows with `actor_type='portal'` for reschedules/cancellations.
+
+## Deposits via Wompi BYOA (S6)
+
+Feature flag `SCHEDULING_DEPOSITS_ENABLED` defaults **off** (fail-closed). When a service requires a deposit, booking is gated on the flag, the `collections` module and a connected Wompi BYOA account with private key (same BYOA collections integration used by `/api/wompi/payment-links`; Chatteo plan billing Wompi is untouched). If the gate fails, book returns `deposit_unavailable` and no appointment/link is created.
+
+- **Per-service rule** (Settings → Scheduling → Services): `Requiere abono` + fixed COP amount or percent of service price (floor, 1–100; service must have a price > 0 for percent). Booking snapshots `deposit_amount_cents` on the appointment and sets status `pending_payment` with `hold_expires_at = now + scheduling_settings.deposit_hold_minutes` (default 30). The exclusive slot constraint covers `pending_payment`; customers/API/portal see pending status and no reminders are scheduled yet.
+- **Payment link**: booking core creates the link through `createCollectionLink` with a deterministic `request_id = sha256(appointment_id)` and `payment_links.appointment_id` set (no deal, no deal collection reminders), sends it to the conversation (`sendToChat: true`), links `appointments.deposit_payment_link_id` and audits `deposit_link_created`. If link creation fails, the pending appointment is expired (`cancel_reason='deposit_link_failed'`), freeing the slot, and the caller gets `deposit_link_failed`.
+- **Webhook reconciliation** (`/api/wompi/webhook` BYOA branch): signature validation and ledger idempotency are unchanged. On winning `open → paid` for a link with `appointment_id`, the appointment transitions conditionally `pending_payment → confirmed` (sets `deposit_paid_at`, `hold_expires_at=NULL`, enqueues calendar via `deposit_paid` outbox event), inserts `deposit_paid`, schedules reminders, increments `appointments` usage, sends the canonical WhatsApp confirmation with portal link and alerts the owner (`scheduling_deposit_paid`). Generic collection effects (deal won, generic payer confirmation, `payment_links` metering) are skipped for appointment links. Non-APPROVED statuses keep the appointment `pending_payment` until expiry so the customer can retry with the same link.
+- **Late payments**: if payment arrives after expiry/cancel, the link is marked paid (money is real) but the appointment is **not** reactivated or auto-refunded. Log marker `SCHEDULING_DEPOSIT_LATE` with account/appointment/link/txn ids (no PII), insert `deposit_late_paid` audit event and notify the owner (`scheduling_deposit_late`). Runbook: check the payment in the client's Wompi dashboard and decide manual refund or reopening; refunds are manual in v1.
+- **Cron expiry**: pending-payment appointments past `hold_expires_at` become `expired` with `cancel_reason='deposit_timeout'`, event reason `deposit_timeout`, pending reminders cancelled and slot freed.
 
 ## Privacy / PHI
 

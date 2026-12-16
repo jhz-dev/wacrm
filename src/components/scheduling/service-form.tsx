@@ -29,6 +29,7 @@ import {
   updateService,
 } from "@/lib/scheduling/client";
 import type {
+  DepositType,
   LocationMode,
   SchedulingService,
   SchedulingServiceInput,
@@ -63,6 +64,14 @@ export function ServiceForm({
     price: centsToPriceInput(service?.price_cents ?? null),
     locationMode: service?.location_mode ?? "in_person",
     locationText: service?.location_text ?? "",
+    depositRequired: service?.deposit_required ?? false,
+    depositType: service?.deposit_type ?? "fixed",
+    depositValue:
+      service?.deposit_value === null || service?.deposit_value === undefined
+        ? ""
+        : service.deposit_type === "percent"
+          ? String(service.deposit_value)
+          : centsToPriceInput(service.deposit_value),
   });
   const [active, setActive] = useState(service?.active ?? true);
   const [assigned, setAssigned] = useState<string[]>(staffIds);
@@ -106,6 +115,9 @@ export function ServiceForm({
         color: service?.color ?? null,
         sort_order: service?.sort_order ?? 0,
         capacity: 1,
+        deposit_required: validation.depositRequired,
+        deposit_type: validation.depositType,
+        deposit_value: validation.depositValue,
       };
       if (service) {
         await updateService(service.id, input, assigned);
@@ -262,6 +274,74 @@ export function ServiceForm({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-border p-3">
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={fields.depositRequired}
+                onCheckedChange={(next) => update("depositRequired", next)}
+                aria-label={t("services.depositRequiredLabel")}
+              />
+              <span className="text-sm font-medium text-foreground">
+                {t("services.depositRequiredLabel")}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("services.depositHint")}
+            </p>
+            {fields.depositRequired ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-deposit-type">
+                    {t("services.depositTypeLabel")}
+                  </Label>
+                  <select
+                    id="service-deposit-type"
+                    value={fields.depositType}
+                    onChange={(event) =>
+                      update(
+                        "depositType",
+                        event.target.value as DepositType,
+                      )
+                    }
+                    className={selectClass}
+                  >
+                    <option value="fixed">
+                      {t("services.depositTypes.fixed")}
+                    </option>
+                    <option value="percent">
+                      {t("services.depositTypes.percent")}
+                    </option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-deposit-value">
+                    {fields.depositType === "fixed"
+                      ? t("services.depositValueFixedLabel")
+                      : t("services.depositValuePercentLabel")}
+                  </Label>
+                  <Input
+                    id="service-deposit-value"
+                    type={fields.depositType === "percent" ? "number" : "text"}
+                    inputMode={
+                      fields.depositType === "percent" ? "numeric" : "decimal"
+                    }
+                    min={fields.depositType === "percent" ? 1 : undefined}
+                    max={fields.depositType === "percent" ? 100 : undefined}
+                    value={fields.depositValue}
+                    onChange={(event) =>
+                      update("depositValue", event.target.value)
+                    }
+                    placeholder={
+                      fields.depositType === "fixed"
+                        ? t("services.depositValueFixedPlaceholder")
+                        : "20"
+                    }
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">

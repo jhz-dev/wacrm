@@ -92,6 +92,8 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   "invalid_notes",
   "invalid_reason",
   "classes_not_supported",
+  "deposit_unavailable",
+  "deposit_link_failed",
   "calendar_unavailable",
   "outside_availability",
   "time_off",
@@ -135,6 +137,7 @@ const CONFLICT_CODES: ReadonlySet<string> = new Set([
   "idempotency_conflict",
   "policy_window",
   "invalid_status",
+  "deposit_link_failed",
   "conflict",
 ]);
 
@@ -302,6 +305,17 @@ export function parseServiceInput(
   if (!assign("color", isNullableString, ["color"])) return { ok: false };
   if (!assign("sort_order", isNumber, ["sort_order", "sortOrder"])) return { ok: false };
   if (!assign("capacity", isNumber, ["capacity"])) return { ok: false };
+  if (!assign("deposit_required", isBoolean, ["deposit_required", "depositRequired"])) return { ok: false };
+  if (!assign("deposit_type", isString, ["deposit_type", "depositType"])) return { ok: false };
+  if (
+    !assign(
+      "deposit_value",
+      (v) => v === null || isNumber(v),
+      ["deposit_value", "depositValue"],
+    )
+  ) {
+    return { ok: false };
+  }
   return { ok: true, value };
 }
 
@@ -432,6 +446,7 @@ export function parseSettingsInput(
   if (!assign("min_notice_min", isNumber, ["min_notice_min", "minNoticeMin"])) return { ok: false };
   if (!assign("max_future_days", isNumber, ["max_future_days", "maxFutureDays"])) return { ok: false };
   if (!assign("hold_ttl_min", isNumber, ["hold_ttl_min", "holdTtlMin"])) return { ok: false };
+  if (!assign("deposit_hold_minutes", isNumber, ["deposit_hold_minutes", "depositHoldMinutes"])) return { ok: false };
   if (!assign("reminders_enabled", isBoolean, ["reminders_enabled", "remindersEnabled"])) return { ok: false };
   if (!assign("reminder_offsets_min", isNumberArray, ["reminder_offsets_min", "reminderOffsetsMin"])) return { ok: false };
   if (!assign("reminder_template_name", isNullableString, ["reminder_template_name", "reminderTemplateName"])) return { ok: false };

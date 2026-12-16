@@ -34,6 +34,8 @@ import type {
 export type SchedulingApiErrorCode =
   | BookingErrorCode
   | AvailabilityErrorCode
+  | "deposit_unavailable"
+  | "deposit_link_failed"
   | "rule_not_found"
   | "time_off_not_found";
 
@@ -152,6 +154,8 @@ export interface CreatedAppointment {
   service_id: string;
   staff_id: string;
   price_cents: number | null;
+  deposit_amount_cents?: number | null;
+  deposit_payment_link_id?: string | null;
 }
 
 export async function createAppointment(

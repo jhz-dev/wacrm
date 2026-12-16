@@ -23,7 +23,7 @@ import { NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import {
-  expireStaleHoldsForCron,
+  expireStaleHoldsForCronDetailed,
   processDueReminders,
 } from "@/lib/scheduling/reminders";
 import { processCalendarSyncCron } from "@/lib/scheduling/calendar/sync";
@@ -57,11 +57,11 @@ export async function GET(request: Request) {
   try {
     const db = supabaseAdmin();
     const now = new Date();
-    const expired_holds = await expireStaleHoldsForCron(db, { now });
+    const holds = await expireStaleHoldsForCronDetailed(db, { now });
     const reminders = await processDueReminders(db, { now, batchSize: 50 });
     const calendar = await processCalendarSyncCron(db, { now });
     return NextResponse.json({
-      expired_holds,
+      expired_holds: holds.expired_holds,
       reminders_sent: reminders.sent,
       reminders_skipped: reminders.skipped,
       reminders_failed: reminders.failed,
@@ -70,8 +70,7 @@ export async function GET(request: Request) {
       calendar_synced: calendar.synced,
       calendar_failed: calendar.failed,
       watch_renewed: calendar.watch_renewed,
-      // Forward-compatible counter for S6 (deposits).
-      deposits_expired: 0,
+      deposits_expired: holds.deposits_expired,
     });
   } catch (err) {
     console.error(

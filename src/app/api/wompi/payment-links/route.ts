@@ -78,6 +78,7 @@ const FAILURE_RESPONSES: Record<
   not_configured: { httpStatus: 409, message: t("notConfigured") },
   contact_not_found: { httpStatus: 404, message: t("contactNotFound") },
   deal_not_found: { httpStatus: 404, message: t("dealNotFound") },
+  appointment_not_found: { httpStatus: 404, message: t("appointmentNotFound") },
   conversation_not_found: { httpStatus: 404, message: t("conversationNotFound") },
   gateway_error: { httpStatus: 502, message: t("gatewayError") },
   save_failed: { httpStatus: 500, message: t("saveFailed") },

@@ -364,6 +364,34 @@ export function PortalBookingView({
         </div>
       ) : null}
 
+      {summary.status === "pending_payment" ? (
+        <div
+          role="status"
+          className="mb-4 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-foreground"
+        >
+          <AlertTriangle
+            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-medium">
+              {t("portal.pendingPaymentTitle")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {summary.deposit_amount_cents !== null &&
+              summary.deposit_amount_cents !== undefined
+                ? t("portal.pendingPaymentBodyAmount", {
+                    amount: formatPrice(
+                      summary.deposit_amount_cents,
+                      locale,
+                    ),
+                  })
+                : t("portal.pendingPaymentBody")}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <Card className="border-border bg-card shadow-sm">
         <CardHeader>
           <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -424,6 +452,18 @@ export function PortalBookingView({
                 label={t("portal.priceLabel")}
               >
                 {formatPrice(summary.price_cents, locale)}
+              </DetailsRow>
+            ) : null}
+            {summary.deposit_amount_cents !== null &&
+            summary.deposit_amount_cents !== undefined ? (
+              <DetailsRow
+                icon={<CalendarClock className="size-4" aria-hidden="true" />}
+                label={t("portal.depositLabel")}
+              >
+                {formatPrice(summary.deposit_amount_cents, locale)}
+                {summary.deposit_paid
+                  ? ` · ${t("portal.depositPaid")}`
+                  : ` · ${t("portal.depositPending")}`}
               </DetailsRow>
             ) : null}
           </dl>

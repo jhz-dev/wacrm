@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   db: { tag: "admin-db" },
-  expire: vi.fn(async () => 2),
+  expire: vi.fn(async () => ({ expired_holds: 2, deposits_expired: 1 })),
   process: vi.fn(async () => ({
     sent: 3,
     skipped: 1,
@@ -31,7 +31,7 @@ vi.mock("@/lib/automations/admin-client", () => ({
 }));
 
 vi.mock("@/lib/scheduling/reminders", () => ({
-  expireStaleHoldsForCron: h.expire,
+  expireStaleHoldsForCronDetailed: h.expire,
   processDueReminders: h.process,
 }));
 
@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.stubEnv("SCHEDULING_CRON_SECRET", "");
   vi.stubEnv("AUTOMATION_CRON_SECRET", "");
   h.expire.mockClear();
-  h.expire.mockResolvedValue(2);
+  h.expire.mockResolvedValue({ expired_holds: 2, deposits_expired: 1 });
   h.process.mockClear();
   h.process.mockResolvedValue({
     sent: 3,
@@ -116,7 +116,7 @@ describe("GET /api/scheduling/cron", () => {
       calendar_synced: 4,
       calendar_failed: 1,
       watch_renewed: 2,
-      deposits_expired: 0,
+      deposits_expired: 1,
     });
   });
 

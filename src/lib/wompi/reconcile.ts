@@ -65,6 +65,7 @@ import { incrementUsage } from '@/lib/billing/usage';
 import { cancelCollectionReminders } from '@/lib/collections/reminders';
 import { formatCop } from '@/lib/currency';
 import { getT } from '@/lib/i18n/translate';
+import { confirmAppointmentFromDeposit } from '@/lib/scheduling/deposits';
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
 
 import type { WompiEventEnvelope } from './types';
@@ -80,6 +81,7 @@ export interface ByoaLinkRow {
   account_id: string;
   contact_id: string | null;
   deal_id: string | null;
+  appointment_id?: string | null;
   gateway_link_id: string;
   name: string;
   amount_cents: number;
@@ -88,7 +90,7 @@ export interface ByoaLinkRow {
 }
 
 const LINK_COLUMNS =
-  'id, account_id, contact_id, deal_id, gateway_link_id, name, amount_cents, currency, status';
+  'id, account_id, contact_id, deal_id, appointment_id, gateway_link_id, name, amount_cents, currency, status';
 
 /** `event.data.transaction.payment_link_id` cuando existe (los
  *  eventos de suscripción no lo traen). */
@@ -340,6 +342,27 @@ async function approveLink(
     // UPDATE): info, sin efectos — el ganador ya los corrió.
     console.log(
       `[wompi webhook][BYOA] link ${link.id} dejó de estar open entre el lookup y el update (carrera) — no se marca paid ni se notifica`
+    );
+    return;
+  }
+
+  // Rama de depósitos de agendamiento (S6): el link pertenece a una
+  // cita. Confirma la cita de forma condicional y NO ejecuta los
+  // efectos genéricos de cobranza (deal won, mensaje genérico, metering
+  // payment_links). La deduplicación ya la dan el ledger y el UPDATE
+  // condicional open→paid de arriba.
+  if (link.appointment_id) {
+    await confirmAppointmentFromDeposit(
+      db,
+      {
+        ...link,
+        appointment_id: link.appointment_id,
+      },
+      {
+        paidAt,
+        txnId: typeof txn.id === 'string' ? txn.id : null,
+        now: new Date(),
+      }
     );
     return;
   }

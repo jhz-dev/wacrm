@@ -262,6 +262,8 @@ export async function POST(request: Request) {
           service_id: result.serviceId,
           staff_id: result.staffId,
           price_cents: result.priceCents,
+          deposit_amount_cents: result.depositAmountCents,
+          deposit_payment_link_id: result.depositPaymentLinkId,
         },
       },
       { status: 201 },

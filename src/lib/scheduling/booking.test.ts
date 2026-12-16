@@ -20,12 +20,30 @@ const SERVICE = "33333333-3333-4333-8333-333333333333";
 const STAFF = "44444444-4444-4444-8444-444444444444";
 const APPT = "55555555-5555-4555-8555-555555555555";
 
-function fakeRpcDb(response: { data?: unknown; error?: { code?: string } | null }) {
+function fakeRpcDb(
+  response: { data?: unknown; error?: { code?: string } | null },
+  options: { service?: Record<string, unknown> | null } = {},
+) {
   const calls: Array<{ fn: string; params: Record<string, unknown> }> = [];
   const db = {
     rpc: vi.fn(async (fn: string, params: Record<string, unknown>) => {
       calls.push({ fn, params });
       return { data: response.data ?? null, error: response.error ?? null };
+    }),
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data:
+                table === "scheduling_services"
+                  ? options.service ?? null
+                  : null,
+              error: null,
+            }),
+          }),
+        }),
+      }),
     }),
   };
   return { db: db as unknown as SupabaseClient, calls };
@@ -258,6 +276,297 @@ describe("booking RPC wrappers", () => {
     await expect(expireStaleHolds(db, { accountId: ACCOUNT })).resolves.toEqual({
       ok: true,
       expired: 3,
+    });
+  });
+});
+
+describe("bookAppointment — deposit flow", () => {
+  const now = new Date("2026-12-14T14:00:00.000Z");
+  const depositService = {
+    id: SERVICE,
+    name: "Consulta",
+    price_cents: 5_000_000,
+    deposit_required: true,
+    deposit_type: "fixed",
+    deposit_value: 2_000_000,
+  };
+  const pendingRow = {
+    ok: true,
+    error_code: null,
+    appointment_id: APPT,
+    status: "pending_payment",
+    expires_at: "2026-12-14T14:30:00.000Z",
+    starts_at: "2026-12-15T15:00:00.000Z",
+    ends_at: "2026-12-15T16:00:00.000Z",
+    timezone: "America/Bogota",
+    service_id: SERVICE,
+    staff_id: STAFF,
+    price_cents: 5_000_000,
+    deposit_amount_cents: 2_000_000,
+  };
+
+  function depositDb(args: {
+    service?: Record<string, unknown> | null;
+    rpcData?: unknown;
+    appointmentUpdateResult?: Record<string, unknown> | null;
+  } = {}) {
+    const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
+    const updates: Array<{ table: string; patch: Record<string, unknown> }> = [];
+    const events: Record<string, unknown>[] = [];
+    const db = {
+      rpc: vi.fn(async (fn: string, params: Record<string, unknown>) => {
+        rpcCalls.push({ fn, params });
+        return { data: args.rpcData ?? pendingRow, error: null };
+      }),
+      from(table: string) {
+        if (table === "scheduling_services" && !args.service) {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "scheduling_services") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: args.service ?? depositService,
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "appointments") {
+          const builder = {
+            update: (patch: Record<string, unknown>) => {
+              updates.push({ table, patch });
+              return builder;
+            },
+            eq: () => builder,
+            is: () => builder,
+            select: () => builder,
+            maybeSingle: async () => ({
+              data:
+                args.appointmentUpdateResult === undefined
+                  ? { id: APPT }
+                  : args.appointmentUpdateResult,
+              error: null,
+            }),
+          };
+          return builder;
+        }
+        if (table === "appointment_events") {
+          return {
+            insert: async (row: Record<string, unknown>) => {
+              events.push(row);
+              return { error: null };
+            },
+          };
+        }
+        if (table === "appointment_reminders") {
+          return {
+            update: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async () => ({ error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`unexpected table ${table}`);
+      },
+    };
+    return {
+      db: db as unknown as SupabaseClient,
+      rpcCalls,
+      updates,
+      events,
+    };
+  }
+
+  const availableDeps = (createLink: unknown) => ({
+    env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+    hasCollectionsModule: async () => true,
+    getWompiConnection: async () => ({
+      status: "connected" as const,
+      hasPrivateKey: true,
+    }),
+    createLink: createLink as never,
+  });
+
+  it("creates pending_payment with link + event and returns deposit snapshot", async () => {
+    const fake = depositDb({ service: depositService });
+    const createLink = vi.fn(async () => ({
+      status: "created" as const,
+      id: "99999999-9999-4999-8999-999999999999",
+      url: "https://checkout.wompi.co/l/gw-1",
+      gatewayLinkId: "gw-1",
+      sent: true,
+    }));
+    const result = await bookAppointment(fake.db, {
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      conversationId: "conv-1",
+      serviceId: SERVICE,
+      staffId: STAFF,
+      startsAt: "2026-12-15T15:00:00.000Z",
+      source: "ai",
+      idempotencyKey: "idem-dep",
+      now,
+      depositDeps: availableDeps(createLink),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      appointmentId: APPT,
+      status: "pending_payment",
+      expiresAt: "2026-12-14T14:30:00.000Z",
+      depositAmountCents: 2_000_000,
+      depositPaymentLinkId: "99999999-9999-4999-8999-999999999999",
+    });
+    expect(fake.rpcCalls).toHaveLength(1);
+    expect(createLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: ACCOUNT,
+        contactId: CONTACT,
+        appointmentId: APPT,
+        amountCents: 2_000_000,
+        name: "Abono: Consulta",
+        sendToChat: true,
+        dealId: null,
+      }),
+    );
+    expect(fake.updates.some((u) => "deposit_payment_link_id" in u.patch)).toBe(
+      true,
+    );
+    expect(fake.events.some((e) => e.event_type === "deposit_link_created")).toBe(
+      true,
+    );
+  });
+
+  it("fails closed with deposit_unavailable before RPC when gate is unavailable", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = depositDb({ service: depositService });
+    const createLink = vi.fn();
+    const result = await bookAppointment(fake.db, {
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      serviceId: SERVICE,
+      staffId: STAFF,
+      startsAt: "2026-12-15T15:00:00.000Z",
+      source: "ai",
+      now,
+      depositDeps: {
+        env: {} as unknown as NodeJS.ProcessEnv,
+        hasCollectionsModule: async () => true,
+        getWompiConnection: async () => ({
+          status: "connected",
+          hasPrivateKey: true,
+        }),
+        createLink: createLink as never,
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      errorCode: "deposit_unavailable",
+    });
+    expect(fake.rpcCalls).toHaveLength(0);
+    expect(createLink).not.toHaveBeenCalled();
+    expect(fake.updates).toHaveLength(0);
+    log.mockRestore();
+  });
+
+  it("expires the pending appointment and frees the slot when link creation fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fake = depositDb({ service: depositService });
+    const result = await bookAppointment(fake.db, {
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      serviceId: SERVICE,
+      staffId: STAFF,
+      startsAt: "2026-12-15T15:00:00.000Z",
+      source: "ai",
+      now,
+      depositDeps: {
+        env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+        hasCollectionsModule: async () => true,
+        getWompiConnection: async () => ({
+          status: "connected",
+          hasPrivateKey: true,
+        }),
+        createLink: async () => ({ status: "gateway_error" }),
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      errorCode: "deposit_link_failed",
+    });
+    const expireUpdate = fake.updates.find(
+      (u) => u.patch.status === "expired",
+    );
+    expect(expireUpdate?.patch).toMatchObject({
+      cancel_reason: "deposit_link_failed",
+      hold_expires_at: null,
+    });
+    expect(
+      fake.events.some(
+        (e) =>
+          e.event_type === "expired" &&
+          (e.payload as { reason?: string }).reason === "deposit_link_failed",
+      ),
+    ).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("uses percentage deposit amount from the RPC snapshot", async () => {
+    const percentService = {
+      ...depositService,
+      deposit_type: "percent",
+      deposit_value: 20,
+    };
+    const fake = depositDb({
+      service: percentService,
+      rpcData: {
+        ...pendingRow,
+        deposit_amount_cents: 1_000_000,
+      },
+    });
+    const result = await bookAppointment(fake.db, {
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      serviceId: SERVICE,
+      staffId: STAFF,
+      startsAt: "2026-12-15T15:00:00.000Z",
+      source: "human",
+      now,
+      depositDeps: {
+        env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+        hasCollectionsModule: async () => true,
+        getWompiConnection: async () => ({
+          status: "connected",
+          hasPrivateKey: true,
+        }),
+        createLink: async () => ({
+          status: "replayed" as const,
+          id: "99999999-9999-4999-8999-999999999999",
+          url: "https://checkout.wompi.co/l/gw-1",
+          gatewayLinkId: "gw-1",
+          sent: false,
+        }),
+      },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      status: "pending_payment",
+      depositAmountCents: 1_000_000,
     });
   });
 });

@@ -3375,7 +3375,9 @@
         "range_too_long": "O intervalo de datas é muito longo.",
         "query_failed": "Não foi possível consultar a disponibilidade.",
         "rule_not_found": "Horário não encontrado.",
-        "time_off_not_found": "Bloqueio não encontrado."
+        "time_off_not_found": "Bloqueio não encontrado.",
+        "deposit_unavailable": "Este serviço exige um sinal e o pagamento online não está disponível no momento; fale com o negócio.",
+        "deposit_link_failed": "Não foi possível gerar o link de pagamento do sinal; a consulta não foi reservada. Tente novamente ou fale com o negócio."
       },
       "portal": {
         "notConfigured": "O portal de autoatendimento não está configurado.",
@@ -3648,7 +3650,8 @@
       "saveFailed": "Não foi possível salvar o link de pagamento. Tente novamente",
       "loadFailed": "Não foi possível carregar os links de pagamento",
       "linkDescription": "Pagamento de {name}",
-      "chatMessage": "Compartilhamos seu link de pagamento: {url}"
+      "chatMessage": "Compartilhamos seu link de pagamento: {url}",
+      "appointmentNotFound": "A consulta não existe nesta conta."
     },
     "webhook": {
       "paidTitle": "Pagamento recebido",
@@ -3775,7 +3778,10 @@
       "toastRescheduled": "Agendamento reagendado",
       "toastCancelled": "Agendamento cancelado",
       "toastCompleted": "Agendamento marcado como concluído",
-      "toastNoShow": "Agendamento marcado como não compareceu"
+      "toastNoShow": "Agendamento marcado como não compareceu",
+      "depositLabel": "Sinal: {amount}",
+      "depositPaid": "Pago",
+      "depositPending": "Pendente"
     },
     "appointment": {
       "newTitle": "Novo agendamento",
@@ -3887,13 +3893,25 @@
         "activeLabel": "Serviço ativo",
         "staffLabel": "Profissionais que podem atender este serviço",
         "staffEmpty": "Ainda não há profissionais. Adicione em Equipe e horários.",
+        "depositRequiredLabel": "Exige sinal",
+        "depositHint": "O cliente paga um sinal pela Wompi antes de confirmar a consulta.",
+        "depositTypeLabel": "Tipo de sinal",
+        "depositTypes": {
+          "fixed": "Valor fixo (COP)",
+          "percent": "Porcentagem do preço"
+        },
+        "depositValueFixedLabel": "Sinal fixo (COP)",
+        "depositValuePercentLabel": "Porcentagem do preço (%)",
+        "depositValueFixedPlaceholder": "Ex.: 20000",
+        "depositSummary": "Sinal: {value}",
         "validation": {
           "name": "Informe um nome de 1 a 120 caracteres.",
           "description": "A descrição pode ter até 1000 caracteres.",
           "duration": "A duração deve estar entre 5 e 480 minutos.",
           "buffers": "Os buffers devem ser inteiros entre 0 e 120 minutos.",
           "price": "Informe um valor válido em COP.",
-          "locationText": "Os detalhes do local podem ter até 300 caracteres."
+          "locationText": "Os detalhes do local podem ter até 300 caracteres.",
+          "deposit": "Informe um sinal válido (valor fixo maior que 0 ou porcentagem entre 1 e 100 com preço do serviço)."
         },
         "inactiveLabel": "Serviço inativo"
       },
@@ -4005,6 +4023,8 @@
         "saving": "Salvando…",
         "saved": "Políticas salvas",
         "errorGeneric": "Não foi possível salvar as políticas.",
+        "depositHoldLabel": "Espera do sinal (minutos)",
+        "depositHoldHint": "Tempo que o horário fica reservado enquanto o cliente paga o sinal (5 a 1440 minutos).",
         "validation": {
           "timezone": "Informe um fuso horário IANA válido (ex. America/Bogota).",
           "slotInterval": "O intervalo de slots deve estar entre 5 e 60 minutos.",
@@ -4015,7 +4035,8 @@
           "templateName": "O nome do template pode ter até 120 caracteres.",
           "cancellationWindow": "A janela de cancelamento deve estar entre 0 e 168 horas.",
           "rescheduleWindow": "A janela de reagendamento deve estar entre 0 e 168 horas.",
-          "policyText": "A política pode ter até 1000 caracteres."
+          "policyText": "A política pode ter até 1000 caracteres.",
+          "depositHold": "A espera do sinal deve ficar entre 5 e 1440 minutos."
         }
       },
       "calendars": {
@@ -4106,7 +4127,20 @@
       "unavailableBody": "O autoatendimento on-line não está disponível no momento. Entre em contato com o negócio.",
       "disabledTitle": "O autoatendimento on-line está desativado",
       "disabledBody": "Este negócio não aceita alterações pelo portal. Entre em contato diretamente.",
-      "errorGeneric": "Não foi possível concluir a ação. Tente novamente ou entre em contato com o negócio."
+      "errorGeneric": "Não foi possível concluir a ação. Tente novamente ou entre em contato com o negócio.",
+      "pendingPaymentTitle": "Sua consulta está aguardando pagamento",
+      "pendingPaymentBody": "Pague o sinal pelo link que enviamos no WhatsApp para confirmar sua consulta.",
+      "pendingPaymentBodyAmount": "Pague o sinal de {amount} pelo link que enviamos no WhatsApp para confirmar sua consulta.",
+      "depositLabel": "Sinal",
+      "depositPaid": "Pago",
+      "depositPending": "Pendente"
+    },
+    "notifications": {
+      "defaultServiceName": "Serviço",
+      "depositPaidTitle": "Sinal recebido",
+      "depositPaidBody": "A consulta de {service} foi confirmada com um sinal de {amount}.",
+      "depositLateTitle": "Pagamento de sinal atrasado",
+      "depositLateBody": "Chegou um pagamento de sinal de {amount} para uma consulta expirada ou cancelada. Não foi confirmado automaticamente; verifique na Wompi se é necessário reembolsar ou reabrir a consulta."
     }
   }
 }

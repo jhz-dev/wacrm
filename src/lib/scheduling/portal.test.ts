@@ -56,6 +56,7 @@ const SETTINGS = {
   min_notice_min: 60,
   max_future_days: 60,
   hold_ttl_min: 10,
+  deposit_hold_minutes: 30,
   reminders_enabled: true,
   reminder_offsets_min: [1440, 120],
   reminder_template_name: null,
@@ -183,6 +184,28 @@ describe("getPortalAppointment — safe summary and flags", () => {
     expect(summary).not.toHaveProperty("contact_id");
     expect(summary).not.toHaveProperty("contact_phone");
     expect(summary).not.toHaveProperty("account_id");
+  });
+
+  it("exposes deposit amount/paid flag and lets pending_payment cancel but not reschedule", async () => {
+    const data = tables();
+    Object.assign(data.appointments[0] as Record<string, unknown>, {
+      status: "pending_payment",
+      deposit_amount_cents: 2_000_000,
+      deposit_paid_at: null,
+    });
+    const result = await getPortalAppointment(dbFrom(data), tokenFor(), {
+      now: NOW,
+      env: ENV,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.appointment).toMatchObject({
+      status: "pending_payment",
+      deposit_amount_cents: 2_000_000,
+      deposit_paid: false,
+      can_cancel: true,
+      can_reschedule: false,
+    });
   });
 
   it("enforces cancellation/reschedule policy windows by status and start time", async () => {

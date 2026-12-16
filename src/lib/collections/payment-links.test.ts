@@ -219,3 +219,60 @@ describe("createCollectionLink → scheduleCollectionReminders", () => {
     expect(mocks.scheduleCalls).toHaveLength(0);
   });
 });
+
+describe("createCollectionLink → appointment deposits (S6)", () => {
+  const APPOINTMENT = "77777777-7777-4777-8777-777777777777";
+
+  it("persists appointment_id, leaves deal_id null and skips deal reminders", async () => {
+    const { db, tables } = setup(null);
+    tables.appointments = [
+      { id: APPOINTMENT, account_id: ACCOUNT, contact_id: CONTACT },
+    ] as never[];
+    const res = await createCollectionLink({
+      db,
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      appointmentId: APPOINTMENT,
+      amountCents: 2_000_000,
+      name: "Abono: Consulta",
+      requestId: "22222222-3333-4444-8555-666666666666",
+    });
+    expect(res.status).toBe("created");
+    expect(rows(tables, "payment_links")[0]).toMatchObject({
+      appointment_id: APPOINTMENT,
+      deal_id: null,
+      request_id: "22222222-3333-4444-8555-666666666666",
+    });
+    expect(mocks.scheduleCalls).toHaveLength(0);
+  });
+
+  it("rejects an appointment from another account/contact without calling Wompi", async () => {
+    const { db, tables } = setup(null);
+    tables.appointments = [
+      {
+        id: APPOINTMENT,
+        account_id: ACCOUNT,
+        contact_id: "other-contact",
+      },
+    ] as never[];
+    const res = await createCollectionLink({
+      db,
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      appointmentId: APPOINTMENT,
+      amountCents: 2_000_000,
+      name: "Abono: Consulta",
+    });
+    expect(res).toEqual({ status: "appointment_not_found" });
+    expect(rows(tables, "payment_links")).toHaveLength(0);
+    const invalid = await createCollectionLink({
+      db,
+      accountId: ACCOUNT,
+      contactId: CONTACT,
+      appointmentId: "not-a-uuid",
+      amountCents: 2_000_000,
+      name: "Abono: Consulta",
+    });
+    expect(invalid).toEqual({ status: "invalid_request_id" });
+  });
+});

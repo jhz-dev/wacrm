@@ -108,7 +108,10 @@ export function portalErrorStatus(code: string): number {
     case "conflict":
       return 409;
     case "calendar_unavailable":
+    case "deposit_unavailable":
       return 503;
+    case "deposit_link_failed":
+      return 409;
     case "query_failed":
       return 500;
     default:
@@ -128,6 +131,8 @@ interface PortalAppointmentRow {
   timezone: string | null;
   status: AppointmentStatus;
   price_cents: number | null;
+  deposit_amount_cents: number | null;
+  deposit_paid_at: string | null;
 }
 
 interface PortalServiceRow {
@@ -177,7 +182,7 @@ async function loadPortalAppointment(
   const { data, error } = await db
     .from("appointments")
     .select(
-      "id, account_id, contact_id, conversation_id, service_id, staff_id, starts_at, ends_at, timezone, status, price_cents",
+      "id, account_id, contact_id, conversation_id, service_id, staff_id, starts_at, ends_at, timezone, status, price_cents, deposit_amount_cents, deposit_paid_at",
     )
     .eq("id", payload.apid)
     .eq("account_id", payload.aid)
@@ -221,6 +226,12 @@ async function loadPortalAppointment(
       status: row.status as AppointmentStatus,
       price_cents:
         typeof row.price_cents === "number" ? row.price_cents : null,
+      deposit_amount_cents:
+        typeof row.deposit_amount_cents === "number"
+          ? row.deposit_amount_cents
+          : null,
+      deposit_paid_at:
+        typeof row.deposit_paid_at === "string" ? row.deposit_paid_at : null,
     },
   };
 }
@@ -407,6 +418,8 @@ export async function getPortalAppointment(
       location_mode: names.service.location_mode,
       location_text: names.service.location_text,
       price_cents: appointment.price_cents,
+      deposit_amount_cents: appointment.deposit_amount_cents,
+      deposit_paid: appointment.deposit_paid_at !== null,
       policy_text: settings.cancellation_policy_text,
       can_cancel: flags.can_cancel,
       can_reschedule: flags.can_reschedule,

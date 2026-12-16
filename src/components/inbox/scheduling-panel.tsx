@@ -25,7 +25,7 @@ import {
   formatLocalDateTime,
   localDateString,
 } from "@/lib/scheduling/time";
-import { statusBadgeClass } from "@/lib/scheduling/agenda";
+import { formatCopFromCents, statusBadgeClass } from "@/lib/scheduling/agenda";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import type { Contact } from "@/types";
 import {
@@ -118,6 +118,19 @@ export function UpcomingAppointmentsList({
             <p className="text-[10px] text-muted-foreground">
               {t("panel.timezone", { timezone: tz })}
             </p>
+            {appointment.deposit_amount_cents !== null &&
+            appointment.deposit_amount_cents !== undefined ? (
+              <p className="text-[10px] text-muted-foreground">
+                {t("agenda.depositLabel", {
+                  amount:
+                    formatCopFromCents(appointment.deposit_amount_cents) ?? "",
+                })}{" "}
+                ·{" "}
+                {appointment.deposit_paid_at
+                  ? t("agenda.depositPaid")
+                  : t("agenda.depositPending")}
+              </p>
+            ) : null}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {appointment.status === "confirmed" ? (
                 <Button
