@@ -13,6 +13,12 @@ export function notificationText(
       body: t('aiQuotaBody'),
     };
   }
+  if (notification.type === 'conversation_quota_exhausted') {
+    return {
+      title: t('conversationQuotaTitle'),
+      body: t('conversationQuotaBody'),
+    };
+  }
   if (notification.type !== 'conversation_assigned') {
     return { title: notification.title, body: notification.body };
   }

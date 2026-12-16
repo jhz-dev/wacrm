@@ -9,6 +9,13 @@
 //
 // La suma real la hace la RPC `increment_usage` (061) — upsert
 // atómico (account_id, period, metric), sin read-modify-write.
+//
+// Nota (migración 093): la métrica `conversations` ya NO se escribe con
+// `incrementUsage`. Se cuenta por conversaciones únicas con ≥1 mensaje
+// entrante de cliente no-reacción en el mes calendario UTC, y la
+// escribe únicamente la RPC `record_inbound_conversation_usage`
+// (incluido el recálculo del backfill). `currentPeriodKey()` marca el
+// mismo corte UTC (`YYYY-MM-01`) que `date_trunc('month', now())`.
 // ============================================================
 
 import type { SupabaseClient } from "@supabase/supabase-js";

@@ -2596,7 +2596,9 @@
     "emptyDesc": "Verás una alerta aquí cuando alguien te asigne una conversación.",
     "unread": "Sin leer",
     "aiQuotaTitle": "Cupo de respuestas IA agotado",
-    "aiQuotaBody": "El agente de IA alcanzó el cupo de este mes y dejó de responder automáticamente. Revisa el uso en Agentes → Uso o mejora tu plan. El cupo se renueva el 1.º del mes siguiente."
+    "aiQuotaBody": "El agente de IA alcanzó el cupo de este mes y dejó de responder automáticamente. Revisa el uso en Agentes → Uso o mejora tu plan. El cupo se renueva el 1.º del mes siguiente.",
+    "conversationQuotaTitle": "Límite de conversaciones alcanzado",
+    "conversationQuotaBody": "Alcanzaste el límite mensual de conversaciones de tu plan. Las conversaciones nuevas ya no recibirán respuestas automáticas de IA hasta el próximo mes; tu bandeja de entrada sigue funcionando normalmente. Revisá el uso en Facturación."
   },
   "Agents": {
     "title": "Agentes de IA",
@@ -3343,7 +3345,7 @@
       "failed": "Fallida"
     },
     "metricNames": {
-      "conversations": "Conversaciones nuevas",
+      "conversations": "Conversaciones del mes",
       "ai_messages": "Mensajes de IA",
       "payment_links": "Links de pago",
       "invoices_dian": "Facturas DIAN",
@@ -3365,6 +3367,7 @@
       "cancelScheduled": "Tu plan se cancelará al final del período actual.",
       "usageTitle": "Uso del mes",
       "usageEmpty": "Todavía no hay uso registrado este mes.",
+      "conversationQuotaReached": "Límite mensual alcanzado: las respuestas automáticas de IA están pausadas para conversaciones nuevas hasta el próximo mes. La bandeja de entrada sigue disponible.",
       "ofLimit": "de {max}",
       "unlimited": "Sin límite",
       "invoicesTitle": "Historial de facturas",

@@ -134,6 +134,7 @@ const ARGS = {
   conversationId: 'conv-1',
   contactId: 'contact-1',
   configOwnerUserId: 'user-1',
+  conversationQuotaAllowed: true,
   inboundMessageId: 'wamid.img-1',
 }
 

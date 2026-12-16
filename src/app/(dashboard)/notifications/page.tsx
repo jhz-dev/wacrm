@@ -20,6 +20,7 @@ import { notificationText } from "@/lib/notifications/notification-text";
 const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
   conversation_assigned: UserPlus,
   ai_quota_exhausted: AlertTriangle,
+  conversation_quota_exhausted: AlertTriangle,
 };
 
 export default function NotificationsPage() {

@@ -23,6 +23,18 @@ const h = vi.hoisted(() => ({
     } | null,
     upsertCalls: [] as { row: Record<string, unknown>; options: unknown }[],
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
+    conversationQuotaResult: {
+      conversation_found: true,
+      recorded: true,
+      period: '2026-12-01',
+      used: 1,
+      quota_limit: 1000,
+      within_quota: true,
+      quota_exhausted: false,
+      newly_exhausted: false,
+      notified: false,
+    } as Record<string, unknown> | null,
+    conversationQuotaError: null as { message: string } | null,
     afterCallbacks: [] as (() => Promise<void> | void)[],
     automationStarted: 0,
     automationCompleted: 0,
@@ -249,6 +261,20 @@ vi.mock('@supabase/supabase-js', () => ({
     },
     rpc: (name: string, args: Record<string, unknown>) => {
       h.state.rpcCalls.push({ name, args })
+      if (name === 'record_inbound_conversation_usage') {
+        if (h.state.conversationQuotaError) {
+          return Promise.resolve({
+            data: null,
+            error: h.state.conversationQuotaError,
+          })
+        }
+        return Promise.resolve({
+          data: h.state.conversationQuotaResult
+            ? [h.state.conversationQuotaResult]
+            : null,
+          error: null,
+        })
+      }
       return Promise.resolve({ data: null, error: null })
     },
     // Service-role Storage, used by the inbound-media mirror (#466).
@@ -404,6 +430,18 @@ beforeEach(() => {
   h.state.conversation = { id: 'conv-1', unread_count: 0, account_id: 'acc-1' }
   h.state.upsertCalls = []
   h.state.rpcCalls = []
+  h.state.conversationQuotaResult = {
+    conversation_found: true,
+    recorded: true,
+    period: '2026-12-01',
+    used: 1,
+    quota_limit: 1000,
+    within_quota: true,
+    quota_exhausted: false,
+    newly_exhausted: false,
+    notified: false,
+  }
+  h.state.conversationQuotaError = null
   h.state.afterCallbacks = []
   h.state.automationStarted = 0
   h.state.automationCompleted = 0
@@ -460,7 +498,10 @@ describe('inbound webhook: idempotent insert (#367)', () => {
       ignoreDuplicates: true,
     })
     // Downstream side effects ran exactly once.
-    expect(h.state.rpcCalls).toHaveLength(1)
+    expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
+      'record_inbound_conversation_usage',
+      'bump_conversation_on_inbound',
+    ])
     expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
   })
@@ -511,40 +552,160 @@ describe('inbound webhook: atomic unread bump (#369)', () => {
   it('increments unread through the DB-side RPC, not a read-modify-write', async () => {
     await runWebhook()
 
-    expect(h.state.rpcCalls).toHaveLength(1)
-    expect(h.state.rpcCalls[0]).toMatchObject({
+    const bump = h.state.rpcCalls.find(
+      (c) => c.name === 'bump_conversation_on_inbound',
+    )
+    expect(bump).toMatchObject({
       name: 'bump_conversation_on_inbound',
       args: { p_conversation_id: 'conv-1' },
     })
   })
 })
 
-describe('inbound webhook: billing metering (T2.5)', () => {
-  it('counts a freshly created conversation against the monthly quota', async () => {
-    h.state.conversation = null
+describe('inbound webhook: conversation quota metric (migration 093)', () => {
+  it('records the persisted customer inbound once per period via the RPC and allows AI within quota', async () => {
     await runWebhook()
 
-    const metered = h.state.rpcCalls.filter(
-      (c) => c.name === 'increment_usage',
+    const quotaCalls = h.state.rpcCalls.filter(
+      (c) => c.name === 'record_inbound_conversation_usage',
     )
-    expect(metered).toEqual([
+    expect(quotaCalls).toEqual([
       {
-        name: 'increment_usage',
-        args: {
-          target_account_id: 'acc-1',
-          target_metric: 'conversations',
-          amount: 1,
-        },
+        name: 'record_inbound_conversation_usage',
+        args: { p_account_id: 'acc-1', p_conversation_id: 'conv-1' },
       },
     ])
-  })
-
-  it('does NOT count when the conversation already existed', async () => {
-    await runWebhook()
-
+    // Old lifetime metering is gone.
     expect(
       h.state.rpcCalls.filter((c) => c.name === 'increment_usage'),
     ).toEqual([])
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        conversationQuotaAllowed: true,
+      }),
+    )
+  })
+
+  it('counts a freshly created conversation on its first inbound', async () => {
+    h.state.conversation = null
+    await runWebhook()
+
+    expect(
+      h.state.rpcCalls.filter(
+        (c) => c.name === 'record_inbound_conversation_usage',
+      ),
+    ).toHaveLength(1)
+    expect(
+      h.state.rpcCalls.filter((c) => c.name === 'increment_usage'),
+    ).toEqual([])
+  })
+
+  it('does NOT record a replayed delivery', async () => {
+    h.state.messageUpsertResult = []
+    await runWebhook()
+
+    expect(
+      h.state.rpcCalls.filter(
+        (c) => c.name === 'record_inbound_conversation_usage',
+      ),
+    ).toEqual([])
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('does NOT count reactions (short-circuit before message persistence)', async () => {
+    await runWebhook({
+      id: 'wamid.REACT1',
+      from: '15551230000',
+      timestamp: '1700000000',
+      type: 'reaction',
+      reaction: { message_id: 'wamid.PARENT', emoji: '👍' },
+    })
+
+    expect(h.state.upsertCalls).toHaveLength(0)
+    expect(
+      h.state.rpcCalls.filter(
+        (c) => c.name === 'record_inbound_conversation_usage',
+      ),
+    ).toEqual([])
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+  })
+
+  it('still counts persisted interactive/button messages', async () => {
+    await runWebhook({
+      id: 'wamid.BTN1',
+      from: '15551230000',
+      timestamp: '1700000000',
+      type: 'button',
+      button: { text: 'Yes', payload: 'YES' },
+    })
+
+    expect(
+      h.state.rpcCalls.filter(
+        (c) => c.name === 'record_inbound_conversation_usage',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('over-limit: stores the message, pauses AI for this new conversation, keeps flows/automations', async () => {
+    h.state.conversationQuotaResult = {
+      conversation_found: true,
+      recorded: true,
+      period: '2026-12-01',
+      used: 1001,
+      quota_limit: 1000,
+      within_quota: false,
+      quota_exhausted: true,
+      newly_exhausted: false,
+      notified: true,
+    }
+
+    await runWebhook()
+
+    expect(h.state.upsertCalls).toHaveLength(1)
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        conversationQuotaAllowed: false,
+      }),
+    )
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
+    expect(h.runAutomationsForTrigger).toHaveBeenCalled()
+  })
+
+  it('keeps AI enabled for an already-counted within-quota conversation', async () => {
+    h.state.conversationQuotaResult = {
+      conversation_found: true,
+      recorded: false,
+      period: '2026-12-01',
+      used: 1000,
+      quota_limit: 1000,
+      within_quota: true,
+      quota_exhausted: true,
+      newly_exhausted: false,
+      notified: false,
+    }
+
+    await runWebhook()
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationQuotaAllowed: true }),
+    )
+  })
+
+  it('RPC error: still stores the message and fails closed for AI on that inbound', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.state.conversationQuotaError = { message: 'rpc unavailable' }
+
+    await runWebhook()
+
+    expect(h.state.upsertCalls).toHaveLength(1)
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationQuotaAllowed: false }),
+    )
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
+    expect(errorLog).toHaveBeenCalled()
+    errorLog.mockRestore()
   })
 })
 

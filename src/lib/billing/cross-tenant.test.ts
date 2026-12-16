@@ -196,6 +196,7 @@ const SESSION_SCOPE: Record<
   subscriptions: { column: "account_id", by: "account" },
   usage_counters: { column: "account_id", by: "account" },
   ai_conversation_usage: { column: "account_id", by: "account" },
+  conversation_quota_usage: { column: "account_id", by: "account" },
   wompi_configs: { column: "account_id", by: "account" },
 };
 
@@ -209,6 +210,7 @@ const RPC_ACCOUNT_PARAM: Record<string, string> = {
   account_has_module: "target_account_id",
   increment_usage: "target_account_id",
   start_trial: "target_account_id",
+  record_inbound_conversation_usage: "p_account_id",
 };
 
 /** Allowlist EXPLÍCITA y documentada de rpcs legítimas SIN parámetro
@@ -377,6 +379,12 @@ function seed() {
       conversation_id: `conv-${s}`,
       period,
       created_at: "2026-12-01T00:00:00Z",
+    })),
+    conversation_quota_usage: (["A", "B"] as const).map((s) => ({
+      account_id: `acc-${s}`,
+      conversation_id: `conv-${s}`,
+      period,
+      within_quota: true,
     })),
     wompi_configs: (["A", "B"] as const).map((s) => ({
       account_id: `acc-${s}`,

@@ -13,6 +13,11 @@
 // muestra los contadores sin barras de progreso. Las lecturas van
 // por el service role (núcleo de billing); la RLS SELECT de 061
 // respalda el mismo dato si algún cliente lo lee directo.
+//
+// `period` y los contadores usan el mes calendario UTC (YYYY-MM-01).
+// La métrica `conversations` (migración 093) cuenta conversaciones
+// únicas con ≥1 inbound de cliente no-reacción en el mes; su límite es
+// `limits.max_conversations_mo` (NULL = ilimitado/legacy).
 // ============================================================
 
 import { NextResponse } from "next/server";

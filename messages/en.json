@@ -2596,7 +2596,9 @@
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
     "unread": "Unread",
     "aiQuotaTitle": "AI reply quota reached",
-    "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. Review usage in Agents → Usage or upgrade your plan. The quota renews on the 1st of next month."
+    "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. Review usage in Agents → Usage or upgrade your plan. The quota renews on the 1st of next month.",
+    "conversationQuotaTitle": "Conversation limit reached",
+    "conversationQuotaBody": "You reached your plan's monthly conversation limit. New conversations won't receive AI auto-replies until next month; your inbox keeps working normally. Review usage in Billing."
   },
   "Agents": {
     "title": "AI Agents",
@@ -3343,7 +3345,7 @@
       "failed": "Failed"
     },
     "metricNames": {
-      "conversations": "New conversations",
+      "conversations": "Conversations this month",
       "ai_messages": "AI messages",
       "payment_links": "Payment links",
       "invoices_dian": "DIAN invoices",
@@ -3365,6 +3367,7 @@
       "cancelScheduled": "Your plan will be canceled at the end of the current period.",
       "usageTitle": "This month's usage",
       "usageEmpty": "No usage recorded this month yet.",
+      "conversationQuotaReached": "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
       "ofLimit": "of {max}",
       "unlimited": "Unlimited",
       "invoicesTitle": "Invoice history",

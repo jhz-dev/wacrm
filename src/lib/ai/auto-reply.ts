@@ -59,6 +59,11 @@ interface DispatchArgs {
    *  saltee si no alcanza (FIX 1c). Opcional: si no viene, el dispatch usa
    *  su propia hora de entrada. */
   startedAt?: number
+  /** Whether the conversation's monthly conversation quota allows AI
+   *  (migration 093). The webhook always passes it; `false` (including
+   *  RPC failure/fail-closed) skips the auto-reply for this inbound.
+   *  Stored messages, inbox, flows and automations are unaffected. */
+  conversationQuotaAllowed: boolean
   /** Meta's wamid of the customer message we're replying to. When set,
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
@@ -103,6 +108,8 @@ interface DispatchArgs {
  * or slow LLM call must not affect the webhook's 200 to Meta.
  *
  * Eligibility gates (any → silent no-op):
+ *   - the conversation is over the plan's monthly conversation quota
+ *     (`conversationQuotaAllowed: false`, migration 093)
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
  *   - auto-reply was disabled for this conversation (prior handoff/manual,
@@ -119,6 +126,15 @@ interface DispatchArgs {
 export async function dispatchInboundToAiReply(
   args: DispatchArgs,
 ): Promise<void> {
+  // Gate temprano de cuota de conversaciones: conversaciones nuevas por
+  // encima del límite del plan no reciben auto-respuesta IA. Se evalúa
+  // antes de cargar config o reclamar cupo IA, sin afectar mensajes,
+  // bandeja humana, flows ni automatizaciones.
+  if (!args.conversationQuotaAllowed) {
+    console.info('[ai auto-reply] conversation quota blocks new conversations')
+    return
+  }
+
   const {
     accountId,
     conversationId,
