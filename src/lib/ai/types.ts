@@ -167,6 +167,8 @@ export interface ToolPropertySchema {
   description?: string
   minimum?: number
   maximum?: number
+  minLength?: number
+  maxLength?: number
   enum?: string[]
 }
 
@@ -174,6 +176,7 @@ export interface ToolParametersSchema {
   type: 'object'
   properties: Record<string, ToolPropertySchema>
   required?: string[]
+  additionalProperties?: boolean
 }
 
 /** Una tool que el modelo puede llamar, provider-agnostic. */

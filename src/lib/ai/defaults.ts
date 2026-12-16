@@ -32,6 +32,30 @@ export const PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION =
   'Payment links are not available for this account. Never offer, promise, or mention sending a payment link, online payment, or "enlace de pago", and never invent a payment URL. If the customer wants to pay, coordinate payment manually with the team instead of offering a link.'
 
 /**
+ * Instruction injected when appointment scheduling tools are NOT being
+ * offered this turn (module off, global flag off, not configured, or a
+ * mode without side-effect tools). Keeps the model from promising a
+ * booking it cannot make or inventing slots.
+ */
+export const SCHEDULING_UNAVAILABLE_INSTRUCTION =
+  'Appointment scheduling is not available for this account. Never offer, promise, or confirm appointments, never invent availability, dates, or time slots, and never claim you checked the calendar. If the customer wants to schedule, explain that online scheduling is not available right now and coordinate with the team or hand off instead.'
+
+/**
+ * Scheduling tooling instructions injected only when the scheduling
+ * tools are actually offered (auto_reply + module + flag + configured).
+ * The current business date/time line is injected alongside these via
+ * `schedulingNowContext` so the model can resolve relative dates.
+ */
+export const SCHEDULING_AVAILABLE_INSTRUCTIONS =
+  'Appointment scheduling tools are available for this conversation. ' +
+  'Always resolve relative dates and times ("mañana", "el viernes", "a las 3") against the current business date and timezone shown above; never guess the current date. ' +
+  'Never invent availability or time slots: call get_availability to get real options and offer at most 3 options. ' +
+  'Booking flow: understand which service the customer wants (use list_services if needed) → call get_availability → propose at most 3 real options → show the customer an explicit summary with service, date, local time, timezone, price if any and the cancellation policy → wait for the customer to confirm explicitly → only then call book_appointment with confirmed:true. Never call book_appointment with confirmed:true before the customer confirmed the summary. ' +
+  'Use the tool result (resumen, inicio_local, timezone, precio_label, confirmation_sent) as the single source of truth for your confirmation; do not change dates, times, prices, or names. If a tool returns ok:false, communicate the Spanish error briefly and NEVER claim the appointment was booked or changed; offer alternatives or hand off. ' +
+  'To reschedule or cancel, call list_my_appointments first to identify the appointment_id, confirm the intention with the customer, then call reschedule_appointment (confirmed:true only after explicit confirmation) or cancel_appointment. If a policy window blocks it, explain the policy and offer a handoff. ' +
+  'For appointment notes, only collect brief operational notes; never ask for or store clinical, medical, or sensitive health data in notes. If the request is ambiguous, a complaint, or outside policy, hand off to a human.'
+
+/**
  * Marker prepended to a transcribed WhatsApp voice note when it enters
  * the model's conversation context, so the model reads the turn as an
  * (imperfect) audio transcription of the customer's words rather than
@@ -116,7 +140,7 @@ export const TOOLS_MAX_ITERATIONS = 3
  * OpenAI) reduce la probabilidad del caso; este contador lo acota en
  * duro para TODOS los providers.
  */
-export const TOOLS_MAX_EXECUTIONS = 4
+export const TOOLS_MAX_EXECUTIONS = 6
 
 /**
  * Presupuesto global del turno CON tools, en ms. El timeout por
@@ -260,6 +284,12 @@ export function buildSystemPrompt(args: {
   /** True only when payment-link tooling is actually offered this turn.
    *  Omitted/false fails closed with a no-payment-link instruction. */
   paymentLinksAvailable?: boolean
+  /** True only when scheduling tools are actually offered this turn. */
+  schedulingAvailable?: boolean
+  /** Business-local current date/time line (e.g. "Fecha y hora actual en
+   *  America/Bogota: 2026-12-18 14:30 (viernes)"). Required for relative
+   *  date resolution when scheduling tools are offered. */
+  schedulingNowContext?: string | null
 }): string {
   const { userPrompt, mode, knowledge, summary, contactFacts } = args
   const parts: string[] = [
@@ -280,6 +310,16 @@ export function buildSystemPrompt(args: {
 
   if (args.paymentLinksAvailable !== true) {
     parts.push(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
+  }
+
+  if (args.schedulingAvailable === true) {
+    const nowLine = args.schedulingNowContext?.trim()
+    const schedulingBlock = nowLine
+      ? `${nowLine}\n\n${SCHEDULING_AVAILABLE_INSTRUCTIONS}`
+      : SCHEDULING_AVAILABLE_INSTRUCTIONS
+    parts.push(schedulingBlock)
+  } else {
+    parts.push(SCHEDULING_UNAVAILABLE_INSTRUCTION)
   }
 
   if (userPrompt && userPrompt.trim()) {

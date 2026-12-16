@@ -616,8 +616,8 @@ describe('J2 FIX 6 — constantes pineadas con literales independientes', () => 
     expect(TOOLS_MAX_ITERATIONS).toBe(3)
   })
 
-  it('TOOLS_MAX_EXECUTIONS === 4', () => {
-    expect(TOOLS_MAX_EXECUTIONS).toBe(4)
+  it('TOOLS_MAX_EXECUTIONS === 6', () => {
+    expect(TOOLS_MAX_EXECUTIONS).toBe(6)
   })
 
   it('toolsTurnBudgetMs: default 40s, override por env, inválido → default', () => {
@@ -632,18 +632,18 @@ describe('J2 FIX 6 — constantes pineadas con literales independientes', () => 
 })
 
 describe('J2 FIX 1 — tope REAL de ejecuciones por generateReply', () => {
-  function fiveCallsResponse() {
+  function manyCallsResponse(count: number) {
     return okJson({
       choices: [
         {
           message: {
             content: null,
-            tool_calls: [1, 2, 3, 4, 5].map((i) => ({
-              id: `call_${i}`,
+            tool_calls: Array.from({ length: count }, (_, i) => ({
+              id: `call_${i + 1}`,
               type: 'function',
               function: {
                 name: 'create_payment_link',
-                arguments: JSON.stringify({ amount_cents: i * 100 }),
+                arguments: JSON.stringify({ amount_cents: (i + 1) * 100 }),
               },
             })),
           },
@@ -653,11 +653,12 @@ describe('J2 FIX 1 — tope REAL de ejecuciones por generateReply', () => {
     })
   }
 
-  it('una ronda con 5 tool_calls → solo TOOLS_MAX_EXECUTIONS ejecuciones + 1 result de límite, sin ejecutar', async () => {
+  it('una ronda con TOOLS_MAX_EXECUTIONS+1 tool_calls → solo TOOLS_MAX_EXECUTIONS ejecuciones + 1 result de límite, sin ejecutar', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fetchMock = vi.mocked(fetch)
+    const callCount = TOOLS_MAX_EXECUTIONS + 1
     fetchMock
-      .mockResolvedValueOnce(fiveCallsResponse())
+      .mockResolvedValueOnce(manyCallsResponse(callCount))
       .mockResolvedValueOnce(openAiTextResponse('Cierre tras el límite'))
     const executeTool = vi.fn(async (_n: string, a: Record<string, unknown>) => ({
       ok: true,
@@ -667,18 +668,22 @@ describe('J2 FIX 1 — tope REAL de ejecuciones por generateReply', () => {
     const res = await generateReply({
       config: config(),
       systemPrompt: 'sys',
-      messages: [{ role: 'user', content: 'Cinco cobros' }],
+      messages: [{ role: 'user', content: 'Muchos cobros' }],
       tools: [TOOL],
       executeTool,
     })
 
     expect(executeTool).toHaveBeenCalledTimes(TOOLS_MAX_EXECUTIONS)
-    expect(res.toolCalls).toHaveLength(5)
-    // Los 4 primeros se ejecutaron; el 5º lleva el result ES de límite.
-    expect(res.toolCalls?.slice(0, 4).every((r) => r.error === undefined)).toBe(true)
-    expect(res.toolCalls?.[4]).toEqual({
+    expect(res.toolCalls).toHaveLength(callCount)
+    // Los primeros se ejecutaron; el último lleva el result ES de límite.
+    expect(
+      res.toolCalls
+        ?.slice(0, TOOLS_MAX_EXECUTIONS)
+        .every((r) => r.error === undefined),
+    ).toBe(true)
+    expect(res.toolCalls?.[TOOLS_MAX_EXECUTIONS]).toEqual({
       name: 'create_payment_link',
-      args: { amount_cents: 500 },
+      args: { amount_cents: (TOOLS_MAX_EXECUTIONS + 1) * 100 },
       error: true,
       result: { error: TOOL_EXECUTION_LIMIT_ES },
     })
@@ -688,9 +693,9 @@ describe('J2 FIX 1 — tope REAL de ejecuciones por generateReply', () => {
       (fetchMock.mock.calls[1][1] as RequestInit).body as string,
     )
     expect(lastBody).not.toHaveProperty('tools')
-    // Los 5 tool_call_id quedaron respondidos (si no, la final sería 400).
+    // Todos los tool_call_id quedaron respondidos (si no, la final sería 400).
     const msgs = lastBody.messages as Record<string, unknown>[]
-    expect(msgs.filter((m) => m.role === 'tool')).toHaveLength(5)
+    expect(msgs.filter((m) => m.role === 'tool')).toHaveLength(callCount)
     expect(res.text).toBe('Cierre tras el límite')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('límite'))
     warn.mockRestore()

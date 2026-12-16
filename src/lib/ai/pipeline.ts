@@ -45,6 +45,14 @@ import {
   type PaymentLinkToolDeps,
 } from './tools/payment-link'
 import {
+  SCHEDULING_TOOLS,
+  SCHEDULING_TOOL_NAMES,
+  executeSchedulingTool,
+  loadSchedulingContext,
+  type SchedulingToolDeps,
+} from './tools/scheduling'
+import { schedulingGloballyEnabled } from '@/lib/scheduling/gate'
+import {
   AiError,
   type AiConfig,
   type AiMode,
@@ -81,6 +89,9 @@ export interface AgentPipelineDeps {
   hasModule: (accountId: string, module: ModuleId) => Promise<boolean>
   getWompiConfig: typeof getWompiConfig
   executeCreatePaymentLink: typeof executeCreatePaymentLink
+  schedulingGloballyEnabled: typeof schedulingGloballyEnabled
+  loadSchedulingContext: typeof loadSchedulingContext
+  executeSchedulingTool: typeof executeSchedulingTool
 }
 
 export interface AgentTurnArgs {
@@ -111,6 +122,8 @@ export interface AgentTurnArgs {
   inboundMessageId?: string | null
   /** Auto-reply only: stale-turn guard forwarded to the payment tool. */
   hasNewerInbound?: () => Promise<boolean>
+  /** Injectable clock for scheduling tooling/prompt tests. */
+  now?: Date
   /** Injectable dependencies for tests and alternate backends. */
   deps?: Partial<AgentPipelineDeps>
 }
@@ -152,7 +165,14 @@ const DEFAULT_DEPS: AgentPipelineDeps = {
   hasModule,
   getWompiConfig,
   executeCreatePaymentLink,
+  schedulingGloballyEnabled,
+  loadSchedulingContext,
+  executeSchedulingTool,
 }
+
+const SCHEDULING_TOOL_NAME_SET: ReadonlySet<string> = new Set(
+  SCHEDULING_TOOL_NAMES,
+)
 
 function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
   if (!a) return b
@@ -282,19 +302,29 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
     latestUserMessage(messages),
   )
 
-  // Collections tooling: offered ONLY in auto_reply mode and only when
-  // the account has the 'collections' module AND Wompi BYOA credentials
-  // connected (both fail-closed). Draft and playground never execute
-  // side-effectful tools.
+  // Tools: offered ONLY in auto_reply mode and only when their
+  // server-side prerequisites pass (fail-closed). Draft and playground
+  // never receive or execute side-effectful tools.
+  //  - collections: module + Wompi BYOA connected.
+  //  - scheduling: global flag + module + at least one active service
+  //    (cheap configured check) + settings readable.
+  const now = args.now ?? new Date()
   let tools: ToolDefinition[] | undefined
   let executeTool: ExecuteToolFn | undefined
   let toolsEnabled = false
+  let paymentLinksAvailable = false
+  let schedulingAvailable = false
+  let schedulingNowContext: string | null = null
   if (
     mode === 'auto_reply' &&
     conversationId &&
     args.contactId &&
     args.configOwnerUserId
   ) {
+    const toolList: ToolDefinition[] = []
+    let paymentToolDeps: PaymentLinkToolDeps | null = null
+    let schedulingToolDeps: SchedulingToolDeps | null = null
+
     const collectionsOn = await deps
       .hasModule(accountId, 'collections')
       .catch(() => false)
@@ -304,7 +334,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
         .then((view) => view.status === 'connected' && view.hasPrivateKey)
         .catch(() => false)
       if (wompiConnected) {
-        const toolDeps: PaymentLinkToolDeps = {
+        paymentToolDeps = {
           db,
           accountId,
           conversationId,
@@ -315,10 +345,53 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
             ? { hasNewerInbound: args.hasNewerInbound }
             : {}),
         }
-        tools = [PAYMENT_LINK_TOOL]
-        executeTool = (name, toolArgs) =>
-          deps.executeCreatePaymentLink(toolDeps, name, toolArgs)
-        toolsEnabled = true
+        toolList.push(PAYMENT_LINK_TOOL)
+        paymentLinksAvailable = true
+      }
+    }
+
+    const schedulingOn = deps.schedulingGloballyEnabled()
+      ? await deps.hasModule(accountId, 'scheduling').catch(() => false)
+      : false
+    if (schedulingOn) {
+      const schedulingContext = await deps
+        .loadSchedulingContext(db, accountId, now)
+        .catch(() => null)
+      if (schedulingContext && schedulingContext.configured) {
+        schedulingAvailable = true
+        schedulingNowContext = schedulingContext.nowContext
+        schedulingToolDeps = {
+          db,
+          accountId,
+          conversationId,
+          contactId: args.contactId,
+          senderUserId: args.configOwnerUserId,
+          inboundMessageId: args.inboundMessageId ?? null,
+          now,
+          ...(args.inboundMessageId && args.hasNewerInbound
+            ? { hasNewerInbound: args.hasNewerInbound }
+            : {}),
+        }
+        toolList.push(...SCHEDULING_TOOLS)
+      }
+    }
+
+    if (toolList.length > 0) {
+      const paymentDeps = paymentToolDeps
+      const schedDeps = schedulingToolDeps
+      tools = toolList
+      toolsEnabled = true
+      executeTool = async (name, toolArgs) => {
+        if (name === PAYMENT_LINK_TOOL.name && paymentDeps) {
+          return deps.executeCreatePaymentLink(paymentDeps, name, toolArgs)
+        }
+        if (SCHEDULING_TOOL_NAME_SET.has(name) && schedDeps) {
+          return deps.executeSchedulingTool(schedDeps, name, toolArgs)
+        }
+        return {
+          ok: false,
+          error: `La herramienta "${name}" no existe en este negocio. Responde al cliente sin usar herramientas.`,
+        }
       }
     }
   }
@@ -333,7 +406,9 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
       summary: mode === 'playground' ? null : summary,
       contactFacts: mode === 'playground' ? [] : contactFacts,
       messageTokens: estimateMessagesTokens(messages),
-      paymentLinksAvailable: toolsEnabled,
+      paymentLinksAvailable,
+      schedulingAvailable,
+      schedulingNowContext,
     })
     return extraInstruction ? `${prompt}\n\n${extraInstruction}` : prompt
   }
