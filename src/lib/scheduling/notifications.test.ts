@@ -138,7 +138,26 @@ describe("sendSchedulingMessage — best-effort", () => {
       messageType: "text",
       contentText: "Hola",
       senderId: "user-1",
+      bypassConversationQuota: true,
     });
+  });
+
+  it("passes bypassConversationQuota false when the AI tool opts out", async () => {
+    const db = {} as never;
+    const ok = await sendSchedulingMessage({
+      db,
+      accountId: "acct-1",
+      conversationId: "conv-1",
+      senderUserId: "user-1",
+      text: "Hola",
+      bypassConversationQuota: false,
+    });
+    expect(ok).toBe(true);
+    expect(h.sendMessageToConversation).toHaveBeenCalledWith(
+      db,
+      "acct-1",
+      expect.objectContaining({ bypassConversationQuota: false }),
+    );
   });
 
   it("sin conversationId no llama a Meta y devuelve false", async () => {

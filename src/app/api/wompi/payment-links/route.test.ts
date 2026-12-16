@@ -645,9 +645,10 @@ describe("cableado de dependencias (args de sesión, no hardcodeados)", () => {
     ]);
   });
 
-  it("sendMessageToConversation recibe el accountId de la sesión", async () => {
+  it("sendMessageToConversation recibe el accountId de la sesión sin bypass de cuota", async () => {
     await post(VALID_BODY);
     expect(h.sendAccountCalls).toEqual(["acc-1"]);
+    expect(h.sendInputs[0]).not.toHaveProperty("bypassConversationQuota");
   });
 });
 

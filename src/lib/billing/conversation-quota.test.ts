@@ -3,7 +3,7 @@
  * RPC, fail-closed sin lanzar, scoping por cuenta y elegibilidad de
  * resume.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ admin: null as unknown }));
 
@@ -12,7 +12,11 @@ vi.mock("./admin-client", () => ({
 }));
 
 import {
+  assertConversationSendAllowed,
   canUseAiUnderConversationQuota,
+  ConversationQuotaExceededError,
+  getConversationSendEntitlement,
+  isConversationSendEnforcementEnabled,
   recordConversationInboundUsage,
 } from "./conversation-quota";
 import { currentPeriodKey } from "./usage";
@@ -52,18 +56,25 @@ function makeFakeDb(opts: {
     from: (table: string) => {
       const record = { table, filters: [] as [string, unknown][] };
       queries.push(record);
+      let headCount = false;
+      const matchedRows = () =>
+        (tables[table] ?? []).filter((row) => matches(row, record.filters));
       const rows = () => {
         const err = opts.errors?.[table];
-        if (err) return { data: null, error: err };
+        if (err) return { data: null, error: err, count: null };
         return {
-          data: (tables[table] ?? [])
-            .filter((row) => matches(row, record.filters))
-            .map((row) => structuredClone(row)),
+          data: headCount
+            ? null
+            : matchedRows().map((row) => structuredClone(row)),
           error: null,
+          count: matchedRows().length,
         };
       };
       const chain: Record<string, unknown> = {
-        select: () => chain,
+        select: (_cols?: unknown, selectOpts?: { head?: boolean }) => {
+          if (selectOpts?.head) headCount = true;
+          return chain;
+        },
         eq: (col: string, val: unknown) => {
           record.filters.push([col, val]);
           return chain;
@@ -76,7 +87,7 @@ function makeFakeDb(opts: {
         maybeSingle: async () => {
           const result = rows();
           return {
-            data: result.error ? null : ((result.data as Row[])[0] ?? null),
+            data: result.error ? null : ((result.data as Row[] | null)?.[0] ?? null),
             error: result.error,
           };
         },
@@ -95,7 +106,12 @@ const PERIOD = currentPeriodKey();
 beforeEach(() => {
   vi.restoreAllMocks();
   h.admin = null;
+  vi.unstubAllEnvs();
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("recordConversationInboundUsage", () => {
@@ -386,6 +402,404 @@ describe("canUseAiUnderConversationQuota", () => {
     };
     await expect(
       canUseAiUnderConversationQuota(throwing as never, "acc-1", "conv-1"),
+    ).resolves.toBe(false);
+  });
+});
+
+// ============================================================
+// Conversation over-limit send gate (change conversation-overlimit-block)
+// ============================================================
+
+const SUB_STARTER = {
+  id: "sub-1",
+  account_id: "acc-1",
+  plan_id: "starter",
+  status: "active",
+};
+const SUB_BUSINESS = {
+  id: "sub-1",
+  account_id: "acc-1",
+  plan_id: "business",
+  status: "active",
+};
+const PLAN_STARTER = {
+  id: "starter",
+  max_conversations_mo: 2,
+};
+const PLAN_BUSINESS = {
+  id: "business",
+  max_conversations_mo: null,
+};
+
+function gateDb(opts: {
+  rows?: Row[];
+  subscriptions?: Row[];
+  plans?: Row[];
+  counters?: Row[];
+  errors?: ErrorMap;
+} = {}) {
+  const fake = makeFakeDb({
+    tables: {
+      conversation_quota_usage: opts.rows ?? [],
+      subscriptions: opts.subscriptions ?? [],
+      plans: opts.plans ?? [],
+      usage_counters: opts.counters ?? [],
+    },
+    errors: opts.errors,
+  });
+  h.admin = fake.db;
+  return fake;
+}
+
+function row(overrides: Row = {}): Row {
+  return {
+    account_id: "acc-1",
+    conversation_id: "conv-1",
+    period: PERIOD,
+    within_quota: false,
+    ...overrides,
+  };
+}
+
+function counter(used: number, overrides: Row = {}): Row {
+  return {
+    account_id: "acc-1",
+    period: PERIOD,
+    metric: "conversations",
+    used,
+    ...overrides,
+  };
+}
+
+describe("isConversationSendEnforcementEnabled", () => {
+  it("is ON by default and only explicit false/0/off disable it", () => {
+    expect(isConversationSendEnforcementEnabled({})).toBe(true);
+    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "" })).toBe(true);
+    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "true" })).toBe(true);
+    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "false" })).toBe(false);
+    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: " OFF " })).toBe(false);
+    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "0" })).toBe(false);
+  });
+});
+
+describe("getConversationSendEntitlement", () => {
+  it("allows bypass and flag-off without touching the DB", async () => {
+    const { db, queries } = gateDb();
+
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1", { bypass: true }),
+    ).resolves.toMatchObject({ allowed: true, reason: "bypass", period: PERIOD });
+    expect(queries).toHaveLength(0);
+
+    vi.stubEnv("CONVERSATION_SEND_ENFORCEMENT", "off");
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: true, reason: "disabled" });
+    expect(queries).toHaveLength(0);
+  });
+
+  it("allows a within_quota=true row without consulting plan/usage", async () => {
+    const { db, queries } = gateDb({
+      rows: [row({ within_quota: true })],
+    });
+
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toEqual({
+      allowed: true,
+      reason: "within_quota",
+      period: PERIOD,
+      limit: null,
+      used: 0,
+      withinQuota: true,
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      table: "conversation_quota_usage",
+      filters: [
+        ["account_id", "acc-1"],
+        ["conversation_id", "conv-1"],
+        ["period", PERIOD],
+      ],
+    });
+  });
+
+  it("denies a within_quota=false row when the plan limit is still full", async () => {
+    const { db } = gateDb({
+      rows: [
+        row({ within_quota: false }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+        row({ conversation_id: "conv-3", within_quota: true }),
+        // Another tenant's row must not count toward this account.
+        row({ account_id: "acc-2", conversation_id: "conv-x", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      counters: [counter(3), counter(99, { account_id: "acc-2" })],
+    });
+
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toEqual({
+      allowed: false,
+      reason: "over_limit",
+      period: PERIOD,
+      limit: 2,
+      used: 3,
+      withinQuota: false,
+    });
+  });
+
+  it("promotes a blocked row on read when a live upgrade leaves free capacity", async () => {
+    const { db } = gateDb({
+      rows: [
+        row({ within_quota: false }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [{ ...PLAN_STARTER, max_conversations_mo: 3 }],
+      counters: [counter(2)],
+    });
+
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toEqual({
+      allowed: true,
+      reason: "promoted_capacity",
+      period: PERIOD,
+      limit: 3,
+      used: 2,
+      withinQuota: true,
+    });
+  });
+
+  it("allows a blocked row when upgraded to an unlimited plan or legacy account", async () => {
+    const unlimited = gateDb({
+      rows: [row({ within_quota: false })],
+      subscriptions: [SUB_BUSINESS],
+      plans: [PLAN_BUSINESS],
+    });
+    await expect(
+      getConversationSendEntitlement(unlimited.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({
+      allowed: true,
+      reason: "unlimited",
+      limit: null,
+      withinQuota: true,
+    });
+
+    const legacy = gateDb({
+      rows: [row({ within_quota: false })],
+    });
+    await expect(
+      getConversationSendEntitlement(legacy.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({
+      allowed: true,
+      reason: "legacy",
+      limit: null,
+      withinQuota: true,
+    });
+  });
+
+  it("ignores a row from another period and evaluates the current month", async () => {
+    const { db } = gateDb({
+      rows: [
+        row({ period: "2020-01-01", within_quota: false }),
+        row({ period: PERIOD }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [{ ...PLAN_STARTER, max_conversations_mo: 1 }],
+      counters: [counter(2), counter(50, { period: "2020-01-01" })],
+    });
+
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({
+      allowed: false,
+      reason: "over_limit",
+      limit: 1,
+      used: 2,
+    });
+  });
+
+  it("without a row: allows when used < limit and denies when used >= limit", async () => {
+    const under = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      counters: [counter(1)],
+    });
+    await expect(
+      getConversationSendEntitlement(under.db as never, "acc-1", "conv-new"),
+    ).resolves.toEqual({
+      allowed: true,
+      reason: "capacity_available",
+      period: PERIOD,
+      limit: 2,
+      used: 1,
+      withinQuota: true,
+    });
+
+    const atLimit = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      counters: [counter(2)],
+    });
+    await expect(
+      getConversationSendEntitlement(atLimit.db as never, "acc-1", "conv-new"),
+    ).resolves.toEqual({
+      allowed: false,
+      reason: "over_limit",
+      period: PERIOD,
+      limit: 2,
+      used: 2,
+      withinQuota: false,
+    });
+
+    const overLimit = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      counters: [counter(5)],
+    });
+    await expect(
+      getConversationSendEntitlement(overLimit.db as never, "acc-1", "conv-new"),
+    ).resolves.toMatchObject({ allowed: false, reason: "over_limit" });
+  });
+
+  it("without a row: missing usage counter means used=0; unlimited/legacy allow", async () => {
+    const noCounter = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+    });
+    await expect(
+      getConversationSendEntitlement(noCounter.db as never, "acc-1", "conv-new"),
+    ).resolves.toMatchObject({
+      allowed: true,
+      reason: "capacity_available",
+      used: 0,
+    });
+
+    const unlimited = gateDb({
+      subscriptions: [SUB_BUSINESS],
+      plans: [PLAN_BUSINESS],
+    });
+    await expect(
+      getConversationSendEntitlement(unlimited.db as never, "acc-1", "conv-new"),
+    ).resolves.toMatchObject({ allowed: true, reason: "unlimited" });
+
+    const legacy = gateDb();
+    await expect(
+      getConversationSendEntitlement(legacy.db as never, "acc-1", "conv-new"),
+    ).resolves.toMatchObject({ allowed: true, reason: "legacy" });
+  });
+
+  it("fails closed on row lookup, plan lookup or usage counter errors", async () => {
+    const rowError = gateDb({
+      errors: { conversation_quota_usage: { message: "db down" } },
+    });
+    await expect(
+      getConversationSendEntitlement(rowError.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+
+    const planError = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      errors: { plans: { message: "plans down" } },
+    });
+    await expect(
+      getConversationSendEntitlement(planError.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+
+    const subError = gateDb({
+      rows: [row()],
+      errors: { subscriptions: { message: "subs down" } },
+    });
+    await expect(
+      getConversationSendEntitlement(subError.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+
+    const counterError = gateDb({
+      subscriptions: [SUB_STARTER],
+      plans: [PLAN_STARTER],
+      errors: { usage_counters: { message: "counters down" } },
+    });
+    await expect(
+      getConversationSendEntitlement(counterError.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+  });
+
+  it("fails closed when the DB throws or the admin client is missing", async () => {
+    const throwing = {
+      from: () => {
+        throw new Error("boom");
+      },
+    };
+    await expect(
+      getConversationSendEntitlement(throwing as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+
+    h.admin = null;
+    const { db } = makeFakeDb({});
+    await expect(
+      getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: false, reason: "error" });
+  });
+
+  it("assertConversationSendAllowed throws the typed 403 error only when denied", async () => {
+    const denied = gateDb({
+      rows: [
+        row({ within_quota: false }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [{ ...PLAN_STARTER, max_conversations_mo: 1 }],
+      counters: [counter(2)],
+    });
+    await expect(
+      assertConversationSendAllowed(denied.db as never, "acc-1", "conv-1"),
+    ).rejects.toMatchObject({
+      code: "conversation_quota_exceeded",
+      status: 403,
+      entitlement: expect.objectContaining({ allowed: false, reason: "over_limit" }),
+    });
+    await expect(
+      assertConversationSendAllowed(denied.db as never, "acc-1", "conv-1"),
+    ).rejects.toBeInstanceOf(ConversationQuotaExceededError);
+
+    const allowed = gateDb({
+      rows: [row({ within_quota: true })],
+    });
+    await expect(
+      assertConversationSendAllowed(allowed.db as never, "acc-1", "conv-1"),
+    ).resolves.toMatchObject({ allowed: true, reason: "within_quota" });
+  });
+
+  it("canUseAiUnderConversationQuota honors upgrade promotion but ignores the send kill switch", async () => {
+    const promoted = gateDb({
+      rows: [
+        row({ within_quota: false }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [{ ...PLAN_STARTER, max_conversations_mo: 3 }],
+      counters: [counter(2)],
+    });
+    await expect(
+      canUseAiUnderConversationQuota(promoted.db as never, "acc-1", "conv-1"),
+    ).resolves.toBe(true);
+
+    vi.stubEnv("CONVERSATION_SEND_ENFORCEMENT", "off");
+    const blocked = gateDb({
+      rows: [
+        row({ within_quota: false }),
+        row({ conversation_id: "conv-2", within_quota: true }),
+      ],
+      subscriptions: [SUB_STARTER],
+      plans: [{ ...PLAN_STARTER, max_conversations_mo: 1 }],
+      counters: [counter(2)],
+    });
+    await expect(
+      canUseAiUnderConversationQuota(blocked.db as never, "acc-1", "conv-1"),
     ).resolves.toBe(false);
   });
 });

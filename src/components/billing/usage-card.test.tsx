@@ -7,6 +7,11 @@ import enMessages from "../../../messages/en.json";
 import { BillingUsageCard } from "./usage-card";
 import type { UsagePayload } from "./types";
 
+const QUOTA_REACHED = enMessages.Billing.settings.conversationQuotaReached.replaceAll(
+  "'",
+  "&#x27;",
+);
+
 function render(usage: UsagePayload): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
@@ -43,24 +48,24 @@ describe("BillingUsageCard — conversation quota", () => {
     expect(html).toContain("of 1000");
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="100"');
-    expect(html).not.toContain("Monthly limit reached");
+    expect(html).not.toContain(QUOTA_REACHED);
+    expect(html).toContain(enMessages.Billing.settings.conversationQuotaWindowNote);
+    expect(html).not.toContain(enMessages.Billing.settings.conversationQuotaCta);
   });
 
-  it("shows the warning and destructive bar at the limit", () => {
+  it("shows the warning, upgrade CTA and destructive bar at the limit", () => {
     const html = render(payload(1000, 1000));
     expect(html).toContain('role="status"');
-    expect(html).toContain(
-      "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
-    );
+    expect(html).toContain(QUOTA_REACHED);
+    expect(html).toContain('href="/settings/billing#plans"');
+    expect(html).toContain(enMessages.Billing.settings.conversationQuotaCta);
     expect(html).toContain("bg-destructive");
   });
 
   it("shows the warning and caps the bar when usage exceeds the limit", () => {
     const html = render(payload(1005, 1000));
     expect(html).toContain('aria-valuenow="100"');
-    expect(html).toContain(
-      "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
-    );
+    expect(html).toContain(QUOTA_REACHED);
     expect(html).toContain("bg-destructive");
   });
 
@@ -68,7 +73,7 @@ describe("BillingUsageCard — conversation quota", () => {
     const html = render(payload(2500, null));
     expect(html).toContain("Conversations this month");
     expect(html).not.toContain('role="progressbar"');
-    expect(html).not.toContain("Monthly limit reached");
+    expect(html).not.toContain(QUOTA_REACHED);
     expect(html).not.toContain("of ");
   });
 });

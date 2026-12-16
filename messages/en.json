@@ -547,7 +547,8 @@
       "assigneeNoLongerMember": "That teammate is no longer a member of this account",
       "networkError": "network error",
       "documentFallback": "Document",
-      "you": "You"
+      "you": "You",
+      "conversationQuotaExceeded": "Conversation limit reached: the message wasn't sent. Upgrade your plan or wait until next month."
     },
     "sessionTimer": {
       "expired": "Expired",
@@ -599,7 +600,11 @@
         "document": "document",
         "audio": "audio"
       },
-      "uploadFailed": "Upload failed."
+      "uploadFailed": "Upload failed.",
+      "conversationQuotaBlockedTitle": "Monthly conversation limit reached",
+      "conversationQuotaBlockedBody": "You reached your plan's monthly WhatsApp conversation limit. You can still receive messages, but you can't reply from Chatteo to new conversations until you upgrade or the next monthly reset. Conversations already counted this month keep working. You can also reply from WhatsApp Business.",
+      "conversationQuotaCta": "Upgrade plan",
+      "conversationQuotaPlaceholder": "Can't reply to new conversations until next month"
     },
     "bubble": {
       "photo": "Photo",
@@ -692,7 +697,8 @@
       "sending": "Sending template…",
       "sent": "Template \"{name}\" sent",
       "sendFailed": "Couldn't send the template: {reason}",
-      "networkError": "network error"
+      "networkError": "network error",
+      "conversationQuotaExceeded": "Conversation limit reached: you can't start new WhatsApp conversations until you upgrade or next month."
     },
     "sidebar": {
       "contactInfo": "Contact info",
@@ -2633,7 +2639,7 @@
     "aiQuotaTitle": "AI reply quota reached",
     "aiQuotaBody": "The AI agent reached this month's quota and stopped auto-replying. You can buy an AI pack or review usage in Agents → Usage. The quota renews on the 1st of next month.",
     "conversationQuotaTitle": "Conversation limit reached",
-    "conversationQuotaBody": "You reached your plan's monthly conversation limit. New conversations won't receive AI auto-replies until next month; your inbox keeps working normally. Review usage in Billing.",
+    "conversationQuotaBody": "You reached your plan's monthly WhatsApp conversation limit. You can still receive messages, but you can't reply from Chatteo to new conversations until you upgrade or the next monthly reset. Conversations already counted this month keep working.",
     "ctaBuyPack": "Buy AI pack"
   },
   "Agents": {
@@ -3203,7 +3209,7 @@
     "ai": {
       "pausedRequired": "paused (boolean) is required",
       "updateConversationFailed": "Failed to update conversation",
-      "quotaResumeBlocked": "The assistant reached its monthly reply or conversation limit; you can buy an AI pack, reply manually or wait until next month.",
+      "quotaResumeBlocked": "The assistant reached its monthly reply or conversation limit; you can buy an AI pack, upgrade your plan, or wait until next month. In conversations over the conversation limit you can receive messages but can't reply from Chatteo.",
       "loadConfigFailed": "Failed to load AI configuration",
       "providerInvalid": "provider must be \"openai\", \"anthropic\", or \"openai_compatible\"",
       "aiModeInvalid": "ai_mode must be \"platform\" or \"byok\"",
@@ -3337,7 +3343,8 @@
     "send": {
       "idsRequired": "Either conversation_id or contact_id, plus message_type, are required",
       "contactNotFound": "Contact not found",
-      "openConversationFailed": "Failed to open a conversation for this contact"
+      "openConversationFailed": "Failed to open a conversation for this contact",
+      "conversationQuotaExceeded": "Conversation limit reached. You can still receive messages, but you can't reply from Chatteo to new conversations until you upgrade or the next monthly reset."
     },
     "templates": {
       "invalidId": "Invalid template id.",
@@ -3381,7 +3388,8 @@
         "noSubscription": "There is no active subscription to switch to Free.",
         "alreadyFree": "Your account is already on the Free plan.",
         "failed": "Could not schedule the switch to Free."
-      }
+      },
+      "conversationIdRequired": "conversation_id is required"
     },
     "scheduling": {
       "invalidBody": "The request body is not valid JSON.",
@@ -3600,7 +3608,7 @@
       "cancelScheduled": "Your plan will be canceled at the end of the current period.",
       "usageTitle": "This month's usage",
       "usageEmpty": "No usage recorded this month yet.",
-      "conversationQuotaReached": "Monthly limit reached: AI auto-replies are paused for new conversations until next month. Your inbox remains available.",
+      "conversationQuotaReached": "Monthly limit reached: incoming messages are still received, but you can't reply from Chatteo to new conversations until you upgrade or next month (UTC). Conversations already counted this month keep working.",
       "ofLimit": "of {max}",
       "unlimited": "Unlimited",
       "invoicesTitle": "Invoice history",
@@ -3661,7 +3669,9 @@
       "downgradeCanceledToast": "Free switch canceled.",
       "downgradeScheduledToast": "Free switch scheduled.",
       "downgradeFailed": "Could not schedule the switch to Free.",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "conversationQuotaWindowNote": "Counts distinct conversations with an incoming customer message in the calendar month (UTC, resets on the 1st).",
+      "conversationQuotaCta": "Upgrade plan"
     },
     "checkoutErrors": {
       "planNotFound": "The chosen plan doesn't exist or is unavailable.",

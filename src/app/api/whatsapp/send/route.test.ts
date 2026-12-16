@@ -162,15 +162,29 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   isLegacyFormat: vi.fn(() => false),
 }))
 
-const { sendTemplateMessage } = vi.hoisted(() => ({
+const { sendTemplateMessage, quotaAssert } = vi.hoisted(() => ({
   sendTemplateMessage: vi.fn(async () => ({ messageId: 'wamid-1' })),
+  quotaAssert: vi.fn(),
 }))
+
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTemplateMessage,
   sendTextMessage: vi.fn(),
   sendMediaMessage: vi.fn(),
+  sendInteractiveButtons: vi.fn(),
+  sendInteractiveList: vi.fn(),
 }))
 
+vi.mock('@/lib/billing/conversation-quota', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/billing/conversation-quota')>()
+  return {
+    ...actual,
+    assertConversationSendAllowed: quotaAssert,
+  }
+})
+
+import { ConversationQuotaExceededError } from '@/lib/billing/conversation-quota'
 import { POST } from './route'
 
 function postContactTemplate(overrides: Record<string, unknown> = {}) {
@@ -202,6 +216,15 @@ describe('POST /api/whatsapp/send — contact_id template path', () => {
     callerRole = 'admin'
     supabaseMock = makeSupabaseMock()
     sendTemplateMessage.mockClear()
+    quotaAssert.mockReset()
+    quotaAssert.mockResolvedValue({
+      allowed: true,
+      reason: 'within_quota',
+      period: '2026-12-01',
+      limit: null,
+      used: 0,
+      withinQuota: true,
+    })
   })
 
   afterEach(() => {
@@ -314,6 +337,15 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
     callerRole = 'admin'
     supabaseMock = makeSupabaseMock()
     sendTemplateMessage.mockClear()
+    quotaAssert.mockReset()
+    quotaAssert.mockResolvedValue({
+      allowed: true,
+      reason: 'within_quota',
+      period: '2026-12-01',
+      limit: null,
+      used: 0,
+      withinQuota: true,
+    })
   })
 
   afterEach(() => {
@@ -342,5 +374,58 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
 
     expect(res.status).toBe(200)
     expect(sendTemplateMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('POST /api/whatsapp/send — conversation over-limit', () => {
+  beforeEach(() => {
+    conversationInserts.length = 0
+    messageInserts.length = 0
+    existingConversation = {
+      id: 'conv-existing',
+      account_id: 'acct-1',
+      contact_id: 'contact-1',
+      contact: CONTACT,
+    }
+    createdConversation = null
+    contactRow = CONTACT
+    callerRole = 'admin'
+    supabaseMock = makeSupabaseMock()
+    sendTemplateMessage.mockClear()
+    quotaAssert.mockReset()
+    quotaAssert.mockResolvedValue({
+      allowed: true,
+      reason: 'within_quota',
+      period: '2026-12-01',
+      limit: null,
+      used: 0,
+      withinQuota: true,
+    })
+  })
+
+  it('maps the over-limit block to 403 with code conversation_quota_exceeded and no Meta/message', async () => {
+    quotaAssert.mockRejectedValueOnce(new ConversationQuotaExceededError())
+
+    const res = await postContactTemplate()
+    const json = await res.json()
+
+    expect(res.status).toBe(403)
+    expect(json.code).toBe('conversation_quota_exceeded')
+    expect(json.error).toBeTruthy()
+    expect(sendTemplateMessage).not.toHaveBeenCalled()
+    expect(messageInserts).toHaveLength(0)
+  })
+
+  it('ignores a client-supplied bypass flag in the body', async () => {
+    quotaAssert.mockRejectedValueOnce(new ConversationQuotaExceededError())
+
+    const res = await postContactTemplate({ bypassConversationQuota: true })
+    expect(res.status).toBe(403)
+    expect(quotaAssert).toHaveBeenCalledWith(
+      expect.anything(),
+      'acct-1',
+      'conv-existing',
+      { bypass: false },
+    )
   })
 })

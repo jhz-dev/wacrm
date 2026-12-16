@@ -426,6 +426,7 @@ describe("dian/delivery — worker whatsapp", () => {
         filename: "Factura-FE-42.pdf",
         mediaUrl: expect.stringContaining("https://storage.example.test/signed/"),
         contentText: expect.stringContaining("FE-42"),
+        bypassConversationQuota: true,
       }),
     );
     const job = fake.tableRows("dian_outbox").find((row) => row.id === "job-send");

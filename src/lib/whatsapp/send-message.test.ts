@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
@@ -6,6 +6,33 @@ import {
   SendMessageError,
   type SendMessageParams,
 } from './send-message';
+
+const quota = vi.hoisted(() => ({
+  assert: vi.fn(),
+}));
+
+vi.mock('@/lib/billing/conversation-quota', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/billing/conversation-quota')>();
+  return {
+    ...actual,
+    assertConversationSendAllowed: quota.assert,
+  };
+});
+
+import { ConversationQuotaExceededError } from '@/lib/billing/conversation-quota';
+
+beforeEach(() => {
+  quota.assert.mockReset();
+  quota.assert.mockResolvedValue({
+    allowed: true,
+    reason: 'within_quota',
+    period: '2026-12-01',
+    limit: null,
+    used: 0,
+    withinQuota: true,
+  });
+});
 
 // A db that explodes if touched — these tests cover the param
 // validation that MUST short-circuit before any query runs.
@@ -528,5 +555,57 @@ describe('sendMessageToConversation — statuses that beat the insert', () => {
       'acct-1',
       'wamid.text'
     );
+  });
+});
+
+describe('sendMessageToConversation — conversation quota gate', () => {
+  it('throws SendMessageError 403 before Meta and the message insert when blocked', async () => {
+    const { sendTextMessage } = await import('@/lib/whatsapp/meta-api');
+    vi.mocked(sendTextMessage).mockClear();
+    quota.assert.mockRejectedValueOnce(new ConversationQuotaExceededError());
+
+    const captured: CapturedWrites = {};
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([], captured, { id: 'ct-1', phone: '+15551234567' }),
+        'acct-1',
+        { conversationId: 'cv-1', messageType: 'text', contentText: 'hi' }
+      )
+    ).rejects.toMatchObject({
+      name: 'SendMessageError',
+      code: 'conversation_quota_exceeded',
+      status: 403,
+    });
+
+    expect(quota.assert).toHaveBeenCalledWith(
+      expect.anything(),
+      'acct-1',
+      'cv-1',
+      { bypass: false }
+    );
+    expect(sendTextMessage).not.toHaveBeenCalled();
+    expect(captured.message).toBeUndefined();
+  });
+
+  it('forwards the server-side bypass flag when a transactional caller sets it', async () => {
+    const captured: CapturedWrites = {};
+    await sendMessageToConversation(
+      sendPathDb([], captured, { id: 'ct-1', phone: '+15551234567' }),
+      'acct-1',
+      {
+        conversationId: 'cv-1',
+        messageType: 'text',
+        contentText: 'hi',
+        bypassConversationQuota: true,
+      }
+    );
+
+    expect(quota.assert).toHaveBeenCalledWith(
+      expect.anything(),
+      'acct-1',
+      'cv-1',
+      { bypass: true }
+    );
+    expect(captured.message).toBeDefined();
   });
 });

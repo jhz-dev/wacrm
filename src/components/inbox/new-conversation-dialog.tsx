@@ -14,6 +14,7 @@ import {
 } from "@/lib/inbox/new-conversation";
 import { CONTACT_PICKER_LIMIT } from "@/lib/contacts/contact-picker";
 import { sendContactTemplate } from "@/lib/inbox/contact-template-send";
+import { CONVERSATION_QUOTA_EXCEEDED_CODE } from "@/lib/billing/conversation-quota-shared";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,7 +131,11 @@ export function NewConversationDialog({
     try {
       const result = await sendContactTemplate(contact.id, template, values);
       if (!result.ok) {
-        toast.error(t("sendFailed", { reason: result.reason }), { id: toastId });
+        const reason =
+          result.code === CONVERSATION_QUOTA_EXCEEDED_CODE
+            ? t("conversationQuotaExceeded")
+            : result.reason;
+        toast.error(t("sendFailed", { reason }), { id: toastId });
         return;
       }
       toast.success(t("sent", { name: template.name }), { id: toastId });

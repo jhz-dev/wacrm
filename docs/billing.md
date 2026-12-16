@@ -184,10 +184,77 @@ Quién suma cada métrica (verificado en el código):
 
 | Métrica | Dónde se incrementa |
 | --- | --- |
-| `conversations` | `src/app/api/whatsapp/webhook/route.ts` (mensaje entrante) |
+| `conversations` | RPC `record_inbound_conversation_usage` (093, copy update 109) invoked from `src/app/api/whatsapp/webhook/route.ts` on persisted customer inbound |
 | `ai_messages` | `src/lib/ai/auto-reply.ts` (respuesta del bot) |
 | `payment_links` | `src/lib/wompi/reconcile.ts` (link BYOA pagado) |
 | `invoices_dian`, `appointments` | sin uso todavía (Módulos M2/M5, Fase 2) |
+
+### Monthly conversation quota and over-limit send block (migration 109)
+
+`conversations` counts distinct threads with at least one persisted
+non-reaction customer inbound in the **UTC calendar month**
+(`YYYY-MM-01`, resets on the 1st). Limits come from
+`plans.max_conversations_mo` (Free 50, Starter 200, Pro 500,
+Business/legacy `NULL` = unlimited). Rows in `conversation_quota_usage`
+record whether each conversation was `within_quota` for the period.
+
+When the account is over the monthly limit:
+
+- Inbound messages are still received and stored; history/reading is
+  never blocked.
+- Conversations whose row is `within_quota=true` keep operating
+  normally (manual inbox, AI, flows, automations, API v1) subject to
+  other quotas.
+- New over-limit conversations (`within_quota=false`, or no row for the
+  period while `usage_counters.conversations >= limit`) **cannot send
+  outbound from Chatteo**. The gate runs before any Meta call or
+  `messages` insert. Blocked paths: manual inbox text/media/template/
+  interactive/reply, contact-detail template sends, flows, automations,
+  `/api/v1/messages`, collections/payment-link chat sends and AI
+  auto-reply (which was already gated in 093, plus core defense).
+- Blocked direct sends return HTTP **403** with machine code
+  `conversation_quota_exceeded` (`{ error, code }` on
+  `/api/whatsapp/send`; `{ error: { code, message } }` on v1).
+- **Exempt allowlist** (server-side `bypassConversationQuota: true`
+  only, never accepted from an HTTP body): scheduling
+  confirmations/reminders (system/portal paths),
+  `src/lib/wompi/reconcile.ts` post-payment confirmation and
+  `src/lib/dian/delivery.ts` invoice delivery. Collections/payment-link
+  sends and AI tools (including AI scheduling confirmations) are **not**
+  exempt.
+- **Broadcasts are unchanged**: proactive template campaigns are not
+  counted by 093 and are not blocked here (documented decision; v1).
+- Missing `conversation_quota_usage` row: allowed when the live plan is
+  unlimited/legacy or `used < limit`; denied when `used >= limit` (also
+  blocks outbound-first starts at the cap). Mid-period upgrades promote
+  blocked rows on read when the new plan is unlimited or leaves free
+  capacity (`within_count < limit`); the next inbound RPC persists the
+  promotion. DB/plan lookup errors fail closed (deny).
+- Internal flows: helper `getConversationSendEntitlement` /
+  `assertConversationSendAllowed` in
+  `src/lib/billing/conversation-quota.ts`; enforcement in
+  `sendMessageToConversation` and `engine-send.ts` (both engines).
+  Flow runs end failed with `conversation_quota_exceeded`; automation
+  steps fail with detail `conversation_quota_exceeded` without retry.
+- `GET /api/billing/conversation-quota?conversation_id=<uuid>` (any
+  member, conversation scoped to caller's account) returns the
+  entitlement (`allowed`, `reason`, `period`, `limit`, `used`,
+  `withinQuota`) for the inbox banner. The inbox shows a persistent
+  banner + disabled composer with a CTA to `/settings/billing`; 403s
+  trigger a localized toast and refresh the entitlement.
+- **Kill switch**: `CONVERSATION_SEND_ENFORCEMENT` defaults **ON**;
+  only explicit `false`/`0`/`off` disables the block (rollback without
+  redeploy). The existing 093 AI conversation gate is not disabled by
+  this switch.
+- **Migration 109** (`109_conversation_send_block_notification.sql`)
+  only `CREATE OR REPLACE`s `record_inbound_conversation_usage` with
+  updated stored notification copy (type/dedupe/recipients/limits
+  unchanged); expand-only and idempotent, no table/RLS/backfill changes.
+  `supabase/ci/conversation-quota-checks.sql` covers the over-limit,
+  cross-tenant and upgrade-promotion flows locally.
+- **Rollback**: revert the app deploy and/or set
+  `CONVERSATION_SEND_ENFORCEMENT=false`; migration 109 can remain
+  applied (copy-only). Broadcasts never changed.
 
 ### `billing_invoices` (061 + 063)
 

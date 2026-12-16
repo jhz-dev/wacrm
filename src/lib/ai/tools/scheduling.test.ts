@@ -831,11 +831,13 @@ describe("book_appointment", () => {
       messageType: string;
       contentText: string;
       senderId: string;
+      bypassConversationQuota?: boolean;
     };
     expect(sendArgs).toMatchObject({
       conversationId: CONV,
       messageType: "text",
       senderId: USER,
+      bypassConversationQuota: false,
     });
     expect(sendArgs.contentText).toContain("Corte de cabello");
     expect(sendArgs.contentText).toContain("Ana Gómez");

@@ -649,6 +649,18 @@ BEGIN
     RAISE EXCEPTION
       'notifications_type_check does not allow conversation_quota_exhausted — migration 093 did not apply';
   END IF;
+  IF pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%Conversation limit reached%'
+     OR pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%You can still receive messages%'
+     OR pg_get_functiondef(
+       'public.record_inbound_conversation_usage(uuid,uuid)'::regprocedure
+     ) NOT LIKE '%Conversations already counted this month keep working.%' THEN
+    RAISE EXCEPTION
+      'record_inbound_conversation_usage is missing the over-limit send-block notification copy — migration 109 did not apply';
+  END IF;
 
   -- Migración 094: paquetes one-time de conversaciones IA (catálogo
   -- configurable + ledger + consumo plan→pack + grant idempotente).

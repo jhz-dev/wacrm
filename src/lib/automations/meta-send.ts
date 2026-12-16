@@ -6,6 +6,7 @@ import {
 } from '@/lib/flows/meta-send'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
+  assertEngineConversationSendAllowed,
   persistBotMessage,
   resolveEngineRecipient,
   sendWithPhoneVariants,
@@ -116,6 +117,12 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   const db = supabaseAdmin()
 
   const recipient = await resolveEngineRecipient(db, input)
+
+  await assertEngineConversationSendAllowed(
+    db,
+    input.accountId,
+    input.conversationId,
+  )
 
   const { data: config, error: configErr } = await db
     .from('whatsapp_config')

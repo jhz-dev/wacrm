@@ -8,6 +8,7 @@ import {
   type WaSendTarget,
 } from '@/lib/whatsapp/wa-identity';
 import { assertConversationInAccount } from '@/lib/whatsapp/conversation-scope';
+import { assertConversationSendAllowed } from '@/lib/billing/conversation-quota';
 import { getT } from '@/lib/i18n/translate';
 
 const t = getT('LibErrors');
@@ -55,6 +56,22 @@ export async function resolveEngineRecipient(
     );
   }
   return { contact, sendTarget };
+}
+
+/**
+ * Conversation over-limit gate for engine sends (Flows + automations).
+ * Must run after `resolveEngineRecipient` (account-scoped conversation
+ * check) and before any Meta call or DB insert. Throws
+ * `ConversationQuotaExceededError` with code
+ * `conversation_quota_exceeded`; engines close the run/step without
+ * retrying.
+ */
+export async function assertEngineConversationSendAllowed(
+  db: SupabaseClient,
+  accountId: string,
+  conversationId: string,
+): Promise<void> {
+  await assertConversationSendAllowed(db, accountId, conversationId);
 }
 
 /**

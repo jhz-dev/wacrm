@@ -51,7 +51,13 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { ConversationQuotaBanner } from "./conversation-quota-banner";
 import { buildReplyPreview } from "./reply-quote";
+import {
+  isConversationQuotaBlocked,
+  isConversationQuotaExceededPayload,
+  type ConversationSendEntitlementPayload,
+} from "@/lib/billing/conversation-quota-shared";
 import {
   renderTemplateBody,
   templateHeaderMediaUrl,
@@ -332,6 +338,55 @@ export function MessageThread({
   });
 
   const conversationId = conversation?.id;
+  const [quotaState, setQuotaState] = useState<{
+    conversationId: string;
+    entitlement: ConversationSendEntitlementPayload;
+  } | null>(null);
+  const [quotaRefreshToken, setQuotaRefreshToken] = useState(0);
+  const refreshQuotaEntitlement = useCallback(() => {
+    setQuotaRefreshToken((n) => n + 1);
+  }, []);
+
+  // Fetch the per-conversation send entitlement whenever the active
+  // thread changes (and after a 403 quota rejection). The server gate
+  // is authoritative — a failed UI fetch never blocks the thread by
+  // itself; the next send attempt still returns the typed 403.
+  useEffect(() => {
+    if (!conversationId) {
+      setQuotaState(null);
+      return;
+    }
+    const currentConversationId = conversationId;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/billing/conversation-quota?conversation_id=${encodeURIComponent(currentConversationId)}`,
+        );
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as
+          | ConversationSendEntitlementPayload
+          | null;
+        if (cancelled || !data || typeof data.allowed !== "boolean") return;
+        setQuotaState({
+          conversationId: currentConversationId,
+          entitlement: data,
+        });
+      } catch {
+        // Best-effort UI state only; sends remain enforced server-side.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId, quotaRefreshToken]);
+
+  const quotaBlocked =
+    quotaState !== null &&
+    quotaState.conversationId === conversationId &&
+    isConversationQuotaBlocked(quotaState.entitlement);
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
   const hasOlderMessages =
     !!olderPages && olderPages.conversationId === conversationId && olderPages.hasOlder;
@@ -608,9 +663,14 @@ export function MessageThread({
         const payload = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          const reason = payload?.error || `HTTP ${res.status}`;
-          console.error("Failed to send message:", reason);
-          toast.error(t("sendFailed", { reason }));
+          if (isConversationQuotaExceededPayload(payload)) {
+            toast.error(t("conversationQuotaExceeded"));
+            refreshQuotaEntitlement();
+          } else {
+            const reason = payload?.error || `HTTP ${res.status}`;
+            console.error("Failed to send message:", reason);
+            toast.error(t("sendFailed", { reason }));
+          }
           // Mark the optimistic bubble as failed so the user sees what happened
           onUpdateMessage(tempId, { status: "failed" });
           return;
@@ -627,7 +687,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t]
+    [conversation, onNewMessage, onUpdateMessage, refreshQuotaEntitlement, t]
   );
 
   const handleSendMedia = useCallback(
@@ -674,9 +734,14 @@ export function MessageThread({
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          const reason = data?.error || `HTTP ${res.status}`;
-          console.error("Failed to send media:", reason);
-          toast.error(t("sendFailed", { reason }));
+          if (isConversationQuotaExceededPayload(data)) {
+            toast.error(t("conversationQuotaExceeded"));
+            refreshQuotaEntitlement();
+          } else {
+            const reason = data?.error || `HTTP ${res.status}`;
+            console.error("Failed to send media:", reason);
+            toast.error(t("sendFailed", { reason }));
+          }
           onUpdateMessage(tempId, { status: "failed" });
           // The upload never reached the recipient — GC the orphaned
           // object rather than leaving it in the bucket forever.
@@ -693,7 +758,7 @@ export function MessageThread({
         void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(() => {});
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, refreshQuotaEntitlement, t],
   );
 
   const handleSendInteractive = useCallback(
@@ -731,9 +796,14 @@ export function MessageThread({
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          const reason = data?.error || `HTTP ${res.status}`;
-          console.error("Failed to send interactive message:", reason);
-          toast.error(t("sendFailed", { reason }));
+          if (isConversationQuotaExceededPayload(data)) {
+            toast.error(t("conversationQuotaExceeded"));
+            refreshQuotaEntitlement();
+          } else {
+            const reason = data?.error || `HTTP ${res.status}`;
+            console.error("Failed to send interactive message:", reason);
+            toast.error(t("sendFailed", { reason }));
+          }
           onUpdateMessage(tempId, { status: "failed" });
           return;
         }
@@ -746,7 +816,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, refreshQuotaEntitlement, t],
   );
 
   const handleStatusChange = useCallback(
@@ -821,9 +891,14 @@ export function MessageThread({
         const payload = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          const reason = payload?.error || `HTTP ${res.status}`;
-          console.error("Failed to send template:", reason);
-          toast.error(t("sendTemplateFailed", { reason }));
+          if (isConversationQuotaExceededPayload(payload)) {
+            toast.error(t("conversationQuotaExceeded"));
+            refreshQuotaEntitlement();
+          } else {
+            const reason = payload?.error || `HTTP ${res.status}`;
+            console.error("Failed to send template:", reason);
+            toast.error(t("sendTemplateFailed", { reason }));
+          }
           onUpdateMessage(tempId, { status: "failed" });
           return;
         }
@@ -836,7 +911,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, refreshQuotaEntitlement, t],
   );
 
   // Build a quick id → Message map so reply quotes can be rendered without
@@ -1296,10 +1371,15 @@ export function MessageThread({
         }}
       />
 
+      {/* Conversation over-limit banner: read/history stays available,
+          composer sends are disabled. */}
+      {quotaBlocked ? <ConversationQuotaBanner /> : null}
+
       {/* Composer */}
       <MessageComposer
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
+        quotaBlocked={quotaBlocked}
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         onSendInteractive={handleSendInteractive}

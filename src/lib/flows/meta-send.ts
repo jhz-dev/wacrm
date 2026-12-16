@@ -11,6 +11,7 @@ import {
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
+  assertEngineConversationSendAllowed,
   persistBotMessage,
   resolveEngineRecipient,
   sendWithPhoneVariants,
@@ -68,6 +69,12 @@ async function engineSendBase(
   const db = supabaseAdmin()
 
   const recipient = await resolveEngineRecipient(db, args)
+
+  await assertEngineConversationSendAllowed(
+    db,
+    args.accountId,
+    args.conversationId,
+  )
 
   const creds = await loadAccountMetaCredentials(db, args.accountId)
 

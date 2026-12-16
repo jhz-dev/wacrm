@@ -67,6 +67,7 @@ function seedAdmin({
   conversationsUsed = 0,
   conversationQuotaRows = [] as Record<string, unknown>[],
   addonPurchases = [] as Record<string, unknown>[],
+  maxConversations = 1000,
 } = {}) {
   const period = currentPeriodKey()
   const usageRows = [
@@ -102,7 +103,7 @@ function seedAdmin({
         name: 'Starter',
         modules: ['crm_ai'],
         max_agents: 2,
-        max_conversations_mo: 1000,
+        max_conversations_mo: maxConversations,
         price_cop_monthly: 90000,
         price_cop_yearly: null,
         ai_conversations_mo: 30,
@@ -252,6 +253,35 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
       ai_quota_paused_period: null,
     }
     h.admin = seedAdmin({
+      maxConversations: 1,
+      conversationQuotaRows: [
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-1',
+          period: currentPeriodKey(),
+          within_quota: false,
+        },
+        {
+          account_id: 'acc-1',
+          conversation_id: 'conv-other',
+          period: currentPeriodKey(),
+          within_quota: true,
+        },
+      ],
+    })
+    const res = await call(POST, { paused: false })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
+    expect(h.updates).toEqual([])
+  })
+
+  it('allows resume of a blocked conversation once an upgrade leaves free capacity', async () => {
+    h.conv = {
+      id: 'conv-1',
+      ai_disable_reason: 'handoff',
+      ai_quota_paused_period: null,
+    }
+    h.admin = seedAdmin({
       conversationQuotaRows: [
         {
           account_id: 'acc-1',
@@ -262,9 +292,8 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
       ],
     })
     const res = await call(POST, { paused: false })
-    expect(res.status).toBe(409)
-    expect(res.body.error).toBe(enMessages.Api.ai.quotaResumeBlocked)
-    expect(h.updates).toEqual([])
+    expect(res.status).toBe(200)
+    expect(h.updates).toHaveLength(1)
   })
 
   it('allows resume when the conversation row is within the monthly conversation quota', async () => {

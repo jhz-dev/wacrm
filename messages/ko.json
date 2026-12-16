@@ -547,7 +547,8 @@
       "assigneeNoLongerMember": "해당 팀원은 더 이상 이 계정의 멤버가 아닙니다",
       "networkError": "네트워크 오류",
       "documentFallback": "문서",
-      "you": "나"
+      "you": "나",
+      "conversationQuotaExceeded": "대화 한도에 도달해 메시지를 보내지 못했습니다. 플랜을 업그레이드하거나 다음 달까지 기다리세요."
     },
     "sessionTimer": {
       "expired": "만료됨",
@@ -599,7 +600,11 @@
         "document": "문서",
         "audio": "오디오"
       },
-      "uploadFailed": "업로드에 실패했습니다."
+      "uploadFailed": "업로드에 실패했습니다.",
+      "conversationQuotaBlockedTitle": "월간 대화 한도에 도달했습니다",
+      "conversationQuotaBlockedBody": "요금제의 월간 WhatsApp 대화 한도에 도달했습니다. 메시지는 계속 받을 수 있지만, 업그레이드하거나 다음 달이 될 때까지 Chatteo에서 새 대화에 답장할 수 없습니다. 이번 달에 이미 집계된 대화는 계속 작동합니다. WhatsApp Business에서 답장할 수도 있습니다.",
+      "conversationQuotaCta": "플랜 업그레이드",
+      "conversationQuotaPlaceholder": "다음 달까지 새 대화에 답장할 수 없습니다"
     },
     "bubble": {
       "photo": "사진",
@@ -692,7 +697,8 @@
       "sending": "템플릿 전송 중…",
       "sent": "템플릿 \"{name}\" 전송됨",
       "sendFailed": "템플릿을 보낼 수 없습니다: {reason}",
-      "networkError": "네트워크 오류"
+      "networkError": "네트워크 오류",
+      "conversationQuotaExceeded": "대화 한도에 도달해 업그레이드하거나 다음 달이 될 때까지 새 WhatsApp 대화를 시작할 수 없습니다."
     },
     "sidebar": {
       "contactInfo": "연락처 정보",
@@ -2633,7 +2639,7 @@
     "aiQuotaTitle": "AI 응답 할당량에 도달했습니다",
     "aiQuotaBody": "AI 에이전트가 이번 달 할당량에 도달해 자동 응답을 중단했습니다. AI 패키지를 구매하거나 에이전트 → 사용량에서 사용량을 확인할 수 있습니다. 할당량은 다음 달 1일에 갱신됩니다.",
     "conversationQuotaTitle": "대화 한도에 도달했습니다",
-    "conversationQuotaBody": "요금제의 월간 대화 한도에 도달했습니다. 새 대화는 다음 달까지 AI 자동 응답을 받지 못하며, 받은편지함은 정상적으로 계속 작동합니다. 청구에서 사용량을 확인하세요.",
+    "conversationQuotaBody": "요금제의 월간 WhatsApp 대화 한도에 도달했습니다. 메시지는 계속 받을 수 있지만, 업그레이드하거나 다음 달이 될 때까지 Chatteo에서 새 대화에 답장할 수 없습니다. 이번 달에 이미 집계된 대화는 계속 작동합니다.",
     "ctaBuyPack": "AI 패키지 구매"
   },
   "Agents": {
@@ -3203,7 +3209,7 @@
     "ai": {
       "pausedRequired": "paused(불리언)는 필수입니다",
       "updateConversationFailed": "대화를 업데이트하지 못했습니다",
-      "quotaResumeBlocked": "어시스턴트가 이번 달 응답 또는 대화 한도에 도달했습니다. AI 패키지를 구매하거나 직접 답장하거나 다음 달까지 기다릴 수 있습니다.",
+      "quotaResumeBlocked": "어시스턴트가 이번 달 응답 또는 대화 한도에 도달했습니다. AI 패키지를 구매하거나 요금제를 업그레이드하거나 다음 달까지 기다릴 수 있습니다. 대화 한도를 초과한 대화에서는 메시지를 받을 수 있지만 Chatteo에서 답장할 수 없습니다.",
       "loadConfigFailed": "AI 설정을 불러오지 못했습니다",
       "providerInvalid": "제공자는 \"openai\", \"anthropic\" 또는 \"openai_compatible\"이어야 합니다",
       "aiModeInvalid": "ai_mode는 \"platform\" 또는 \"byok\"이어야 합니다",
@@ -3337,7 +3343,8 @@
     "send": {
       "idsRequired": "conversation_id 또는 contact_id와 message_type이 필요합니다",
       "contactNotFound": "연락처를 찾을 수 없습니다",
-      "openConversationFailed": "이 연락처와 대화를 열지 못했습니다"
+      "openConversationFailed": "이 연락처와 대화를 열지 못했습니다",
+      "conversationQuotaExceeded": "월간 WhatsApp 대화 한도에 도달했습니다. 메시지는 계속 받을 수 있지만, 다음 달이 되거나 요금제를 업그레이드할 때까지 Chatteo에서 새 대화에 답장할 수 없습니다. 이번 달에 이미 집계된 대화는 계속 작동합니다."
     },
     "templates": {
       "invalidId": "잘못된 템플릿 ID입니다.",
@@ -3381,7 +3388,8 @@
         "noSubscription": "Free로 변경할 활성 구독이 없습니다.",
         "alreadyFree": "계정이 이미 Free 플랜입니다.",
         "failed": "Free 전환을 예약하지 못했습니다."
-      }
+      },
+      "conversationIdRequired": "conversation_id가 필요합니다"
     },
     "scheduling": {
       "invalidBody": "요청 본문이 올바른 JSON이 아닙니다.",
@@ -3600,7 +3608,7 @@
       "cancelScheduled": "현재 기간이 끝나면 플랜이 취소됩니다.",
       "usageTitle": "이번 달 사용량",
       "usageEmpty": "이번 달에는 아직 사용 기록이 없습니다.",
-      "conversationQuotaReached": "월간 한도에 도달했습니다. 다음 달까지 새 대화에 대한 AI 자동 응답이 일시 중지됩니다. 받은편지함은 계속 사용할 수 있습니다.",
+      "conversationQuotaReached": "월간 한도에 도달했습니다. 수신 메시지는 계속 받지만 업그레이드하거나 다음 달(UTC)이 될 때까지 Chatteo에서 새 대화에 답장할 수 없습니다. 이번 달에 이미 집계된 대화는 계속 작동합니다.",
       "ofLimit": "/ {max}",
       "unlimited": "무제한",
       "invoicesTitle": "청구서 내역",
@@ -3661,7 +3669,9 @@
       "downgradeCanceledToast": "Free 전환이 취소되었습니다.",
       "downgradeScheduledToast": "Free 전환이 예약되었습니다.",
       "downgradeFailed": "Free 전환을 예약하지 못했습니다.",
-      "cancel": "취소"
+      "cancel": "취소",
+      "conversationQuotaWindowNote": "해당 달력 월(UTC, 1일에 초기화)에 고객이 보낸 메시지가 있는 서로 다른 대화를 셉니다.",
+      "conversationQuotaCta": "플랜 업그레이드"
     },
     "checkoutErrors": {
       "planNotFound": "선택한 플랜이 존재하지 않거나 사용할 수 없습니다.",

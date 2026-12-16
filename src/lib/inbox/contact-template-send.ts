@@ -22,7 +22,7 @@ export function contactTemplateSendBody(
 
 export type ContactTemplateSendResult =
   | { ok: true; conversationId: string | null }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; code?: string };
 
 export async function sendContactTemplate(
   contactId: string,
@@ -37,7 +37,12 @@ export async function sendContactTemplate(
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    return { ok: false, reason: payload?.error || `HTTP ${res.status}` };
+    const code = typeof payload?.code === "string" ? payload.code : undefined;
+    return {
+      ok: false,
+      reason: payload?.error || `HTTP ${res.status}`,
+      ...(code ? { code } : {}),
+    };
   }
   const conversationId =
     typeof payload?.conversation_id === "string" ? payload.conversation_id : null;

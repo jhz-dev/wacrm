@@ -87,6 +87,7 @@ export type DianSendWhatsappFn = (
     mediaUrl?: string | null;
     filename?: string | null;
     senderId?: string | null;
+    bypassConversationQuota?: boolean;
   },
 ) => Promise<SendMessageResult>;
 
@@ -689,6 +690,9 @@ async function processWhatsappDelivery(
       mediaUrl: signedUrl,
       filename: buildDeliveryFilename(invoice, "pdf"),
       contentText: buildWhatsappCaption(invoice),
+      // Transactional DIAN invoice delivery: exempt from the
+      // conversation over-limit block (server-side allowlist).
+      bypassConversationQuota: true,
     });
   } catch (err) {
     const mapped = mapWhatsappFailure(err);

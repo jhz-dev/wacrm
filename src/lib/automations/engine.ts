@@ -22,6 +22,7 @@ import { supabaseAdmin } from './admin-client'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
+import { ConversationQuotaExceededError } from '@/lib/billing/conversation-quota'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
@@ -696,7 +697,14 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
         detail,
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      // A conversation over-limit denial is terminal for this run: mark
+      // the step/log failed with the stable code and break (no retry).
+      const msg =
+        err instanceof ConversationQuotaExceededError
+          ? 'conversation_quota_exceeded'
+          : err instanceof Error
+            ? err.message
+            : String(err)
       results.push({
         step_id: step.id,
         step_type: step.step_type,

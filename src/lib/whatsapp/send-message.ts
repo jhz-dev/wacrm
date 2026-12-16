@@ -42,6 +42,10 @@ import {
 } from '@/lib/whatsapp/phone-utils';
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import { applyPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync';
+import {
+  assertConversationSendAllowed,
+  ConversationQuotaExceededError,
+} from '@/lib/billing/conversation-quota';
 import type { MessageTemplate } from '@/types';
 import {
   resolveTemplateRow,
@@ -90,6 +94,11 @@ export interface SendMessageParams {
   interactivePayload?: InteractiveMessagePayload | null;
   replyToMessageId?: string | null;
   senderId?: string | null;
+  /**
+   * Exención transaccional server-side (scheduling, confirmación de
+   * pago Wompi, entrega DIAN). Nunca proviene de un body HTTP.
+   */
+  bypassConversationQuota?: boolean;
 }
 
 export interface SendMessageResult {
@@ -234,6 +243,25 @@ export async function sendMessageToConversation(
 
   if (convError || !conversation) {
     throw new SendMessageError('not_found', 'Conversation not found', 404);
+  }
+
+  // Conversation over-limit gate: new conversations past the plan's
+  // monthly quota cannot send outbound from Chatteo. Runs before the
+  // contact lookup / Meta call / message insert. Exempt callers pass
+  // `bypassConversationQuota` server-side only.
+  try {
+    await assertConversationSendAllowed(db, accountId, conversationId, {
+      bypass: params.bypassConversationQuota === true,
+    });
+  } catch (err) {
+    if (err instanceof ConversationQuotaExceededError) {
+      throw new SendMessageError(
+        'conversation_quota_exceeded',
+        err.message,
+        403
+      );
+    }
+    throw err;
   }
 
   const contact = conversation.contact;
