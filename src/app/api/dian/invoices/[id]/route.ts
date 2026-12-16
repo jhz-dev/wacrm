@@ -15,6 +15,7 @@ import {
   parseJsonBody,
   requireDianContext,
 } from "@/lib/dian/api";
+import { getDianConfig } from "@/lib/dian/config";
 import {
   deleteInvoiceDraft,
   getInvoiceDetail,
@@ -46,13 +47,33 @@ export async function GET(_request: Request, { params }: Params) {
     if (limited) return limited;
     const { id } = await params;
     if (!isUuid(id)) return dianCodeResponse("not_found");
-    const detail = await getInvoiceDetail(
-      supabaseAdmin(),
-      ctx.accountId,
-      id,
-    );
+    const db = supabaseAdmin();
+    const detail = await getInvoiceDetail(db, ctx.accountId, id);
     if (!detail) return dianCodeResponse("invoice_not_found");
-    return NextResponse.json(detail);
+    // Additive config summary for the confirm preview (masked, non-secret
+    // fields only). GET /api/dian/config stays admin-only.
+    let configSummary: {
+      status: string;
+      environment: string;
+      legalName: string | null;
+      nit: string | null;
+      dv: string | null;
+    } | null = null;
+    try {
+      const config = await getDianConfig(db, ctx.accountId);
+      if (config) {
+        configSummary = {
+          status: config.status,
+          environment: config.environment,
+          legalName: config.legalName,
+          nit: config.nit,
+          dv: config.dv,
+        };
+      }
+    } catch {
+      configSummary = null;
+    }
+    return NextResponse.json({ ...detail, config: configSummary });
   } catch (err) {
     return dianErrorResponse(err);
   }
