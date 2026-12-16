@@ -117,6 +117,9 @@ export async function POST(request: Request) {
         provider: turn.provider,
         model: turn.model,
         usage: turn.usage,
+        source: turn.source,
+        providerUsed: turn.providerName,
+        fallbackUsed: turn.fallbackUsed,
       })
     } catch (logErr) {
       console.error('[ai/draft] usage log skipped:', logErr)

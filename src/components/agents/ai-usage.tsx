@@ -76,33 +76,108 @@ export interface AiQuotaInfo {
   };
 }
 
+export interface UsageTotals {
+  calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  cost_cop: number;
+  fallback_calls: number;
+}
+
+export interface UsageByModelRow {
+  model: string;
+  provider: string;
+  provider_used: string | null;
+  calls: number;
+  tokens: number;
+  cost_usd: number;
+  cost_cop: number;
+  fallback_calls: number;
+}
+
 interface UsageResponse {
   window_days: number;
   truncated: boolean;
   quota?: AiQuotaInfo | null;
-  totals: {
-    calls: number;
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  };
+  totals: UsageTotals;
   by_mode: {
     auto_reply: { calls: number; tokens: number };
     draft: { calls: number; tokens: number };
   };
-  by_model: {
-    model: string;
-    provider: string;
-    calls: number;
-    tokens: number;
-  }[];
+  by_model: UsageByModelRow[];
   daily: { date: string; tokens: number; calls: number }[];
+}
+
+function formatCostUsd(value: number, locale: string): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: safe > 0 && safe < 0.01 ? 6 : 4,
+    }).format(safe);
+  } catch {
+    return `USD ${safe.toFixed(4)}`;
+  }
+}
+
+function formatCostCop(value: number, locale: string): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: 'COP',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: safe > 0 && safe < 100 ? 2 : 0,
+    }).format(safe);
+  } catch {
+    return `COP ${safe.toFixed(2)}`;
+  }
+}
+
+/**
+ * Estimated cost + fallback summary for the selected usage window.
+ * Hidden for legacy accounts with no cost/fallback data. Exported for
+ * static render tests.
+ */
+export function UsageCostSummary({ totals }: { totals: UsageTotals }) {
+  const t = useTranslations('Agents.usage');
+  const locale = useLocale();
+  const costUsd = Number(totals.cost_usd) || 0;
+  const costCop = Number(totals.cost_cop) || 0;
+  const fallbackCalls = totals.fallback_calls ?? 0;
+  const hasCost = costUsd > 0 || costCop > 0;
+  if (!hasCost && fallbackCalls <= 0) return null;
+
+  return (
+    <div className="rounded-md border border-border p-3">
+      {hasCost && (
+        <>
+          <p className="text-xs text-muted-foreground">{t('estimatedCost')}</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+            {formatCostCop(costCop, locale)} · {formatCostUsd(costUsd, locale)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {t('estimatedCostHint')}
+          </p>
+        </>
+      )}
+      {fallbackCalls > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t('fallbackCalls', { count: fallbackCalls })}
+        </p>
+      )}
+    </div>
+  );
 }
 
 const WINDOWS = [7, 30, 90] as const;
 
 /**
- * Token-spend dashboard for the account's BYO key. Admin-only (spend is
+ * Token-spend dashboard for platform/BYOK AI usage. Admin-only (spend is
  * billing-class), mirroring the `ai_usage_log` SELECT policy and the
  * `GET /api/ai/usage` route. Renders nothing for non-admins.
  */
@@ -223,6 +298,8 @@ export function AiUsageCard() {
               />
             </div>
 
+            <UsageCostSummary totals={data.totals} />
+
             <div>
               <p className="mb-2 text-xs font-medium text-muted-foreground">
                 {t('tokensPerDay')}
@@ -245,25 +322,45 @@ export function AiUsageCard() {
                   {t('byModel')}
                 </p>
                 <ul className="divide-y divide-border rounded-md border border-border">
-                  {data.by_model.map((m) => (
-                    <li
-                      key={`${m.provider}:${m.model}`}
-                      className="flex items-center justify-between px-3 py-2 text-sm"
-                    >
-                      <span className="min-w-0 truncate">
-                        <span className="text-foreground">{m.model}</span>{' '}
-                        <span className="text-xs text-muted-foreground">
-                          ({m.provider})
+                  {data.by_model.map((m) => {
+                    const modelCostUsd = Number(m.cost_usd) || 0;
+                    const modelCostCop = Number(m.cost_cop) || 0;
+                    const hasModelCost = modelCostUsd > 0 || modelCostCop > 0;
+                    return (
+                      <li
+                        key={`${m.provider}:${m.model}:${m.provider_used ?? ''}`}
+                        className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="text-foreground">{m.model}</span>{' '}
+                          <span className="text-xs text-muted-foreground">
+                            ({m.provider_used ?? m.provider})
+                          </span>
                         </span>
-                      </span>
-                      <span className="flex-shrink-0 tabular-nums text-muted-foreground">
-                        {t('modelCalls', {
-                          tokens: formatCompactNumber(m.tokens),
-                          count: m.calls,
-                        })}
-                      </span>
-                    </li>
-                  ))}
+                        <span className="flex flex-shrink-0 flex-col items-end gap-0.5 text-right tabular-nums text-muted-foreground">
+                          <span>
+                            {t('modelCalls', {
+                              tokens: formatCompactNumber(m.tokens),
+                              count: m.calls,
+                            })}
+                          </span>
+                          {hasModelCost && (
+                            <span className="text-[11px]">
+                              {t('modelCost', {
+                                costCop: formatCostCop(modelCostCop, locale),
+                                costUsd: formatCostUsd(modelCostUsd, locale),
+                              })}
+                            </span>
+                          )}
+                          {(m.fallback_calls ?? 0) > 0 && (
+                            <span className="text-[11px]">
+                              {t('fallbackCalls', { count: m.fallback_calls })}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}

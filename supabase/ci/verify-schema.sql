@@ -841,6 +841,71 @@ BEGIN
       'redeem_invitation is missing ai_addon_purchases in the data guard — migration 094 did not apply';
   END IF;
 
+  -- 095: attribution/cost columns on ai_usage_log + legacy KB invalidation.
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_usage_log'
+      AND column_name IN (
+        'source',
+        'provider_used',
+        'fallback_used',
+        'cost_usd',
+        'cost_cop',
+        'usd_cop_rate'
+      )
+  ) <> 6 THEN
+    RAISE EXCEPTION
+      'ai_usage_log attribution/cost columns are missing — migration 095 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ai_usage_log'
+      AND column_name = 'fallback_used'
+      AND is_nullable = 'NO'
+      AND column_default LIKE '%false%'
+  ) THEN
+    RAISE EXCEPTION
+      'ai_usage_log.fallback_used must be NOT NULL DEFAULT false — migration 095 did not apply';
+  END IF;
+  IF pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_usage_log_source_check')
+     ) NOT LIKE '%platform%'
+     OR pg_get_constraintdef(
+       (SELECT oid FROM pg_constraint
+        WHERE conname = 'ai_usage_log_source_check')
+     ) NOT LIKE '%byok%' THEN
+    RAISE EXCEPTION
+      'ai_usage_log_source_check does not allow platform/byok — migration 095 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.ai_knowledge_documents
+    WHERE embedding_model = 'qwen3-embedding'
+       OR (
+         embedding_dims = 4096
+         AND embedding_model IS DISTINCT FROM 'text-embedding-3-small'
+       )
+  ) THEN
+    RAISE EXCEPTION
+      'legacy qwen3-embedding documents are still marked embedded — migration 095 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM public.ai_knowledge_chunks c
+    JOIN public.ai_knowledge_documents d ON d.id = c.document_id
+    WHERE c.embedding IS NOT NULL
+      AND (
+        d.embedding_model = 'qwen3-embedding'
+        OR (
+          d.embedding_dims = 4096
+          AND d.embedding_model IS DISTINCT FROM 'text-embedding-3-small'
+        )
+      )
+  ) THEN
+    RAISE EXCEPTION
+      'legacy qwen3-embedding chunks still have embeddings — migration 095 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

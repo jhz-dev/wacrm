@@ -4,7 +4,12 @@ import { NextIntlClientProvider } from 'next-intl'
 import { describe, expect, it } from 'vitest'
 
 import enMessages from '../../../messages/en.json'
-import { AiQuotaPanel, type AiQuotaInfo } from './ai-usage'
+import {
+  AiQuotaPanel,
+  UsageCostSummary,
+  type AiQuotaInfo,
+  type UsageTotals,
+} from './ai-usage'
 
 function renderQuota(
   quota: AiQuotaInfo | null,
@@ -261,5 +266,45 @@ describe('AiQuotaPanel', () => {
       true,
     )
     expect(business).not.toContain(enMessages.Agents.usage.buyPackCta)
+  })
+})
+
+function renderCost(totals: UsageTotals): string {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
+      <UsageCostSummary totals={totals} />
+    </NextIntlClientProvider>,
+  )
+}
+
+describe('UsageCostSummary', () => {
+  const base: UsageTotals = {
+    calls: 2,
+    prompt_tokens: 100,
+    completion_tokens: 50,
+    total_tokens: 150,
+    cost_usd: 0.00045,
+    cost_cop: 1.58,
+    fallback_calls: 0,
+  }
+
+  it('renders estimated COP + USD cost and the non-invoice hint', () => {
+    const html = renderCost(base)
+    expect(html).toContain(enMessages.Agents.usage.estimatedCost)
+    expect(html).toContain(enMessages.Agents.usage.estimatedCostHint)
+    expect(html).toContain('COP')
+    expect(html).toContain('$0.00045')
+  })
+
+  it('renders fallback call count when fallbacks happened', () => {
+    const html = renderCost({ ...base, fallback_calls: 3 })
+    expect(html).toContain('3 fallback calls')
+    expect(renderCost({ ...base, fallback_calls: 1 })).toContain('1 fallback call')
+  })
+
+  it('renders nothing for legacy totals without cost or fallbacks', () => {
+    expect(
+      renderCost({ ...base, cost_usd: 0, cost_cop: 0, fallback_calls: 0 }),
+    ).toBe('')
   })
 })

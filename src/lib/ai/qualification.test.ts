@@ -532,6 +532,10 @@ describe('qualifyLead — gate de frecuencia/cambio + budget + tracking (FIX 1)'
       handoff: false,
       usage,
       modelUsed: 'gpt-qualification-model',
+      providerUsed: 'anthropic',
+      providerNameUsed: 'mistral',
+      sourceUsed: 'platform',
+      fallbackUsed: true,
     })
     const { db } = makeDb()
     await qualifyLead({
@@ -547,9 +551,12 @@ describe('qualifyLead — gate de frecuencia/cambio + budget + tracking (FIX 1)'
         accountId: 'acct-1',
         conversationId: 'conv-1',
         mode: 'auto_reply',
-        provider: 'openai',
+        provider: 'anthropic',
         model: 'gpt-qualification-model',
         usage,
+        source: 'platform',
+        providerUsed: 'mistral',
+        fallbackUsed: true,
       }),
     )
     expect(h.incrementUsage).toHaveBeenCalledWith(db, 'acct-1', 'ai_messages')
