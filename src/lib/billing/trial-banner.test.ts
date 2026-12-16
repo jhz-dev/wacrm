@@ -33,6 +33,9 @@ function sub(
     currentPeriodEnd: "2027-01-13T12:00:00Z",
     cancelAtPeriodEnd: false,
     paymentProvider: "wompi",
+    seats: 5,
+    pendingPlanId: null,
+    pendingPlanAt: null,
     plan: {
       id: "pro",
       name: "Pro",

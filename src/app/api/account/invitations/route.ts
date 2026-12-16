@@ -19,8 +19,9 @@
 
 import { NextResponse } from "next/server";
 
+import type { PostgrestError } from "@supabase/supabase-js";
+
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
-import { getCurrentSubscription } from "@/lib/billing/subscription";
 import {
   clampExpiryDays,
   generateInviteToken,
@@ -197,46 +198,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // ------------------------------------------------------------
-    // Techo de asientos del plan (T2.6): `max_agents` del plan vivo
-    // (Starter = 2, Pro/Business sin límite). El invitado de hoy es
-    // el miembro de mañana, así que comparamos contra el COUNT de
-    // perfiles actuales. Cuentas legacy SIN suscripción no tienen
-    // techo: la capa comercial no puede romper usuarios existentes.
-    // Chequeo best-effort en el borde — el conteo real de miembros
-    // también lo respalda el flujo de redeem (una invitación no
-    // canjeada no consume asiento).
-    // ------------------------------------------------------------
-    const sub = await getCurrentSubscription(ctx.accountId);
-    const maxAgents = sub?.plan?.maxAgents ?? null;
-    if (maxAgents != null) {
-      const { count, error: countError } = await ctx.supabase
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("account_id", ctx.accountId);
-      if (countError) {
-        console.error(
-          "[POST /api/account/invitations] member count error:",
-          countError,
-        );
-        return NextResponse.json(
-          { error: t('account.invitations.createFailed') },
-          { status: 500 },
-        );
-      }
-      if ((count ?? 0) >= maxAgents) {
-        return NextResponse.json(
-          {
-            error: t('account.invitations.seatLimit', {
-              plan: sub?.plan?.name ?? "",
-              max: maxAgents,
-            }),
-          },
-          { status: 403 },
-        );
-      }
-    }
-
     const expiresInDaysRaw = body?.expiresInDays;
     // `clampExpiryDays` tolerates undefined / NaN / negatives by
     // collapsing to the safe default, so we just pass the raw
@@ -260,21 +221,72 @@ export async function POST(request: Request) {
 
     const { token, hash } = generateInviteToken();
 
-    const { data, error } = await ctx.supabase
-      .from("account_invitations")
-      .insert({
-        account_id: ctx.accountId,
-        token_hash: hash,
-        role,
-        created_by_user_id: ctx.userId,
-        label,
-        expires_at: expiresAt.toISOString(),
-      })
-      .select("id, role, label, expires_at, created_at")
-      .single();
+    // La RPC `create_account_invitation` (107) reserva el asiento de
+    // forma atómica (lock de la cuenta + conteo de perfiles e
+    // invitaciones pendientes vigentes). Cuentas legacy sin suscripción
+    // viva no tienen techo (seat_limit NULL).
+    const { data, error } = await ctx.supabase.rpc(
+      "create_account_invitation",
+      {
+        p_role: role,
+        p_label: label,
+        p_expires_at: expiresAt.toISOString(),
+        p_token_hash: hash,
+      },
+    );
 
-    if (error || !data) {
-      console.error("[POST /api/account/invitations] insert error:", error);
+    if (error) {
+      const rpcErr = error as PostgrestError;
+      if (rpcErr.code === "P0001" && rpcErr.message.includes("seat_limit_reached")) {
+        let limit = 0;
+        let used = 0;
+        let planName = "";
+        try {
+          const detail = JSON.parse(rpcErr.details ?? "{}") as Record<
+            string,
+            unknown
+          >;
+          limit = Number(detail.limit ?? 0);
+          used = Number(detail.used ?? 0);
+          planName = typeof detail.plan === "string" ? detail.plan : "";
+        } catch {
+          // detail opcional: el copy genérico sigue siendo claro.
+        }
+        void used;
+        return NextResponse.json(
+          {
+            error: t("account.invitations.seatLimit", {
+              plan: planName,
+              max: limit,
+            }),
+          },
+          { status: 403 },
+        );
+      }
+      if (rpcErr.code === "42501") {
+        return NextResponse.json({ error: rpcErr.message }, { status: 403 });
+      }
+      if (rpcErr.code === "22023") {
+        return NextResponse.json(
+          { error: t("account.invitations.createFailed") },
+          { status: 400 },
+        );
+      }
+      console.error("[POST /api/account/invitations] rpc error:", error);
+      return NextResponse.json(
+        { error: t('account.invitations.createFailed') },
+        { status: 500 },
+      );
+    }
+
+    const invitation = (Array.isArray(data) ? data[0] : data) as {
+      id: string;
+      role: string;
+      label: string | null;
+      expires_at: string;
+      created_at: string;
+    } | null;
+    if (!invitation) {
       return NextResponse.json(
         { error: t('account.invitations.createFailed') },
         { status: 500 },
@@ -283,7 +295,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        invitation: data,
+        invitation,
         // Plaintext payload — visible to the admin exactly once.
         token,
         url: inviteUrl(token, getBaseUrl(request)),

@@ -28,6 +28,7 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | --- | --- | --- |
 | Schema + RPCs + seed de planes | `supabase/migrations/073_billing_saas.sql` | `plans`, `subscriptions`, `usage_counters`, `billing_invoices`, `wompi_events` |
 | Catálogo comercial vigente (106) | `supabase/migrations/106_pricing_free_seats.sql` | columnas de catálogo, seed Free/Starter/Pro/Business híbrido, `start_trial`, `account_allows_byok`, `billing_invoices.plan_id` |
+| Asientos + downgrade Free (107) | `supabase/migrations/107_seat_management.sql` | `seats` en subscriptions/checkout_sessions/billing_invoices, `pending_plan_id/at`, RPCs atómicas de invitación/canje/asientos/estado y downgrade |
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
@@ -73,10 +74,77 @@ Seed vigente (migración 106, expand-only/idempotente):
 | `pro` | 150.000 | 1.500.000 | + `scheduling` | 5 | 500 | 100 | 10 | 20 días | no | sí |
 | `business` | 249.000 | 2.490.000 | todos | 2 incluidos + extra $69.000/mes ($690.000/año) | ilimitado | ilimitado fair-use (10.000 resp/mes) | 1–50 (default 10) | 20 días | sí | no |
 
-Business es híbrido: el precio base incluye `included_seats = 2`; los
-asientos adicionales se cobran a `extra_seat_price_cop_monthly/yearly`. La
-venta/facturación real de asientos y el enforcement de invitaciones llegan con
-`seat-management` (107); en este slice el checkout cobra una unidad base.
+Business es híbrido: el precio base ($249.000/mes · $2.490.000/año) incluye
+`included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($690.000/año).
+La venta, facturación y enforcement de asientos viven desde la migración 107:
+`subscriptions.seats` guarda el total asignado (mínimo 2, máximo 100),
+`checkout_sessions.seats` conserva la cantidad en el resume 3DS y
+`billing_invoices.seats` es el snapshot de facturación/auditoría.
+
+### Asientos y downgrade a Free (107)
+
+**Cupo efectivo (`account_seat_limit`)**: cuenta legacy sin suscripción viva
+(`trialing`/`active`/`past_due`) → `NULL` (ilimitado, no rompe usuarios
+existentes); plan con `max_agents NOT NULL` → `max_agents` (Free 1, Starter 2,
+Pro 5); Business (`max_agents IS NULL`) → `GREATEST(seats, included_seats, 1)`.
+
+**Ocupación** = perfiles de la cuenta (el owner siempre cuenta y no se puede
+quitar) + invitaciones pendientes vigentes (`accepted_at IS NULL AND
+expires_at > now()`). Expirar/revocar una invitación o quitar a un miembro
+libera el asiento de forma dinámica.
+
+**RPCs atómicas (`SECURITY DEFINER`, `search_path = public`)**:
+- `create_account_invitation(role, label, expires_at, token_hash)` — admin+;
+  toma `accounts ... FOR UPDATE`, cuenta miembros + pendientes vigentes y si
+  `used >= seat_limit` lanza `P0001 seat_limit_reached` con
+  `DETAIL {limit, used, plan}`. Es la única vía de `POST /api/account/invitations`.
+- `redeem_invitation(token_hash)` — redeclarada desde 104 conservando todo el
+  data-guard (`lead_qualifications`, DIAN, parser, etc.); toma lock de la
+  cuenta destino y revalida asientos excluyendo la propia invitación antes de
+  mover el perfil. Sin cupo → `P0001 seat_limit_reached` y la invitación NO
+  queda aceptada (rollback total).
+- `account_seat_state(target_account_id DEFAULT NULL)` — miembro de la cuenta
+  o `service_role`; alimenta `GET /api/account/seats` y la UI de Miembros.
+- `set_business_seats(seats)` — admin+; solo Business con suscripción
+  `active` o `trialing` vigente; valida `included_seats <= seats <= 100` y
+  `seats >= ocupación` (`seats_below_usage` / `seats_below_included` /
+  `not_per_seat_plan` / `seat_change_not_allowed`). Durante trial el cambio es
+  gratis. En activo: aumentar aplica al instante y se cobra completo en la
+  próxima renovación; reducir aplica al instante sin reembolso.
+- `account_seat_limit(uuid)` — helper interno, EXECUTE solo `service_role`.
+
+**Billing por asientos**: `checkoutAmountCop` (y el cálculo en
+`runCheckout`/renovaciones) = precio base del plan + `max(seats - included_seats,
+0) × extra_seat_price_cop_{monthly,yearly}`. El checkout Business normaliza
+asientos (default/min 2, max 100) y exige `seats >= ocupación actual` (400 si
+no alcanza). `PATCH /api/billing/seats` expone `set_business_seats` (admin+);
+`GET /api/account/seats` expone el estado (cualquier miembro). El webhook de
+Wompi activa con `billing_invoices.seats` (snapshot, sirve también para PSE
+pendiente) y las renovaciones facturan `subscriptions.seats`. Sin prorrateo ni
+reembolsos v1.
+
+**Downgrade pago/trial → Free (107)**:
+- `POST /api/billing/downgrade` — **solo owner**; agenda `pending_plan_id =
+  'free'` y `pending_plan_at` = fin del período actual (o `trial_ends_at` si
+  está en trial; si el período ya venció, `now()`). No aplica en el instante.
+  `DELETE /api/billing/downgrade` cancela el downgrade programado.
+- El cron de renovaciones aplica el downgrade al vencer (`apply_scheduled_downgrade`,
+  `service_role` only) ANTES de cobrar/dunning: pasa la suscripción a
+  `plan_id = 'free'`, `status = 'active'`, período rodante de 1 mes, `seats =
+  1`, `trial_ends_at = NULL`, limpia `pending_plan_*` y
+  `gateway_source_token`, anula invoices `open` del plan anterior (un PSE
+  tardío no debe reactivar el plan pago) y elimina invitaciones no aceptadas.
+- **Conservación**: el owner (`accounts.owner_user_id`) mantiene cuenta, rol,
+  datos, conversaciones y acceso. Los demás miembros se desvinculan con
+  `detach_member_to_personal_account` (reciben una cuenta personal nueva y
+  pierden acceso a la original); **no se borra `auth.users`** ni datos de la
+  cuenta. Aplica igual desde trial o desde plan pago.
+
+**Backfill de Business existentes**: al aplicar 107, las suscripciones Business
+vivas con `seats = 1` se backfillean a `GREATEST(included_seats, ocupación
+actual)`; las fijas a `max_agents`. Esas cuentas pagarán esos asientos desde la
+próxima renovación — comunicar antes de desplegar y revisar cuentas con
+ocupación > 2.
 
 Los días de trial salen de `plans.trial_days` (usado por `start_trial()` en
 106) y están espejados en `TRIAL_DAYS` (`src/lib/billing/plans.ts`,
@@ -94,6 +162,8 @@ quedan como historia: 106 es la fuente vigente.
 | `trial_ends_at` | TIMESTAMPTZ | nullable |
 | `current_period_start` / `current_period_end` | TIMESTAMPTZ | el ciclo que el cron factura |
 | `cancel_at_period_end` | BOOLEAN | cancelación programada |
+| `seats` | INTEGER NOT NULL DEFAULT 1 | total de asientos (Business híbrido; mínimo 2, CHECK >= 1; 107) |
+| `pending_plan_id` / `pending_plan_at` | TEXT FK → `plans` / TIMESTAMPTZ | downgrade programado (Free al fin del período/trial; 107) |
 | `payment_provider` | TEXT | default `wompi` (multi-pasarela desde el día 1) |
 | `gateway_customer_id` | TEXT | email usado en el gateway (fuentes de pago) |
 | `gateway_source_token` | TEXT | fuente tokenizada; **sin esto no hay cobro automático** |
@@ -132,6 +202,7 @@ cliente final (eso es el módulo M2).
 | `plan_id` | TEXT FK → `plans` | nullable; plan destino de la invoice (fix upgrades, incluido PSE pendiente; 106) |
 | `number` | TEXT UNIQUE | clave de reconciliación con el webhook (ver [numeración](#numeración-de-facturas)) |
 | `amount_cop` | INTEGER | pesos |
+| `seats` | INTEGER NOT NULL DEFAULT 1 | snapshot de asientos facturados (107) |
 | `status` | TEXT | `open` \| `paid` \| `void` \| `failed` (app-managed, sin CHECK) |
 | `period_start` / `period_end` / `due_date` | DATE | |
 | `gateway_payment_link_id` | TEXT | reservada |
@@ -151,9 +222,10 @@ Ledger de idempotencia y auditoría del webhook: `event_id` (PK), `event`,
 ### `checkout_sessions` (064)
 
 Estado transitorio del desafío 3DS: `account_id`, `plan_id`,
-`payment_source_id` (la fuente PENDING del gateway), `status`
-(`pending` \| `completed`), `expires_at` (1 hora). Existe para que el resume de
-3DS no acepte nunca un id de fuente que venga del body del cliente.
+`payment_source_id` (la fuente PENDING del gateway), `seats` (asientos
+elegidos en Business; 107), `status` (`pending` \| `completed`), `expires_at`
+(1 hora). Existe para que el resume de 3DS no acepte nunca un id de fuente que
+venga del body del cliente y conserve la cantidad de asientos cobrada.
 
 ### Las tablas BYOA
 
@@ -328,7 +400,11 @@ cargo recurrente lo inicia el comercio con `POST /transactions` +
 
 0. **planes `is_free` se ignoran por completo** (no pasan a `past_due`, no
    generan invoice, cobro ni notificación).
-1. trials vencidos → `past_due` + notificación.
+0b. **downgrade programado a Free** (`pending_plan_id = 'free'` con
+   `pending_plan_at <= now`): se aplica vía `apply_scheduled_downgrade` antes
+   de cobrar (también en trials vencidos); no genera cargo, invoice ni
+   `past_due`.
+1. trials vencidos → `past_due` + notificación (salvo downgrade programado).
 2. `cancel_at_period_end` vencidas → `canceled`.
 3. vencidas sin fuente tokenizada → `past_due` + notificación.
 4. vencidas con fuente → busca o crea la invoice del período nuevo (con
@@ -508,6 +584,15 @@ supabase db query --file supabase/ci/verify-schema.sql
 ```
 
 ⚠ `supabase db reset` **borra todos los datos locales**, no solo el schema.
+
+Checks funcionales de asientos/downgrade (transacción con ROLLBACK) y límites
+de escritura cross-tenant:
+
+```bash
+db=$(docker ps --filter name=supabase_db_ --format '{{.Names}}' | head -n 1)
+docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/tenant-write-checks.sql
+docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/seats-checks.sql
+```
 
 ### 3. Seeds
 

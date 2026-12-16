@@ -932,4 +932,98 @@ $$;
 
 RESET ROLE;
 
+-- ============================================================
+-- Seat management cross-tenant isolation (107)
+-- ============================================================
+INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+  ('a2000000-0000-4000-8000-000000000001', 'seat-a-107@ci.test', '{"plan":"business"}'::jsonb),
+  ('b2000000-0000-4000-8000-000000000002', 'seat-b-107@ci.test', '{"plan":"business"}'::jsonb);
+
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_a UUID;
+  v_b UUID;
+BEGIN
+  SELECT account_id INTO v_a FROM profiles
+  WHERE user_id = 'a2000000-0000-4000-8000-000000000001';
+  SELECT account_id INTO v_b FROM profiles
+  WHERE user_id = 'b2000000-0000-4000-8000-000000000002';
+  IF v_a IS NULL OR v_b IS NULL THEN
+    RAISE EXCEPTION '107 cross-tenant fixtures missing accounts';
+  END IF;
+  PERFORM set_config('ci.seat_a', v_a::text, true);
+  PERFORM set_config('ci.seat_b', v_b::text, true);
+  PERFORM set_config('ci.seat_a_initial',
+    (SELECT seats::text FROM subscriptions WHERE account_id = v_a), true);
+END;
+$$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims',
+  '{"sub":"b2000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+
+DO $$
+DECLARE
+  v_a UUID := current_setting('ci.seat_a')::uuid;
+BEGIN
+  -- B no puede leer el estado de asientos de A.
+  BEGIN
+    PERFORM 1 FROM public.account_seat_state(v_a);
+    RAISE EXCEPTION 'account B read account A seat state';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- B no puede ejecutar el helper interno.
+  BEGIN
+    PERFORM public.account_seat_limit(v_a);
+    RAISE EXCEPTION 'authenticated executed account_seat_limit';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Cambiar asientos solo afecta la cuenta propia de B.
+  PERFORM public.set_business_seats(3);
+
+  -- B (Business, ahora 3 asientos) puede reservar 2 invitaciones pero no 3.
+  PERFORM 1 FROM public.create_account_invitation(
+    'agent'::account_role_enum, 'B pending 1', now() + interval '7 days', 'hash-b-1'
+  );
+  PERFORM 1 FROM public.create_account_invitation(
+    'agent'::account_role_enum, 'B pending 2', now() + interval '7 days', 'hash-b-2'
+  );
+  BEGIN
+    PERFORM 1 FROM public.create_account_invitation(
+      'agent'::account_role_enum, 'B overflow', now() + interval '7 days', 'hash-b-3'
+    );
+    RAISE EXCEPTION 'account B exceeded its own seat limit';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'seat_limit_reached%' THEN RAISE; END IF;
+  END;
+END;
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_a UUID := current_setting('ci.seat_a')::uuid;
+  v_b UUID := current_setting('ci.seat_b')::uuid;
+  v_a_seats INTEGER;
+  v_invites_a INTEGER;
+BEGIN
+  SELECT seats INTO v_a_seats FROM subscriptions WHERE account_id = v_a;
+  IF v_a_seats <> current_setting('ci.seat_a_initial')::integer THEN
+    RAISE EXCEPTION 'account B changed account A seats';
+  END IF;
+  SELECT count(*) INTO v_invites_a FROM account_invitations WHERE account_id = v_a;
+  IF v_invites_a <> 0 THEN
+    RAISE EXCEPTION 'account B created an invitation in account A';
+  END IF;
+  IF (SELECT seats FROM subscriptions WHERE account_id = v_b) <> 3 THEN
+    RAISE EXCEPTION 'account B seats update did not persist';
+  END IF;
+END;
+$$;
+RESET ROLE;
+
 ROLLBACK;

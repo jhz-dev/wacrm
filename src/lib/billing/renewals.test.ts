@@ -75,6 +75,7 @@ interface State {
   /** L2: cuentas cuyo SELECT de dedupe de avisos de trial RECHAZA la
    *  corrida con un error transitorio (simula DB down por fila). */
   failDedupeForAccounts: string[];
+  rpcCalls: { name: string; args: Record<string, unknown> }[];
 }
 
 /** Convierte un patrón SQL LIKE a RegExp (^…$, % → .*, _ → .). */
@@ -99,6 +100,7 @@ function makeDb(partial: Partial<State> = {}) {
     queries: [],
     nowIso: NOW.toISOString(),
     failDedupeForAccounts: [],
+    rpcCalls: [],
     ...partial,
   };
   let idCounter = 0;
@@ -216,6 +218,10 @@ function makeDb(partial: Partial<State> = {}) {
         }),
       };
       return builder;
+    },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      s.rpcCalls.push({ name, args });
+      return { data: null, error: null };
     },
   };
   return { db: db as never, state: s };
@@ -930,5 +936,158 @@ describe("runDailyBilling — planes Free excluidos", () => {
     const { gw } = makeGateway();
     await runDailyBilling(db, gw, NOW);
     expect(state.invoices[0]).toMatchObject({ plan_id: "pro" });
+  });
+});
+
+describe("runDailyBilling — Business por asientos (107)", () => {
+  const businessPlan = {
+    id: "business",
+    name: "Business",
+    price_cop_monthly: 249000,
+    price_cop_yearly: 2490000,
+    max_agents: null,
+    included_seats: 2,
+    extra_seat_price_cop_monthly: 69000,
+    extra_seat_price_cop_yearly: 690000,
+    is_active: true,
+    is_free: false,
+  };
+
+  it("renueva Business con base + asientos extra según subscriptions.seats", async () => {
+    const { db, state } = makeDb({
+      plans: [businessPlan],
+      subscriptions: [
+        dueSub({
+          plan_id: "business",
+          seats: 4,
+          current_period_end: "2027-01-09T00:00:00Z",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.renewalsApproved).toBe(1);
+    // 249.000 + 2×69.000 = 387.000 COP
+    expect(state.invoices[0]).toMatchObject({
+      plan_id: "business",
+      amount_cop: 387000,
+      seats: 4,
+    });
+    const charge = calls.find((c) => c.name === "charge")!.args;
+    expect(charge.amountInCents).toBe(38_700_000);
+  });
+
+  it("invoice de plan fijo no multiplica precio aunque tenga seats", async () => {
+    const { db, state } = makeDb({
+      subscriptions: [dueSub({ plan_id: "pro", seats: 5 })],
+      plans: [
+        {
+          id: "pro",
+          name: "Pro",
+          price_cop_monthly: 150000,
+          price_cop_yearly: 1500000,
+          max_agents: 5,
+          included_seats: 5,
+          extra_seat_price_cop_monthly: null,
+          extra_seat_price_cop_yearly: null,
+          is_active: true,
+          is_free: false,
+        },
+      ],
+    });
+    const { gw } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    expect(state.invoices[0]).toMatchObject({ amount_cop: 150000, seats: 5 });
+  });
+});
+
+describe("runDailyBilling — downgrade programado a Free (107)", () => {
+  const freePlan = {
+    id: "free",
+    name: "Free",
+    price_cop_monthly: 0,
+    is_active: true,
+    is_free: true,
+  };
+
+  it("vencida con pending_plan_id=free due → aplica RPC sin cobrar ni invoice", async () => {
+    const { db, state } = makeDb({
+      plans: [
+        { id: "pro", name: "Pro", price_cop_monthly: 150000, is_active: true },
+        freePlan,
+      ],
+      subscriptions: [
+        dueSub({
+          pending_plan_id: "free",
+          pending_plan_at: "2027-01-09T00:00:00Z",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.downgraded).toBe(1);
+    expect(report.renewalsApproved).toBe(0);
+    expect(state.rpcCalls).toEqual([
+      {
+        name: "apply_scheduled_downgrade",
+        args: { p_subscription_id: "sub-1" },
+      },
+    ]);
+    expect(calls).toHaveLength(0);
+    expect(state.invoices).toHaveLength(0);
+    expect(
+      state.updates.some((u) => u.table === "subscriptions" && u.patch.status === "past_due"),
+    ).toBe(false);
+  });
+
+  it("trial vencido con downgrade programado → Free (no past_due/notificación)", async () => {
+    const { db, state } = makeDb({
+      plans: [
+        { id: "business", name: "Business", price_cop_monthly: 249000, is_active: true },
+        freePlan,
+      ],
+      subscriptions: [
+        dueSub({
+          plan_id: "business",
+          status: "trialing",
+          trial_ends_at: "2027-01-05T00:00:00Z",
+          current_period_end: "2027-01-05T00:00:00Z",
+          pending_plan_id: "free",
+          pending_plan_at: "2027-01-05T00:00:00Z",
+          gateway_source_token: null,
+        }),
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.downgraded).toBe(1);
+    expect(report.trialsExpired).toBe(0);
+    expect(state.rpcCalls[0]).toEqual({
+      name: "apply_scheduled_downgrade",
+      args: { p_subscription_id: "sub-1" },
+    });
+    expect(state.notifications).toHaveLength(0);
+    expect(state.updates).toHaveLength(0);
+  });
+
+  it("trial con downgrade programado no recibe recordatorio de pago D-3/D-1", async () => {
+    const { db, state } = makeDb({
+      plans: [
+        { id: "business", name: "Business", price_cop_monthly: 249000, is_active: true },
+        freePlan,
+      ],
+      subscriptions: [
+        dueSub({
+          plan_id: "business",
+          status: "trialing",
+          trial_ends_at: "2027-01-13T12:00:00Z", // NOW + 3 días
+          current_period_end: "2027-01-13T12:00:00Z",
+          pending_plan_id: "free",
+          pending_plan_at: "2027-01-13T12:00:00Z",
+        }),
+      ],
+    });
+    const report = await runDailyBilling(db, null, NOW);
+    expect(report.trialReminders).toBe(0);
+    expect(state.notifications).toHaveLength(0);
   });
 });

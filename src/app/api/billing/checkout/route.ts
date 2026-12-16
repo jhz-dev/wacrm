@@ -91,6 +91,7 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => null)) as {
       planId?: unknown;
+      seats?: unknown;
       cardToken?: unknown;
       checkoutSessionId?: unknown;
       acceptanceToken?: unknown;
@@ -103,6 +104,22 @@ export async function POST(request: Request) {
         { error: t("planNotFound") },
         { status: 400 },
       );
+    }
+
+    let seats: number | undefined;
+    if (body?.seats !== undefined && body?.seats !== null) {
+      if (
+        typeof body.seats !== "number" ||
+        !Number.isInteger(body.seats) ||
+        body.seats < 1 ||
+        body.seats > 100
+      ) {
+        return NextResponse.json(
+          { error: t("invalidSeats") },
+          { status: 400 },
+        );
+      }
+      seats = body.seats;
     }
 
     // El recibo va al email del perfil del admin que paga — del server,
@@ -127,6 +144,7 @@ export async function POST(request: Request) {
       accountId: ctx.accountId,
       planId,
       customerEmail,
+      seats,
       cardToken:
         typeof body?.cardToken === "string" ? body.cardToken : undefined,
       // Resume 3DS solo por sesión server-side propia (064, fix C1):

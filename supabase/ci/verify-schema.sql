@@ -2015,6 +2015,86 @@ BEGIN
        OR pg_get_functiondef('public.start_trial(uuid,text)'::regprocedure) NOT ILIKE '%trial_days%' THEN
       RAISE EXCEPTION 'start_trial does not handle free plans/trial_days — migration 106 did not apply';
     END IF;
+
+    -- Seat management (migration 107).
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'seats'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'pending_plan_id'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'pending_plan_at'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'checkout_sessions' AND column_name = 'seats'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'billing_invoices' AND column_name = 'seats'
+    ) THEN
+      RAISE EXCEPTION 'seat columns are missing — migration 107 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'subscriptions_seats_check'
+        AND conrelid = 'public.subscriptions'::regclass
+    ) THEN
+      RAISE EXCEPTION 'subscriptions_seats_check is missing — migration 107 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.routines
+      WHERE routine_schema = 'public'
+        AND routine_name IN (
+          'account_seat_limit', 'account_seat_state',
+          'create_account_invitation', 'set_business_seats',
+          'schedule_free_downgrade', 'cancel_pending_free_downgrade',
+          'apply_scheduled_downgrade'
+        )
+        AND security_type = 'DEFINER'
+    ) <> 7 THEN
+      RAISE EXCEPTION 'seat RPCs are missing — migration 107 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.redeem_invitation(text)'::regprocedure) NOT ILIKE '%seat_limit_reached%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure) NOT ILIKE '%lead_qualifications%' THEN
+      RAISE EXCEPTION 'redeem_invitation lacks seat revalidation/data-guard — migration 107 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.account_seat_limit(uuid)'::regprocedure) NOT ILIKE '%max_agents%'
+       OR pg_get_functiondef('public.account_seat_state(uuid)'::regprocedure) NOT ILIKE '%seats_used%' THEN
+      RAISE EXCEPTION 'account seat helpers are incomplete — migration 107 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.account_seat_limit(uuid)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.account_seat_limit(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.account_seat_limit(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'account_seat_limit grants are wrong — migration 107 did not apply';
+    END IF;
+
+    IF NOT has_function_privilege('authenticated', 'public.account_seat_state(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.account_seat_state(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'account_seat_state grants are wrong — migration 107 did not apply';
+    END IF;
+
+    IF NOT has_function_privilege('authenticated', 'public.create_account_invitation(account_role_enum,text,timestamptz,text)', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.set_business_seats(integer)', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.schedule_free_downgrade()', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.cancel_pending_free_downgrade()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'seat user RPC grants are wrong — migration 107 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.set_business_seats(integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.apply_scheduled_downgrade(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.apply_scheduled_downgrade(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'seat downgrade RPC grants are wrong — migration 107 did not apply';
+    END IF;
+
+    IF NOT has_function_privilege('authenticated', 'public.redeem_invitation(text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'redeem_invitation grants are wrong — migration 107 did not apply';
+    END IF;
   END;
 
   RAISE NOTICE 'schema verification passed';

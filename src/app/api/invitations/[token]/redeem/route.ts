@@ -42,6 +42,16 @@ function rpcErrorToResponse(err: PostgrestError): NextResponse {
   if (err.code === "23505") {
     return NextResponse.json({ error: err.message }, { status: 409 });
   }
+  if (
+    err.code === "P0001" &&
+    typeof err.message === "string" &&
+    err.message.includes("seat_limit_reached")
+  ) {
+    return NextResponse.json(
+      { error: t("invitations.noSeatsAvailable") },
+      { status: 403 },
+    );
+  }
   console.error("[redeem] unexpected RPC error:", err);
   return NextResponse.json(
     { error: t('invitations.redeemFailed') },

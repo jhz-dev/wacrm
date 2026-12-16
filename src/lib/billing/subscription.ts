@@ -36,6 +36,9 @@ interface SubscriptionRow {
   current_period_end: string;
   cancel_at_period_end: boolean;
   payment_provider: string;
+  seats: number | null;
+  pending_plan_id: string | null;
+  pending_plan_at: string | null;
 }
 
 interface PlanRow {
@@ -94,7 +97,7 @@ export async function getCurrentSubscription(
     const { data: row, error } = await db
       .from("subscriptions")
       .select(
-        "id, account_id, plan_id, status, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, payment_provider",
+        "id, account_id, plan_id, status, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, payment_provider, seats, pending_plan_id, pending_plan_at",
       )
       .eq("account_id", accountId)
       .in("status", [...LIVE_SUBSCRIPTION_STATUSES])
@@ -125,6 +128,12 @@ export async function getCurrentSubscription(
       currentPeriodEnd: sub.current_period_end,
       cancelAtPeriodEnd: sub.cancel_at_period_end,
       paymentProvider: sub.payment_provider,
+      seats:
+        typeof sub.seats === "number" && sub.seats >= 1 ? sub.seats : 1,
+      pendingPlanId: isPlanId(sub.pending_plan_id)
+        ? sub.pending_plan_id
+        : null,
+      pendingPlanAt: sub.pending_plan_at ?? null,
       plan: planRow ? toPlan(planRow as PlanRow) : null,
     };
   } catch (err) {

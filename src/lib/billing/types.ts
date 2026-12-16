@@ -120,6 +120,12 @@ export interface BillingSubscription {
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
+  /** Total de asientos asignados (Business híbrido; 107). En planes
+   *  fijos el cupo efectivo sigue siendo `plan.maxAgents`. */
+  seats: number;
+  /** Downgrade programado (107): plan destino y fecha de aplicación. */
+  pendingPlanId: PlanId | null;
+  pendingPlanAt: string | null;
   /** Multi-gateway desde el día 1 (061): 'wompi' por defecto. */
   paymentProvider: string;
   /** Plan resuelto desde la tabla `plans`; null si el id colgara. */

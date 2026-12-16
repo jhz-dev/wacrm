@@ -30,6 +30,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getT } from "@/lib/i18n/translate";
 import { WompiApiError, WompiNotConfiguredError } from "@/lib/wompi/client";
 import type { GatewayCharge, PaymentGateway } from "./gateway";
+import {
+  checkoutAmountCop,
+  isHybridSeatPlan,
+  normalizeSeats,
+  planSeatAllowance,
+  type SeatPlan,
+} from "./seats";
 import { LIVE_SUBSCRIPTION_STATUSES, MAX_CHARGE_ATTEMPTS } from "./types";
 
 const t = getT("Billing.checkoutErrors");
@@ -62,6 +69,8 @@ export interface InvoiceSnapshot {
   amountCop: number;
   periodStart: string;
   periodEnd: string;
+  /** Asientos snapshoteados en la factura (107). */
+  seats: number;
 }
 
 export type CheckoutResult =
@@ -83,6 +92,8 @@ export interface RunCheckoutArgs {
   accountId: string;
   planId: string;
   customerEmail: string;
+  /** Asientos solicitados (solo Business híbrido; default included_seats). */
+  seats?: number;
   /** Token de tarjeta obtenido en el browser (fase 1 del flujo). */
   cardToken?: string;
   /** Id de la `checkout_sessions` propia del caller, para reanudar
@@ -101,6 +112,57 @@ interface CheckoutSessionRow {
   payment_source_id: string;
   status: string;
   expires_at: string;
+  seats: number | null;
+}
+
+interface CheckoutPlanRow {
+  id: string;
+  name: string;
+  price_cop_monthly: number;
+  price_cop_yearly?: number | null;
+  max_agents?: number | null;
+  included_seats?: number | null;
+  extra_seat_price_cop_monthly?: number | null;
+  extra_seat_price_cop_yearly?: number | null;
+  is_free?: boolean | null;
+}
+
+function toSeatPlan(row: CheckoutPlanRow): SeatPlan {
+  return {
+    maxAgents: row.max_agents ?? null,
+    includedSeats: row.included_seats ?? row.max_agents ?? 1,
+    extraSeatPriceCopMonthly: row.extra_seat_price_cop_monthly ?? null,
+    extraSeatPriceCopYearly: row.extra_seat_price_cop_yearly ?? null,
+    priceCopMonthly: row.price_cop_monthly,
+    priceCopYearly: row.price_cop_yearly ?? null,
+  };
+}
+
+/** Ocupación actual = miembros (perfiles) + invitaciones pendientes vigentes. */
+async function getSeatOccupancy(
+  db: SupabaseClient,
+  accountId: string,
+  now: Date,
+): Promise<number> {
+  const nowIso = now.toISOString();
+  const [{ data: members, error: membersErr }, { data: invites, error: invitesErr }] =
+    await Promise.all([
+      db.from("profiles").select("user_id").eq("account_id", accountId),
+      db
+        .from("account_invitations")
+        .select("id")
+        .eq("account_id", accountId)
+        .is("accepted_at", null)
+        .gt("expires_at", nowIso),
+    ]);
+  if (membersErr || invitesErr) {
+    console.error("[checkout] no se pudo calcular la ocupación de asientos:", {
+      membersErr,
+      invitesErr,
+    });
+    throw new CheckoutError(500, t("gatewayError"));
+  }
+  return (members ?? []).length + (invites ?? []).length;
 }
 
 // ------------------------------------------------------------
@@ -248,6 +310,7 @@ export async function runCheckout(
     accountId,
     planId,
     customerEmail,
+    seats: requestedSeats,
     cardToken,
     checkoutSessionId,
     acceptanceToken,
@@ -271,7 +334,7 @@ export async function runCheckout(
     if (checkoutSessionId) {
       const { data: sessionRow } = await db
         .from("checkout_sessions")
-        .select("id, plan_id, payment_source_id, status, expires_at")
+        .select("id, plan_id, payment_source_id, status, expires_at, seats")
         .eq("id", checkoutSessionId)
         .eq("account_id", accountId)
         .maybeSingle();
@@ -291,20 +354,38 @@ export async function runCheckout(
     const effectivePlanId = session?.plan_id ?? planId;
     const { data: planRow } = await db
       .from("plans")
-      .select("id, name, price_cop_monthly, is_free")
+      .select(
+        "id, name, price_cop_monthly, price_cop_yearly, max_agents, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly, is_free",
+      )
       .eq("id", effectivePlanId)
       .eq("is_active", true)
       .maybeSingle();
-    const plan = planRow as
-      | { id: string; name: string; price_cop_monthly: number; is_free?: boolean | null }
-      | null;
+    const plan = planRow as CheckoutPlanRow | null;
     if (!plan) {
       throw new CheckoutError(404, t("planNotFound"));
     }
     if (plan.is_free === true || plan.price_cop_monthly <= 0) {
       throw new CheckoutError(400, t("freePlanNoCheckout"));
     }
-    const amountCop = plan.price_cop_monthly;
+    const seatPlan = toSeatPlan(plan);
+
+    // Asientos: en el resume manda la sesión server-side; para
+    // Business híbrido se valida 2..100 y >= ocupación actual.
+    const rawSeats = session ? session.seats : requestedSeats;
+    const effectiveSeats = normalizeSeats(rawSeats, seatPlan);
+    if (effectiveSeats === null) {
+      throw new CheckoutError(400, t("invalidSeats"));
+    }
+    if (isHybridSeatPlan(seatPlan)) {
+      const occupancy = await getSeatOccupancy(db, accountId, now);
+      if (effectiveSeats < occupancy) {
+        throw new CheckoutError(400, t("seatsBelowUsage", { used: occupancy }));
+      }
+    }
+    const billingSeats = isHybridSeatPlan(seatPlan)
+      ? effectiveSeats
+      : planSeatAllowance(seatPlan);
+    const amountCop = checkoutAmountCop(seatPlan, effectiveSeats, "monthly");
     const amountInCents = amountCop * 100;
 
     // 2) Suscripción viva: si ya está `active` en un plan pago, no se
@@ -376,6 +457,7 @@ export async function runCheckout(
           plan_id: effectivePlanId,
           payment_source_id: source.id,
           status: "pending",
+          seats: effectiveSeats,
         })
         .select()
         .single();
@@ -424,6 +506,7 @@ export async function runCheckout(
         plan_id: effectivePlanId,
         number,
         amount_cop: amountCop,
+        seats: billingSeats,
         status: "open",
         period_start: periodStart,
         period_end: periodEnd,
@@ -461,7 +544,7 @@ export async function runCheckout(
       const { data: existingRow } = await db
         .from("billing_invoices")
         .select(
-          "id, number, amount_cop, status, period_start, period_end, attempts, failure_code, gateway_transaction_id",
+          "id, number, amount_cop, seats, status, period_start, period_end, attempts, failure_code, gateway_transaction_id",
         )
         .eq("number", number)
         .maybeSingle();
@@ -495,6 +578,7 @@ export async function runCheckout(
         .update({
           plan_id: effectivePlanId,
           amount_cop: amountCop,
+          seats: billingSeats,
           attempts: attempts + 1,
           last_attempt_at: now.toISOString(),
           failure_code: null,
@@ -520,6 +604,7 @@ export async function runCheckout(
       amountCop,
       periodStart,
       periodEnd,
+      seats: billingSeats,
     };
 
     // 6) Primer cobro (COF recurrente: habilita los 3RI del cron).
@@ -589,6 +674,7 @@ export async function runCheckout(
         // El plan de la SESIÓN cuando hay resume (fix R1b-1): persistir
         // el planId del body activaría un plan distinto del cobrado.
         planId: effectivePlanId,
+        seats: billingSeats,
         liveSubId: liveSub?.id ?? null,
         sourceId: source.id,
         customerEmail,
@@ -633,6 +719,7 @@ async function activateSubscription(args: {
   db: SupabaseClient;
   accountId: string;
   planId: string;
+  seats: number;
   liveSubId: string | null;
   sourceId: string;
   customerEmail: string;
@@ -644,6 +731,7 @@ async function activateSubscription(args: {
     db,
     accountId,
     planId,
+    seats,
     liveSubId,
     sourceId,
     customerEmail,
@@ -655,12 +743,15 @@ async function activateSubscription(args: {
   const patch = {
     status: "active",
     plan_id: planId,
+    seats,
     current_period_start: periodStartIso,
     current_period_end: periodEndIso,
     gateway_source_token: sourceId,
     gateway_customer_id: customerEmail,
     payment_provider: "wompi",
     cancel_at_period_end: false,
+    pending_plan_id: null,
+    pending_plan_at: null,
   };
 
   if (liveSubId) {

@@ -889,6 +889,31 @@ delete from auth.users;
 O directamente `supabase db reset --no-seed`, que además replaya todas las
 migraciones (borra **todo** el stack local).
 
+## Asientos y downgrade a Free (107)
+
+- **Cambio de asientos Business**: el admin lo hace desde Facturación o Miembros
+  (`PATCH /api/billing/seats` → RPC `set_business_seats`). Aumentar aplica al
+  instante y se cobra completo en la próxima renovación; reducir aplica al
+  instante sin reembolso y solo si `seats >= ocupación` (miembros + invitaciones
+  pendientes vigentes). No hay prorrateo en v1. En trial los cambios son gratis.
+- **Invitaciones**: `POST /api/account/invitations` usa la RPC atómica
+  `create_account_invitation`; `seat_limit_reached` (P0001) sale como 403. El
+  canje (`redeem_invitation`) revalida el cupo antes de mover el perfil: si no
+  hay asiento, la invitación queda pendiente y el canje falla limpio. Revocar
+  una invitación, dejar que expire o quitar a un miembro libera el asiento.
+- **Backfill**: al desplegar 107, una suscripción Business viva con `seats = 1`
+  queda con `GREATEST(included_seats, ocupación)` asientos y los cobra desde la
+  próxima renovación. Revisar cuentas Business con >2 miembros antes del deploy.
+- **Downgrade programado**: solo el owner (`POST /api/billing/downgrade`);
+  `DELETE` cancela. El cron aplica `apply_scheduled_downgrade` al vencer el
+  período/trial: plan `free`, `active`, `seats = 1`, período rodante, sin cobro
+  ni `past_due`; desvincula a los no-owner a cuentas personales (no borra
+  `auth.users`), conserva datos y acceso del owner, borra invitaciones no
+  aceptadas y anula invoices `open`. Si un PSE tardío llega sobre una invoice
+  anulada, aplica el procedimiento de invoice `void` de este runbook (no
+  reactiva el plan).
+- **Chequeo local**: `supabase/ci/seats-checks.sql` + `tenant-write-checks.sql`.
+
 ## Relacionado
 
 - [docs/billing.md](./billing.md) — modelo de datos, estados, cron, dunning.
