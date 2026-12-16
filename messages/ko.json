@@ -5,7 +5,7 @@
       "trialCta": "지금 구독하기",
       "pastDueTitle": "결제 대기 중입니다",
       "pastDueBody": "{plan} 구독이 결제 실패로 일시 중지되었습니다. 결제 수단을 업데이트해 다시 활성화하세요.",
-      "pastDueCta": "결제 확인"
+      "pastDueCta": "지금 결제"
     },
     "pageTitle": "계정 설정하기",
     "pageSubtitle": "AI가 고객 응대를 시작할 수 있도록 권장하는 3단계입니다. 건너뛴 후 나중에 완료할 수 있습니다.",
@@ -3388,7 +3388,9 @@
       "maxConversationsUnlimited": "대화 무제한",
       "modulesIncluded": "포함 기능",
       "subscribe": "구독하기",
-      "currentPlanBadge": "현재 플랜"
+      "currentPlanBadge": "현재 플랜",
+      "payPlan": "결제하기",
+      "activatePlan": "플랜 활성화"
     },
     "checkoutErrors": {
       "planNotFound": "선택한 플랜이 존재하지 않거나 사용할 수 없습니다.",

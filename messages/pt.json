@@ -5,7 +5,7 @@
       "trialCta": "Assine agora",
       "pastDueTitle": "Você tem um pagamento pendente",
       "pastDueBody": "Sua assinatura {plan} foi suspensa após uma cobrança falha. Atualize seu método de pagamento para reativá-la.",
-      "pastDueCta": "Revisar faturamento"
+      "pastDueCta": "Pagar agora"
     },
     "pageTitle": "Configure sua conta",
     "pageSubtitle": "Três passos recomendados para a IA começar a atender seus clientes. Você pode pular e concluir depois.",
@@ -3388,7 +3388,9 @@
       "maxConversationsUnlimited": "Conversas ilimitadas",
       "modulesIncluded": "Inclui",
       "subscribe": "Assinar",
-      "currentPlanBadge": "Plano atual"
+      "currentPlanBadge": "Plano atual",
+      "payPlan": "Pagar plano",
+      "activatePlan": "Ativar plano"
     },
     "checkoutErrors": {
       "planNotFound": "O plano escolhido não existe ou não está disponível.",

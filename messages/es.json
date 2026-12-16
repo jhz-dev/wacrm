@@ -5,7 +5,7 @@
       "trialCta": "Suscríbete ahora",
       "pastDueTitle": "Tienes un pago pendiente",
       "pastDueBody": "Tu suscripción {plan} quedó suspendida tras un cobro fallido. Actualiza tu método de pago para reactivarla.",
-      "pastDueCta": "Revisar facturación"
+      "pastDueCta": "Pagar ahora"
     },
     "pageTitle": "Configura tu cuenta",
     "pageSubtitle": "Tres pasos recomendados para que la IA empiece a atender a tus clientes. Puedes omitirlos y completarlos después.",
@@ -3388,7 +3388,9 @@
       "maxConversationsUnlimited": "Conversaciones sin límite",
       "modulesIncluded": "Incluye",
       "subscribe": "Suscribirme",
-      "currentPlanBadge": "Plan actual"
+      "currentPlanBadge": "Plan actual",
+      "payPlan": "Pagar plan",
+      "activatePlan": "Activar plan"
     },
     "checkoutErrors": {
       "planNotFound": "El plan elegido no existe o no está disponible.",

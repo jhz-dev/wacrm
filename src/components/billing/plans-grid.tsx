@@ -13,7 +13,11 @@ import {
 } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/currency";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
-import { isPlanId, type PlanId } from "@/lib/billing/types";
+import {
+  isPlanId,
+  type PlanId,
+  type SubscriptionStatus,
+} from "@/lib/billing/types";
 import type { PlanPayload } from "./types";
 
 // ============================================================
@@ -29,9 +33,11 @@ import type { PlanPayload } from "./types";
 export function BillingPlansGrid({
   plans,
   currentPlanId,
+  currentStatus = null,
 }: {
   plans: PlanPayload[];
   currentPlanId: PlanId | null;
+  currentStatus?: SubscriptionStatus | null;
 }) {
   const t = useTranslations("Billing");
 
@@ -46,6 +52,15 @@ export function BillingPlansGrid({
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {plans.map((plan) => {
           const isCurrent = currentPlanId === plan.id;
+          const isActiveCurrent = isCurrent && currentStatus === "active";
+          const showPayCta = isCurrent && currentStatus === "past_due";
+          const showActivateCta = isCurrent && currentStatus === "trialing";
+          const showCta = !isCurrent || currentStatus !== "active";
+          const ctaLabel = showPayCta
+            ? t("settings.payPlan")
+            : showActivateCta
+              ? t("settings.activatePlan")
+              : t("settings.subscribe");
           const trialDays = isPlanId(plan.id)
             ? TRIAL_DAYS[plan.id]
             : TRIAL_DAYS.starter;
@@ -54,7 +69,7 @@ export function BillingPlansGrid({
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="text-base">{plan.name}</CardTitle>
-                  {isCurrent ? (
+                  {isActiveCurrent ? (
                     <Badge>{t("settings.currentPlanBadge")}</Badge>
                   ) : null}
                 </div>
@@ -95,16 +110,19 @@ export function BillingPlansGrid({
                     </Badge>
                   ))}
                 </div>
-                {isCurrent ? null : (
+                {showCta ? (
                   <Link
                     href={`/settings/billing/checkout?plan=${plan.id}`}
                     className="mt-1 block"
                   >
-                    <Button className="w-full">
-                      {t("settings.subscribe")}
+                    <Button
+                      variant={showPayCta ? "destructive" : "default"}
+                      className="w-full"
+                    >
+                      {ctaLabel}
                     </Button>
                   </Link>
-                )}
+                ) : null}
               </CardContent>
             </Card>
           );
