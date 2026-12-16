@@ -3403,6 +3403,32 @@
         "webhookInvalid": "Notificação de calendário inválida.",
         "staffLookupFailed": "Não foi possível verificar o profissional."
       }
+    },
+    "parser": {
+      "invalidForm": "A solicitação deve ser multipart/form-data com um campo 'file'.",
+      "missingFile": "Nenhum arquivo foi enviado.",
+      "emptyFile": "O arquivo está vazio.",
+      "tooLarge": "O arquivo excede o tamanho máximo permitido.",
+      "unsupportedType": "O tipo de arquivo não é suportado.",
+      "xmlUnsafe": "O XML contém declarações inseguras e não pode ser processado.",
+      "capReached": "O limite mensal de documentos foi atingido.",
+      "notFound": "Documento não encontrado.",
+      "invalidId": "O identificador não é válido.",
+      "invalidBody": "O corpo da solicitação não é um JSON válido.",
+      "validationFailed": "Os dados enviados não são válidos.",
+      "invalidStatus": "O status do documento não permite esta ação.",
+      "saveFailed": "Não foi possível salvar o documento.",
+      "deleteFailed": "Não foi possível excluir o documento.",
+      "loadFailed": "Não foi possível carregar os documentos.",
+      "storageFailed": "Não foi possível acessar o arquivo armazenado.",
+      "duplicateCufe": "Já existe um documento com este CUFE nesta conta.",
+      "moduleDisabled": "O módulo de documentos não está disponível.",
+      "exportFailed": "Não foi possível gerar a exportação.",
+      "exportTooLarge": "A seleção excede o limite de exportação ({maxDocs} documentos ou {maxLines} linhas).",
+      "exportNotFound": "Exportação não encontrada.",
+      "invalidFormat": "O formato deve ser xlsx ou csv.",
+      "invalidFilters": "Os filtros de exportação não são válidos.",
+      "conflict": "A operação entra em conflito com o estado atual do documento."
     }
   },
   "Billing": {

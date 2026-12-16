@@ -35,6 +35,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { maybeEnqueueParserFromWhatsApp } from '@/lib/parser/inbound'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -787,6 +788,32 @@ async function processMessage(
       message.id
     )
     return
+  }
+
+  // Parser module hook (M3 S3): best-effort enqueue of an eligible
+  // inbound image/document after the message was persisted for the
+  // first time. Only inserts a queued parser row (no download, no AI,
+  // no Meta call) and never blocks or breaks the webhook/reply path.
+  if (message.type === 'image' || message.type === 'document') {
+    try {
+      const persistedMessageId =
+        typeof insertedRows[0]?.id === 'string' ? insertedRows[0].id : null
+      if (persistedMessageId) {
+        await maybeEnqueueParserFromWhatsApp({
+          db: supabaseAdmin(),
+          accountId,
+          conversationId: conversation.id,
+          contactId: contactRecord.id,
+          messageId: persistedMessageId,
+          mediaUrl: mediaUrl ?? null,
+          mediaType: mediaType ?? null,
+          filename: message.document?.filename ?? null,
+          caption: contentText,
+        })
+      }
+    } catch {
+      console.warn('[webhook] parser enqueue failed')
+    }
   }
 
   // Cuota mensual de conversaciones (migración 093): cuenta la

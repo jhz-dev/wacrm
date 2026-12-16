@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   dispatchInboundToAiReply: vi.fn(),
   dispatchWebhookEvent: vi.fn(),
   applyMessageStatus: vi.fn(),
+  maybeEnqueueParserFromWhatsApp: vi.fn(),
   state: {
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
@@ -337,8 +338,12 @@ vi.mock('@/lib/webhooks/deliver', () => ({
 vi.mock('@/lib/whatsapp/message-status-sync', () => ({
   applyMessageStatus: h.applyMessageStatus,
 }))
+vi.mock('@/lib/parser/inbound', () => ({
+  maybeEnqueueParserFromWhatsApp: h.maybeEnqueueParserFromWhatsApp,
+}))
 
 import { POST } from './route'
+import { maybeEnqueueParserFromWhatsApp } from '@/lib/parser/inbound'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { findExistingContact } from '@/lib/contacts/dedupe'
 import { handleTemplateWebhookChange } from '@/lib/whatsapp/template-webhook'
@@ -456,6 +461,11 @@ beforeEach(() => {
   h.state.configUpdates = []
   h.state.broadcastRecipient = null
   h.state.recipientUpdates = []
+  h.maybeEnqueueParserFromWhatsApp.mockReset()
+  h.maybeEnqueueParserFromWhatsApp.mockResolvedValue({
+    enqueued: false,
+    reason: 'unavailable',
+  })
   mockFindExistingContact.mockResolvedValue({
     id: 'contact-1',
     name: 'Ada',
@@ -961,6 +971,99 @@ describe('inbound webhook: inbound media is mirrored (#466)', () => {
     expect(mockGetMediaUrl).not.toHaveBeenCalled()
     expect(h.state.storageUploads).toHaveLength(0)
     expect(h.state.upsertCalls[0].row).toMatchObject({ media_type: null })
+  })
+})
+
+describe('inbound webhook: parser hook (M3 S3)', () => {
+  const IMAGE_MESSAGE = {
+    id: 'wamid.PARSERIMG',
+    from: '15551230000',
+    timestamp: '1700000000',
+    type: 'image',
+    image: { id: '1234567890123456', mime_type: 'image/jpeg', caption: 'factura' },
+  }
+
+  it('enqueues eligible persisted images with the durable chat-media URL', async () => {
+    const mockHook = vi.mocked(maybeEnqueueParserFromWhatsApp)
+    await runWebhook(IMAGE_MESSAGE)
+
+    expect(mockHook).toHaveBeenCalledTimes(1)
+    expect(mockHook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acc-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        messageId: 'msg-1',
+        mediaUrl:
+          '/api/media/chat-media/account-acc-1/inbound/1234567890123456-image-1700000000.jpg',
+        mediaType: 'image/jpeg',
+        filename: null,
+        caption: 'factura',
+      }),
+    )
+  })
+
+  it('passes document filename and mime to the hook', async () => {
+    mockGetMediaUrl.mockResolvedValue({
+      url: 'https://lookaside.fbsbx.com/whatsapp/doc',
+      mimeType: 'application/pdf',
+      fileSize: 4096,
+    })
+    mockDownloadMedia.mockResolvedValue({
+      buffer: Buffer.alloc(4096),
+      contentType: 'application/pdf',
+    })
+    const mockHook = vi.mocked(maybeEnqueueParserFromWhatsApp)
+    await runWebhook({
+      id: 'wamid.PARSERDOC',
+      from: '15551230000',
+      timestamp: '1700000000',
+      type: 'document',
+      document: {
+        id: '1234567890123456',
+        mime_type: 'application/pdf',
+        filename: 'invoice.pdf',
+      },
+    })
+    expect(mockHook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: 'msg-1',
+        mediaType: 'application/pdf',
+        filename: 'invoice.pdf',
+        mediaUrl:
+          '/api/media/chat-media/account-acc-1/inbound/1234567890123456-invoice.pdf',
+      }),
+    )
+  })
+
+  it('does not enqueue on replays or text messages', async () => {
+    const mockHook = vi.mocked(maybeEnqueueParserFromWhatsApp)
+    h.state.messageUpsertResult = []
+    await runWebhook(IMAGE_MESSAGE)
+    expect(mockHook).not.toHaveBeenCalled()
+
+    h.state.afterCallbacks = []
+    h.state.messageUpsertResult = [{ id: 'msg-1' }]
+    await runWebhook()
+    expect(mockHook).not.toHaveBeenCalled()
+  })
+
+  it('hook failures never break the webhook or downstream fan-out', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(maybeEnqueueParserFromWhatsApp).mockRejectedValueOnce(
+      new Error('parser boom'),
+    )
+    const res = (await runWebhook(IMAGE_MESSAGE)) as unknown as {
+      init: { status: number }
+    }
+    expect(res.init.status).toBe(200)
+    expect(h.state.upsertCalls).toHaveLength(1)
+    expect(h.state.rpcCalls.map((c) => c.name)).toContain(
+      'bump_conversation_on_inbound',
+    )
+    expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('[webhook] parser enqueue failed')
+    warn.mockRestore()
   })
 })
 
