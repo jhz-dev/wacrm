@@ -3385,6 +3385,21 @@
         "portalDisabled": "O autoatendimento on-line está desativado.",
         "moduleInactive": "O autoatendimento on-line não está disponível para este negócio no momento.",
         "loadFailed": "Não foi possível carregar o agendamento."
+      },
+      "calendar": {
+        "disabled": "A sincronização com o Google Calendar está desativada.",
+        "notConfigured": "O Google Calendar não está configurado.",
+        "invalidStaff": "Profissional não encontrado nesta conta.",
+        "invalidCalendar": "O calendário selecionado não é válido.",
+        "invalidState": "A solicitação de conexão é inválida ou expirou. Tente novamente.",
+        "missingVerifier": "A verificação da conexão não foi encontrada. Tente conectar novamente.",
+        "exchangeFailed": "Não foi possível concluir a conexão com o Google. Tente novamente.",
+        "missingRefreshToken": "O Google não retornou um token de acesso persistente. Revogue o acesso na sua conta Google e tente novamente.",
+        "connectFailed": "Não foi possível salvar a conexão com o Google Calendar.",
+        "notFound": "Não há um calendário conectado para este profissional.",
+        "disconnectFailed": "Não foi possível desconectar o calendário.",
+        "webhookInvalid": "Notificação de calendário inválida.",
+        "staffLookupFailed": "Não foi possível verificar o profissional."
       }
     }
   },
@@ -3829,7 +3844,8 @@
       "tabs": {
         "services": "Serviços",
         "team": "Equipe e horários",
-        "policies": "Políticas"
+        "policies": "Políticas",
+        "calendars": "Calendários"
       },
       "save": "Salvar alterações",
       "saving": "Salvando…",
@@ -4001,6 +4017,35 @@
           "rescheduleWindow": "A janela de reagendamento deve estar entre 0 e 168 horas.",
           "policyText": "A política pode ter até 1000 caracteres."
         }
+      },
+      "calendars": {
+        "title": "Calendários",
+        "description": "Conecte o Google Calendar de cada profissional para sincronizar agendamentos e bloquear horários ocupados.",
+        "disabledTitle": "Sincronização com o Google Calendar desativada",
+        "disabledDescription": "A sincronização com o Google Calendar está desativada neste servidor. Ative-a quando a verificação OAuth for aprovada.",
+        "notConfigured": "O Google Calendar não está configurado neste servidor.",
+        "notConfiguredHint": "As credenciais OAuth do Google estão ausentes. Fale com o administrador da implantação.",
+        "loading": "Carregando calendários…",
+        "loadFailed": "Não foi possível carregar os calendários.",
+        "retry": "Tentar novamente",
+        "connect": "Conectar Google Calendar",
+        "reconnect": "Reconectar",
+        "disconnect": "Desconectar",
+        "disconnecting": "Desconectando…",
+        "noStaff": "Adicione profissionais em Equipe e horários antes de conectar calendários.",
+        "noIntegrations": "Ainda não há calendários conectados.",
+        "statusConnected": "Conectado",
+        "statusNeedsReauth": "Reconexão necessária",
+        "statusError": "Erro",
+        "statusRevoked": "Desconectado",
+        "statusDisconnected": "Desconectado",
+        "needsReauthWarning": "O acesso ao Google Calendar expirou ou foi revogado. Reconecte para retomar a sincronização; enquanto isso a agenda deste profissional fica bloqueada.",
+        "lastSync": "Última sincronização",
+        "neverSynced": "Nunca",
+        "lastError": "Último erro",
+        "connectedAccount": "Conta",
+        "disconnected": "Calendário desconectado.",
+        "disconnectFailed": "Não foi possível desconectar o calendário."
       }
     },
     "panel": {

@@ -473,4 +473,123 @@ BEGIN
 END;
 $$;
 
+-- 099: Google Calendar fail-closed + busy blocks + outbox wiring.
+DO $$
+DECLARE
+  v_a UUID := current_setting('ci.account_a')::uuid;
+  v_contact UUID := 'c2000000-0000-4000-8000-00000000000a';
+  v_conv UUID := 'd2000000-0000-4000-8000-00000000000a';
+  v_svc UUID := '51000000-0000-4000-8000-0000000000a1';
+  v_staff UUID := '52000000-0000-4000-8000-0000000000a1';
+  v_integration UUID := '54000000-0000-4000-8000-0000000000a9';
+  v_today DATE := (now() AT TIME ZONE 'America/Bogota')::date;
+  v_date DATE := v_today + 12;
+  v_window_start TIMESTAMPTZ;
+  v_window_end TIMESTAMPTZ;
+  v_slot TIMESTAMPTZ;
+  v_ok BOOLEAN;
+  v_err TEXT;
+  v_hold_id UUID;
+  v_appt_id UUID;
+  v_cal_status TEXT;
+BEGIN
+  v_window_start := (v_date::timestamp + time '14:00') AT TIME ZONE 'America/Bogota';
+  v_window_end := (v_date::timestamp + time '17:00') AT TIME ZONE 'America/Bogota';
+  v_slot := (v_date::timestamp + time '15:00') AT TIME ZONE 'America/Bogota';
+
+  INSERT INTO scheduling_time_off (account_id, staff_id, kind, starts_at, ends_at)
+  VALUES (v_a, v_staff, 'extra', v_window_start, v_window_end);
+
+  INSERT INTO calendar_integrations (
+    id, account_id, staff_id, provider, provider_account_email,
+    access_token_enc, refresh_token_enc, token_expires_at, status, last_synced_at
+  ) VALUES (
+    v_integration, v_a, v_staff, 'google', 'sched-cal@ci.test',
+    'enc-access', 'enc-refresh', now() + interval '1 hour',
+    'connected', now() - interval '20 minutes'
+  );
+
+  -- Connected but stale (>15m) → calendar_unavailable fail-closed.
+  SELECT ok, error_code INTO v_ok, v_err
+  FROM public.scheduling_create_hold(
+    v_a, v_svc, v_staff, v_slot, v_contact, v_conv, 'ai',
+    '95000000-0000-4000-8000-000000000001', now()
+  );
+  IF v_ok OR v_err <> 'calendar_unavailable' THEN
+    RAISE EXCEPTION 'stale calendar was not fail-closed (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  UPDATE calendar_integrations SET last_synced_at = now() WHERE id = v_integration;
+
+  INSERT INTO calendar_busy_blocks (
+    account_id, integration_id, external_event_id, starts_at, ends_at
+  ) VALUES (
+    v_a, v_integration, 'ext-busy-1', v_slot - interval '15 minutes', v_slot + interval '15 minutes'
+  );
+
+  SELECT ok, error_code INTO v_ok, v_err
+  FROM public.scheduling_create_hold(
+    v_a, v_svc, v_staff, v_slot, v_contact, v_conv, 'ai',
+    '95000000-0000-4000-8000-000000000002', now()
+  );
+  IF v_ok OR v_err <> 'slot_taken' THEN
+    RAISE EXCEPTION 'external busy block was not enforced (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  DELETE FROM calendar_busy_blocks WHERE integration_id = v_integration;
+
+  UPDATE calendar_integrations
+  SET status = 'needs_reauth', last_synced_at = now()
+  WHERE id = v_integration;
+  SELECT ok, error_code INTO v_ok, v_err
+  FROM public.scheduling_create_hold(
+    v_a, v_svc, v_staff, v_slot, v_contact, v_conv, 'ai',
+    '95000000-0000-4000-8000-000000000003', now()
+  );
+  IF v_ok OR v_err <> 'calendar_unavailable' THEN
+    RAISE EXCEPTION 'needs_reauth calendar was not fail-closed (ok=%, err=%)', v_ok, v_err;
+  END IF;
+
+  UPDATE calendar_integrations
+  SET status = 'connected', last_synced_at = now()
+  WHERE id = v_integration;
+
+  SELECT ok, error_code, appointment_id INTO v_ok, v_err, v_hold_id
+  FROM public.scheduling_create_hold(
+    v_a, v_svc, v_staff, v_slot, v_contact, v_conv, 'ai',
+    '95000000-0000-4000-8000-000000000004', now()
+  );
+  IF NOT v_ok OR v_err IS NOT NULL OR v_hold_id IS NULL THEN
+    RAISE EXCEPTION 'hold with healthy calendar failed: ok=% err=%', v_ok, v_err;
+  END IF;
+
+  SELECT ok, error_code, appointment_id INTO v_ok, v_err, v_appt_id
+  FROM public.scheduling_book_appointment(
+    v_a, v_contact, v_conv, v_svc, v_staff, v_slot, v_hold_id, 'human',
+    NULL, '96000000-0000-4000-8000-000000000001', now()
+  );
+  IF NOT v_ok OR v_err IS NOT NULL THEN
+    RAISE EXCEPTION 'book with healthy calendar failed: ok=% err=%', v_ok, v_err;
+  END IF;
+  SELECT calendar_sync_status INTO v_cal_status FROM appointments WHERE id = v_appt_id;
+  IF v_cal_status <> 'pending' THEN
+    RAISE EXCEPTION 'booked appointment calendar_sync_status=% (expected pending)', v_cal_status;
+  END IF;
+
+  -- revoked/disconnected integrations do not block and do not enqueue sync.
+  UPDATE calendar_integrations SET status = 'revoked', last_synced_at = NULL
+  WHERE id = v_integration;
+  SELECT ok, error_code INTO v_ok, v_err
+  FROM public.scheduling_create_hold(
+    v_a, v_svc, v_staff, v_slot + interval '1 hour', v_contact, v_conv, 'ai',
+    '95000000-0000-4000-8000-000000000005', now()
+  );
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'revoked calendar should not block availability: %', v_err;
+  END IF;
+
+  RAISE NOTICE 'scheduling calendar functional checks passed';
+END;
+$$;
+
 ROLLBACK;

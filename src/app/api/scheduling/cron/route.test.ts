@@ -10,6 +10,11 @@ const h = vi.hoisted(() => ({
     retried: 1,
     requeued: 0,
   })),
+  calendar: vi.fn(async () => ({
+    synced: 4,
+    failed: 1,
+    watch_renewed: 2,
+  })),
 }));
 
 vi.mock("next/server", () => ({
@@ -28,6 +33,10 @@ vi.mock("@/lib/automations/admin-client", () => ({
 vi.mock("@/lib/scheduling/reminders", () => ({
   expireStaleHoldsForCron: h.expire,
   processDueReminders: h.process,
+}));
+
+vi.mock("@/lib/scheduling/calendar/sync", () => ({
+  processCalendarSyncCron: h.calendar,
 }));
 
 import { GET } from "./route";
@@ -55,6 +64,12 @@ beforeEach(() => {
     retried: 1,
     requeued: 0,
   });
+  h.calendar.mockClear();
+  h.calendar.mockResolvedValue({
+    synced: 4,
+    failed: 1,
+    watch_renewed: 2,
+  });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -68,6 +83,7 @@ describe("GET /api/scheduling/cron", () => {
     expect(res.status).toBe(503);
     expect(h.expire).not.toHaveBeenCalled();
     expect(h.process).not.toHaveBeenCalled();
+    expect(h.calendar).not.toHaveBeenCalled();
   });
 
   it("returns 401 for missing, wrong or different-length header", async () => {
@@ -87,6 +103,9 @@ describe("GET /api/scheduling/cron", () => {
       now: expect.any(Date),
       batchSize: 50,
     });
+    expect(h.calendar).toHaveBeenCalledWith(h.db, {
+      now: expect.any(Date),
+    });
     expect(res.body).toEqual({
       expired_holds: 2,
       reminders_sent: 3,
@@ -94,9 +113,9 @@ describe("GET /api/scheduling/cron", () => {
       reminders_failed: 0,
       reminders_retried: 1,
       reminders_requeued: 0,
-      calendar_synced: 0,
-      calendar_failed: 0,
-      watch_renewed: 0,
+      calendar_synced: 4,
+      calendar_failed: 1,
+      watch_renewed: 2,
       deposits_expired: 0,
     });
   });

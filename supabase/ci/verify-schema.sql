@@ -1118,12 +1118,128 @@ BEGIN
         'scheduling_settings', 'scheduling_services', 'scheduling_staff',
         'scheduling_service_staff', 'scheduling_availability_rules',
         'scheduling_time_off', 'appointments', 'appointment_events',
-        'appointment_reminders'
+        'appointment_reminders', 'calendar_integrations', 'calendar_busy_blocks'
       ]) AS t(name)
       WHERE lower(pg_get_functiondef('public.redeem_invitation(text)'::regprocedure))
         NOT LIKE '%from ' || t.name || ' where account_id = v_old_account_id%'
     ) THEN
-      RAISE EXCEPTION 'redeem_invitation data-guard is missing a scheduling table — migration 097 did not apply';
+      RAISE EXCEPTION 'redeem_invitation data-guard is missing a scheduling/calendar table — migrations 097/099 did not apply';
+    END IF;
+  END;
+
+  -- 099: Google Calendar integrations + busy blocks (S5).
+  DECLARE
+    v_cal_tbl text;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.calendar_integrations',
+        'public.calendar_busy_blocks'
+      ]) AS t(name)
+      WHERE to_regclass(t.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a scheduling calendar table is missing — migration 099 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'calendar_integrations_account_staff_provider_key'
+        AND conrelid = 'public.calendar_integrations'::regclass
+    ) THEN
+      RAISE EXCEPTION 'calendar_integrations unique(account, staff, provider) is missing — migration 099 did not apply';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'calendar_busy_blocks_integration_event_key'
+        AND conrelid = 'public.calendar_busy_blocks'::regclass
+    ) THEN
+      RAISE EXCEPTION 'calendar_busy_blocks unique(integration, external_event) is missing — migration 099 did not apply';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.calendar_integrations'::regclass
+        AND contype = 'c'
+        AND pg_get_constraintdef(oid) ILIKE '%needs_reauth%'
+        AND pg_get_constraintdef(oid) ILIKE '%revoked%'
+        AND pg_get_constraintdef(oid) ILIKE '%error%'
+    ) THEN
+      RAISE EXCEPTION 'calendar_integrations status check is missing expected states — migration 099 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.idx_calendar_integrations_account_staff',
+        'public.idx_calendar_integrations_watch_expiry',
+        'public.idx_calendar_integrations_connected_sync',
+        'public.idx_calendar_busy_blocks_account_starts',
+        'public.idx_calendar_busy_blocks_integration_starts'
+      ]) AS i(name)
+      WHERE to_regclass(i.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a scheduling calendar index is missing — migration 099 did not apply';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'calendar_integrations_same_account')
+       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'calendar_busy_blocks_same_account') THEN
+      RAISE EXCEPTION 'calendar same-account triggers are missing — migration 099 did not apply';
+    END IF;
+
+    FOREACH v_cal_tbl IN ARRAY ARRAY[
+      'calendar_integrations', 'calendar_busy_blocks'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_cal_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 099 did not apply', v_cal_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_cal_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_cal_tbl), 'INSERT')
+         OR has_table_privilege('anon', format('public.%I', v_cal_tbl), 'UPDATE')
+         OR has_table_privilege('anon', format('public.%I', v_cal_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'anon has privileges on % — migration 099 grants are wrong', v_cal_tbl;
+      END IF;
+      IF has_table_privilege('authenticated', format('public.%I', v_cal_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_cal_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_cal_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'authenticated can write % directly — migration 099 must keep writes service_role-only', v_cal_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_cal_tbl
+          AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+      ) THEN
+        RAISE EXCEPTION '% has a client write policy — migration 099 must keep writes service_role-only', v_cal_tbl;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_cal_tbl AND cmd = 'SELECT'
+      ) THEN
+        RAISE EXCEPTION '% is missing its member SELECT policy — migration 099 did not apply', v_cal_tbl;
+      END IF;
+      IF NOT has_table_privilege('service_role', format('public.%I', v_cal_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_cal_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_cal_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_cal_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'service_role lacks privileges on % — migration 099 grants are wrong', v_cal_tbl;
+      END IF;
+    END LOOP;
+
+    IF NOT has_column_privilege('authenticated', 'public.calendar_integrations', 'status', 'SELECT')
+       OR NOT has_column_privilege('authenticated', 'public.calendar_integrations', 'staff_id', 'SELECT')
+       OR NOT has_column_privilege('authenticated', 'public.calendar_busy_blocks', 'starts_at', 'SELECT') THEN
+      RAISE EXCEPTION 'authenticated lacks safe column grants on calendar tables — migration 099 did not apply';
+    END IF;
+    IF has_column_privilege('authenticated', 'public.calendar_integrations', 'access_token_enc', 'SELECT')
+       OR has_column_privilege('authenticated', 'public.calendar_integrations', 'refresh_token_enc', 'SELECT')
+       OR has_column_privilege('authenticated', 'public.calendar_integrations', 'watch_token_hash', 'SELECT')
+       OR has_column_privilege('authenticated', 'public.calendar_integrations', 'sync_token', 'SELECT') THEN
+      RAISE EXCEPTION 'authenticated can read calendar secrets — migration 099 column grants are wrong';
+    END IF;
+    IF pg_get_functiondef('public.scheduling_staff_calendar_blocked(uuid,uuid,timestamptz)'::regprocedure)
+         NOT LIKE '%calendar_integrations%'
+       OR pg_get_functiondef('public.scheduling_busy_block_conflict(uuid,uuid,timestamptz,timestamptz)'::regprocedure)
+         NOT LIKE '%calendar_busy_blocks%' THEN
+      RAISE EXCEPTION 'calendar fail-closed helper functions lost their table references';
     END IF;
   END;
 

@@ -3385,6 +3385,21 @@
         "portalDisabled": "Online self-service is turned off.",
         "moduleInactive": "Online self-service is not available for this business right now.",
         "loadFailed": "Could not load the appointment."
+      },
+      "calendar": {
+        "disabled": "Google Calendar sync is disabled.",
+        "notConfigured": "Google Calendar is not configured.",
+        "invalidStaff": "Staff member not found in this account.",
+        "invalidCalendar": "The selected calendar is not valid.",
+        "invalidState": "The connection request is invalid or expired. Please try again.",
+        "missingVerifier": "The connection verification is missing. Please connect again.",
+        "exchangeFailed": "Could not complete the Google connection. Please try again.",
+        "missingRefreshToken": "Google did not return a persistent access token. Revoke access in your Google account and try again.",
+        "connectFailed": "Could not save the Google Calendar connection.",
+        "notFound": "No calendar is connected for this staff member.",
+        "disconnectFailed": "Could not disconnect the calendar.",
+        "webhookInvalid": "Invalid calendar notification.",
+        "staffLookupFailed": "Could not verify the staff member."
       }
     }
   },
@@ -3829,7 +3844,8 @@
       "tabs": {
         "services": "Services",
         "team": "Team & schedules",
-        "policies": "Policies"
+        "policies": "Policies",
+        "calendars": "Calendars"
       },
       "save": "Save changes",
       "saving": "Saving…",
@@ -4001,6 +4017,35 @@
           "rescheduleWindow": "Rescheduling window must be between 0 and 168 hours.",
           "policyText": "Policy text can be up to 1000 characters."
         }
+      },
+      "calendars": {
+        "title": "Calendars",
+        "description": "Connect each staff member's Google Calendar to sync appointments and block busy time.",
+        "disabledTitle": "Google Calendar sync is disabled",
+        "disabledDescription": "Google Calendar sync is turned off on this server. Enable it once OAuth verification is approved.",
+        "notConfigured": "Google Calendar is not configured on this server.",
+        "notConfiguredHint": "Google OAuth credentials are missing. Contact the deployment administrator.",
+        "loading": "Loading calendars…",
+        "loadFailed": "Could not load calendars.",
+        "retry": "Retry",
+        "connect": "Connect Google Calendar",
+        "reconnect": "Reconnect",
+        "disconnect": "Disconnect",
+        "disconnecting": "Disconnecting…",
+        "noStaff": "Add staff in Team & schedules before connecting calendars.",
+        "noIntegrations": "No calendars connected yet.",
+        "statusConnected": "Connected",
+        "statusNeedsReauth": "Reconnect required",
+        "statusError": "Error",
+        "statusRevoked": "Disconnected",
+        "statusDisconnected": "Disconnected",
+        "needsReauthWarning": "Google Calendar access expired or was revoked. Reconnect to resume syncing; this staff member's availability is blocked meanwhile.",
+        "lastSync": "Last sync",
+        "neverSynced": "Never",
+        "lastError": "Last error",
+        "connectedAccount": "Account",
+        "disconnected": "Calendar disconnected.",
+        "disconnectFailed": "Could not disconnect the calendar."
       }
     },
     "panel": {
