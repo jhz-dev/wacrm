@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
+import enMessages from "../messages/en.json";
 
 // --- Scenario knobs the mock reads -----------------------------------------
 // `mockUser`         — what getUser() resolves to (a refreshed session ⇒ user,
@@ -16,6 +17,12 @@ let refreshedCookies: Array<{
   value: string;
   options: Record<string, unknown>;
 }> = [];
+let mockSessionAccessToken: string | null = null;
+let ensureResult: {
+  data: string | null;
+  error: { code: string | null } | null;
+} = { data: null, error: null };
+let rpcCalls: string[] = [];
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
@@ -33,6 +40,18 @@ vi.mock("@supabase/ssr", () => ({
         if (refreshedCookies.length) opts.cookies.setAll(refreshedCookies);
         return { data: { user: mockUser } };
       },
+      getSession: async () => ({
+        data: {
+          session: mockSessionAccessToken
+            ? { access_token: mockSessionAccessToken }
+            : null,
+        },
+      }),
+    },
+    rpc: async (fn: string) => {
+      rpcCalls.push(fn);
+      if (fn === "ensure_active_session") return ensureResult;
+      return { data: null, error: null };
     },
   }),
 }));
@@ -40,14 +59,39 @@ vi.mock("@supabase/ssr", () => ({
 // Imported after the mock is registered.
 const { middleware } = await import("./middleware");
 
+const SID1 = "11111111-1111-4111-8111-111111111111";
+const SID2 = "22222222-2222-4222-8222-222222222222";
+
+function makeJwt(payload: unknown): string {
+  const encode = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${encode({ alg: "HS256" })}.${encode(payload)}.sig`;
+}
+
+function jwtWithSession(sessionId: string | null): string {
+  return makeJwt(payloadWithSession(sessionId));
+}
+
+function payloadWithSession(sessionId: string | null): Record<string, string> {
+  return sessionId ? { sub: "user-1", session_id: sessionId } : { sub: "user-1" };
+}
+
 beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+  delete process.env.SINGLE_SESSION_ENFORCED;
   mockUser = null;
   refreshedCookies = [];
+  mockSessionAccessToken = null;
+  ensureResult = { data: null, error: null };
+  rpcCalls = [];
 });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  delete process.env.SINGLE_SESSION_ENFORCED;
+});
 
 const ROTATED = {
   name: "sb-test-auth-token",
@@ -192,6 +236,172 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
       new NextRequest("https://app.test/api/scheduling/cron"),
     );
     expect(schedulingCron.headers.get("location")).toBeNull();
+  });
+});
+
+describe("middleware — single active session enforcement", () => {
+  beforeEach(() => {
+    process.env.SINGLE_SESSION_ENFORCED = "true";
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("does not call ensure_active_session when the flag is off", async () => {
+    delete process.env.SINGLE_SESSION_ENFORCED;
+    mockUser = { id: "user-1" };
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID2, error: null };
+
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+
+    expect(rpcCalls).toEqual([]);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("allows a matching session and preserves refreshed cookies (#288)", async () => {
+    mockUser = { id: "user-1" };
+    refreshedCookies = [ROTATED];
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID1, error: null };
+
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+
+    expect(rpcCalls).toEqual(["ensure_active_session"]);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it("evicts a mismatched page session and clears chunked auth cookies without leaking rotated ones", async () => {
+    mockUser = { id: "user-1" };
+    refreshedCookies = [ROTATED];
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID2, error: null };
+
+    const req = new NextRequest("https://app.test/dashboard", {
+      headers: {
+        cookie:
+          "sb-test-auth-token.0=old-chunk-0; sb-test-auth-token.1=old-chunk-1; untouched=keep",
+      },
+    });
+    const res = await middleware(req);
+
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("reason")).toBe("session_replaced");
+
+    expect(res.cookies.get("sb-test-auth-token.0")?.value).toBe("");
+    expect(res.cookies.get("sb-test-auth-token.0")?.maxAge).toBe(0);
+    expect(res.cookies.get("sb-test-auth-token.1")?.value).toBe("");
+    expect(res.cookies.get("sb-test-auth-token")?.value).toBe("");
+    expect(res.cookies.get("sb-test-auth-token")?.value).not.toBe(ROTATED.value);
+    expect(res.cookies.get("untouched")).toBeUndefined();
+  });
+
+  it("returns 401 JSON with code session_replaced for protected APIs", async () => {
+    mockUser = { id: "user-1" };
+    refreshedCookies = [ROTATED];
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID2, error: null };
+
+    const res = await middleware(
+      new NextRequest("https://app.test/api/whatsapp/send", {
+        method: "POST",
+        headers: { cookie: "sb-test-auth-token=old-token" },
+      }),
+    );
+
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { code?: string; error?: string };
+    expect(body.code).toBe("session_replaced");
+    expect(body.error).toBe(enMessages.Api.common.sessionReplaced);
+    expect(res.cookies.get("sb-test-auth-token")?.value).toBe("");
+  });
+
+  it("fails open on RPC/DB errors and logs only the error code", async () => {
+    mockUser = { id: "user-1" };
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: null, error: { code: "XX000" } };
+
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+
+    expect(res.headers.get("location")).toBeNull();
+    expect(console.warn).toHaveBeenCalledWith(
+      "[middleware] session check failed; allowing request",
+      { code: "XX000" },
+    );
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(SID1);
+  });
+
+  it("allows tokens without a session_id claim without calling the RPC", async () => {
+    mockUser = { id: "user-1" };
+    mockSessionAccessToken = makeJwt(payloadWithSession(null));
+    ensureResult = { data: SID2, error: null };
+
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+
+    expect(res.headers.get("location")).toBeNull();
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("exempts /auth/callback, /api/auth/session/activate and /logout", async () => {
+    mockUser = { id: "user-1" };
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID2, error: null };
+
+    for (const path of [
+      "/auth/callback?code=abc",
+      "/api/auth/session/activate",
+      "/logout",
+    ]) {
+      rpcCalls = [];
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status).not.toBe(401);
+      expect(res.headers.get("location")).toBeNull();
+      expect(rpcCalls).toEqual([]);
+    }
+  });
+
+  it("redirects a replaced session on /login to /login?reason instead of /dashboard", async () => {
+    mockUser = { id: "user-1" };
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID2, error: null };
+
+    const res = await middleware(
+      new NextRequest("https://app.test/login", {
+        headers: { cookie: "sb-test-auth-token=old-token" },
+      }),
+    );
+
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("reason")).toBe("session_replaced");
+    expect(res.cookies.get("sb-test-auth-token")?.value).toBe("");
+  });
+
+  it("keeps the invite redirect for a valid session on /login", async () => {
+    mockUser = { id: "user-1" };
+    refreshedCookies = [ROTATED];
+    mockSessionAccessToken = jwtWithSession(SID1);
+    ensureResult = { data: SID1, error: null };
+
+    const res = await middleware(
+      new NextRequest("https://app.test/login?invite=abc123"),
+    );
+
+    expect(res.headers.get("location")).toContain("/join/abc123");
+    expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it("does not call ensure for signed-out requests", async () => {
+    mockUser = null;
+    mockSessionAccessToken = jwtWithSession(SID1);
+
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+    expect(rpcCalls).toEqual([]);
   });
 });
 

@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
   verifyOtp: vi.fn(),
+  getSession: vi.fn(),
+  rpc: vi.fn(),
   createClient: vi.fn(),
 }));
 
@@ -15,6 +17,14 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { GET } from './route';
 
+const SID = '11111111-1111-4111-8111-111111111111';
+
+function makeJwt(payload: unknown): string {
+  const encode = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256' })}.${encode(payload)}.sig`;
+}
+
 function request(query: string): Request {
   return new Request(`http://localhost:3000/auth/callback?${query}`);
 }
@@ -22,11 +32,17 @@ function request(query: string): Request {
 beforeEach(() => {
   mocks.exchangeCodeForSession.mockResolvedValue({ error: null });
   mocks.verifyOtp.mockResolvedValue({ error: null });
+  mocks.getSession.mockResolvedValue({
+    data: { session: { access_token: makeJwt({ session_id: SID }) } },
+  });
+  mocks.rpc.mockResolvedValue({ error: null });
   mocks.createClient.mockResolvedValue({
     auth: {
       exchangeCodeForSession: mocks.exchangeCodeForSession,
       verifyOtp: mocks.verifyOtp,
+      getSession: mocks.getSession,
     },
+    rpc: mocks.rpc,
   });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -39,9 +55,10 @@ describe('GET /auth/callback', () => {
     expect(mocks.verifyOtp).not.toHaveBeenCalled();
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/reset-password');
+    expect(mocks.rpc).toHaveBeenCalledWith('activate_user_session');
   });
 
-  it('verifies a token_hash link through verifyOtp', async () => {
+  it('verifies a token_hash link through verifyOtp and activates the session', async () => {
     const res = await GET(
       request('token_hash=th-1&type=recovery&next=%2Freset-password'),
     );
@@ -52,6 +69,41 @@ describe('GET /auth/callback', () => {
     });
     expect(mocks.exchangeCodeForSession).not.toHaveBeenCalled();
     expect(res.headers.get('location')).toBe('/reset-password');
+    expect(mocks.rpc).toHaveBeenCalledWith('activate_user_session');
+  });
+
+  it('does not call activate when the minted token has no session_id claim', async () => {
+    mocks.getSession.mockResolvedValue({
+      data: { session: { access_token: makeJwt({ sub: 'user-1' }) } },
+    });
+    const res = await GET(request('code=abc'));
+    expect(res.headers.get('location')).toBe('/dashboard');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('still redirects when activation fails (best-effort)', async () => {
+    mocks.rpc.mockResolvedValue({
+      error: { code: 'XX000', message: `db down ${SID}` },
+    });
+    const res = await GET(request('code=abc&next=%2Freset-password'));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/reset-password');
+    expect(console.warn).toHaveBeenCalledWith(
+      '[GET /auth/callback] session activation failed:',
+      { code: 'XX000' },
+    );
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(SID);
+  });
+
+  it('still redirects when reading the session or calling the RPC throws', async () => {
+    mocks.getSession.mockRejectedValue(new Error('session read failed'));
+    const res = await GET(request('code=abc'));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/dashboard');
+    expect(console.warn).toHaveBeenCalledWith(
+      '[GET /auth/callback] session activation threw:',
+      { name: 'Error' },
+    );
   });
 
   it('defaults next to /dashboard when absent', async () => {
@@ -78,6 +130,7 @@ describe('GET /auth/callback', () => {
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/login?error=link_invalid');
     expect(console.warn).toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it('reports a link Supabase already rejected as expired, without touching the client', async () => {
