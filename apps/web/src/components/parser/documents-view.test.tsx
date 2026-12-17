@@ -49,6 +49,8 @@ function row(overrides: Partial<ParserDocumentRow> = {}): ParserDocumentRow {
     input_kind: "xml",
     doc_type: "invoice",
     status: "parsed",
+    purpose: "parser",
+    payment_request_id: null,
     contact_id: null,
     conversation_id: null,
     message_id: null,

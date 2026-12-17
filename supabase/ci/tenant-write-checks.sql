@@ -1154,4 +1154,158 @@ END;
 $$;
 RESET ROLE;
 
+-- ============================================================
+-- Manual payments (113) tenant/RLS checks
+-- ============================================================
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_a UUID := current_setting('ci.account_a')::uuid;
+  v_b UUID := current_setting('ci.account_b')::uuid;
+BEGIN
+  INSERT INTO public.account_bank_accounts (
+    id, account_id, label, bank_name, account_type, account_number,
+    id_type, id_number, holder_name, bre_b_key, is_default
+  ) VALUES
+    (
+      '71000000-0000-4000-8000-00000000000a', v_a, 'Ahorros A', 'Bancolombia',
+      'savings', '1234567890', 'cc', '1020304050', 'Comercio A', 'bre-b-a', true
+    ),
+    (
+      '71000000-0000-4000-8000-00000000000b', v_b, 'Ahorros B', 'Davivienda',
+      'checking', '9876543210', 'nit', '900123456', 'Comercio B', null, true
+    );
+
+  INSERT INTO public.manual_payment_requests (
+    id, account_id, contact_id, conversation_id, bank_account_id,
+    bank_account_snapshot, amount_cents, concept, status, request_id
+  ) VALUES
+    (
+      '72000000-0000-4000-8000-00000000000a', v_a,
+      'c0000000-0000-4000-8000-00000000000a',
+      'd0000000-0000-4000-8000-00000000000a',
+      '71000000-0000-4000-8000-00000000000a',
+      '{"label":"Ahorros A","accountNumber":"1234567890"}'::jsonb,
+      5000000, 'Cobro A', 'pending',
+      '73000000-0000-4000-8000-00000000000a'
+    ),
+    (
+      '72000000-0000-4000-8000-00000000000b', v_b,
+      'c0000000-0000-4000-8000-00000000000b',
+      'd1000000-0000-4000-8000-00000000000b',
+      '71000000-0000-4000-8000-00000000000b',
+      '{"label":"Ahorros B","accountNumber":"9876543210"}'::jsonb,
+      3000000, 'Cobro B', 'pending',
+      '73000000-0000-4000-8000-00000000000b'
+    );
+
+  INSERT INTO public.parser_documents (
+    id, account_id, source_channel, input_kind, status, purpose,
+    payment_request_id, storage_path
+  ) VALUES (
+    '74000000-0000-4000-8000-00000000000a', v_a, 'whatsapp_media', 'image',
+    'needs_review', 'payment_receipt',
+    '72000000-0000-4000-8000-00000000000a',
+    'chat-media/account-' || v_a::text || '/inbound/receipt-a.jpg'
+  ), (
+    '74000000-0000-4000-8000-00000000000b', v_b, 'whatsapp_media', 'image',
+    'needs_review', 'payment_receipt',
+    '72000000-0000-4000-8000-00000000000b',
+    'chat-media/account-' || v_b::text || '/inbound/receipt-b.jpg'
+  );
+
+  INSERT INTO public.manual_payment_receipts (
+    id, account_id, payment_request_id, parser_document_id, status
+  ) VALUES
+    (
+      '75000000-0000-4000-8000-00000000000a', v_a,
+      '72000000-0000-4000-8000-00000000000a',
+      '74000000-0000-4000-8000-00000000000a', 'needs_review'
+    ),
+    (
+      '75000000-0000-4000-8000-00000000000b', v_b,
+      '72000000-0000-4000-8000-00000000000b',
+      '74000000-0000-4000-8000-00000000000b', 'needs_review'
+    );
+END;
+$$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}',
+  true
+);
+DO $$
+DECLARE
+  v_count INTEGER;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.account_bank_accounts;
+  IF v_count <> 1 OR EXISTS (
+    SELECT 1 FROM public.account_bank_accounts
+    WHERE id = '71000000-0000-4000-8000-00000000000a'
+  ) THEN
+    RAISE EXCEPTION 'account B saw account A bank accounts (count=%)', v_count;
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.manual_payment_requests;
+  IF v_count <> 1 OR EXISTS (
+    SELECT 1 FROM public.manual_payment_requests
+    WHERE id = '72000000-0000-4000-8000-00000000000a'
+  ) THEN
+    RAISE EXCEPTION 'account B saw account A manual payment requests (count=%)', v_count;
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.manual_payment_receipts;
+  IF v_count <> 1 OR EXISTS (
+    SELECT 1 FROM public.manual_payment_receipts
+    WHERE id = '75000000-0000-4000-8000-00000000000a'
+  ) THEN
+    RAISE EXCEPTION 'account B saw account A manual payment receipts (count=%)', v_count;
+  END IF;
+
+  BEGIN
+    INSERT INTO public.account_bank_accounts (
+      account_id, label, bank_name, account_type, account_number,
+      id_type, id_number, holder_name
+    ) VALUES (
+      current_setting('ci.account_b')::uuid, 'Propia', 'Banco', 'savings',
+      '11112222', 'cc', '12345678', 'Titular'
+    );
+    RAISE EXCEPTION 'an authenticated member inserted a bank account';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE public.account_bank_accounts SET label = 'hacked'
+    WHERE id = '71000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member updated a bank account';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    DELETE FROM public.account_bank_accounts
+    WHERE id = '71000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member deleted a bank account';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE public.manual_payment_requests SET status = 'confirmed'
+    WHERE id = '72000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member updated a manual payment request';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE public.manual_payment_receipts SET status = 'confirmed'
+    WHERE id = '75000000-0000-4000-8000-00000000000b';
+    RAISE EXCEPTION 'an authenticated member updated a manual payment receipt';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+RESET ROLE;
+
 ROLLBACK;

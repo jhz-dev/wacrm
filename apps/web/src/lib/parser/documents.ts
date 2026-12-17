@@ -213,7 +213,8 @@ export async function listDocuments(
   let query = db
     .from("parser_documents")
     .select("*")
-    .eq("account_id", accountId);
+    .eq("account_id", accountId)
+    .eq("purpose", "parser");
 
   if (filters.status && filters.status.length > 0) {
     query = query.in("status", filters.status);
@@ -269,6 +270,7 @@ export async function getDocumentRow(
     .select("*")
     .eq("id", id)
     .eq("account_id", accountId)
+    .eq("purpose", "parser")
     .maybeSingle();
   if (error) {
     console.error(
@@ -324,6 +326,7 @@ export async function countMonthlyUsage(
     .from("parser_documents")
     .select("id", { count: "exact", head: true })
     .eq("account_id", accountId)
+    .eq("purpose", "parser")
     .gte("created_at", startOfUtcMonth(now))
     .in("input_kind", quotaKindsFor(kind));
   if (error) {
@@ -385,6 +388,7 @@ export async function createDocumentFromUpload(
     .from("parser_documents")
     .select("*")
     .eq("account_id", accountId)
+    .eq("purpose", "parser")
     .eq("sha256", sha256)
     .neq("status", "failed")
     .limit(1)
@@ -444,6 +448,7 @@ export async function createDocumentFromUpload(
     source_channel: "web_upload" as const,
     input_kind: sniff.kind,
     status: "queued" as const,
+    purpose: "parser" as const,
     uploaded_by: userId,
     storage_bucket: PARSER_BUCKET,
     storage_path: storagePath,
@@ -832,7 +837,8 @@ export async function deleteDocument(
     .from("parser_documents")
     .delete()
     .eq("id", args.id)
-    .eq("account_id", args.accountId);
+    .eq("account_id", args.accountId)
+    .eq("purpose", "parser");
   if (error) {
     console.error(
       "[parser documents] delete failed:",

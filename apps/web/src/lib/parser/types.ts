@@ -206,6 +206,8 @@ export interface ParserDocumentRow {
   input_kind: ParserInputKind;
   doc_type: ParserDocType | null;
   status: ParserStatus;
+  purpose: "parser" | "payment_receipt";
+  payment_request_id: string | null;
   contact_id: string | null;
   conversation_id: string | null;
   message_id: string | null;

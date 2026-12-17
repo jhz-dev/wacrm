@@ -60,7 +60,9 @@ BEGIN
       ('conversation_send_enforcement', true),
       ('ai_quota_enforcement', true),
       ('ai_breaker_enabled', true),
-      ('ai_addon_packs_enabled', true)
+      ('ai_addon_packs_enabled', true),
+      ('payments_bank_transfer_enabled', false),
+      ('payments_receipt_review_enabled', false)
     ) AS expected(key, default_enabled)
     LEFT JOIN public.feature_flags f ON f.key = expected.key
     WHERE f.key IS NULL OR f.default_enabled IS DISTINCT FROM expected.default_enabled

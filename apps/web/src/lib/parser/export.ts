@@ -782,6 +782,7 @@ export async function queryExportData(
     .from("parser_documents")
     .select("*")
     .eq("account_id", accountId)
+    .eq("purpose", "parser")
     .in("status", requestedStatuses);
   if (filters.doc_type && filters.doc_type.length > 0) {
     query = query.in("doc_type", filters.doc_type);
@@ -1207,6 +1208,7 @@ export async function createExport(
         updated_at: nowDate.toISOString(),
       })
       .eq("account_id", accountId)
+      .eq("purpose", "parser")
       .in("id", idsToMark)
       .in("status", ["parsed", "approved"]);
     if ((update as { error?: unknown } | null)?.error) {
