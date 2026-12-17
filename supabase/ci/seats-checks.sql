@@ -337,7 +337,7 @@ BEGIN
   IF r.per_seat IS NOT TRUE OR r.seat_limit <> 2 OR r.seats_purchased <> 2
      OR r.included_seats <> 2 OR r.plan_id <> 'business'
      OR r.extra_seat_price_cop_monthly <> 69000
-     OR r.extra_seat_price_cop_yearly <> 690000 THEN
+     OR r.extra_seat_price_cop_yearly <> 759000 THEN
     RAISE EXCEPTION 'business state wrong: %', row_to_json(r);
   END IF;
 

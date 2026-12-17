@@ -106,7 +106,8 @@ En lo que sigue, `<ACCOUNT_ID>` es ese uuid.
 
 ```sql
 select s.id as subscription_id, s.plan_id, pl.name as plan, s.status,
-       s.trial_ends_at, s.current_period_start, s.current_period_end,
+       s.billing_interval, s.trial_ends_at,
+       s.current_period_start, s.current_period_end,
        s.cancel_at_period_end, s.payment_provider,
        (s.gateway_source_token is not null) as tiene_fuente,
        pl.price_cop_monthly, pl.modules, pl.max_agents, pl.max_conversations_mo
@@ -529,9 +530,10 @@ pasó (probablemente se pagó).
 
 El precio de runtime vive en la tabla `plans`, pero hay un espejo TypeScript
 (`src/lib/billing/plans.ts`) que `src/lib/billing/plans.test.ts` valida
-**contra el texto del seed de la migración 061**. Un cambio de precios requiere
-las tres cosas: migración nueva, `plans.ts` actualizado y el origen que parsea
-el test. No es un arreglo de soporte: es un cambio de código con PR.
+**contra el texto de las migraciones 106 + 111** (la landing tiene su propio
+espejo en `landing/lib/billing/plans.ts`). Un cambio de precios requiere las
+tres cosas: migración nueva, `plans.ts` actualizado (app y landing) y el origen
+que parsea el test. No es un arreglo de soporte: es un cambio de código con PR.
 
 ---
 
@@ -895,6 +897,31 @@ delete from auth.users;
 
 O directamente `supabase db reset --no-seed`, que además replaya todas las
 migraciones (borra **todo** el stack local).
+
+## Facturación anual (111)
+
+- **Catálogo**: anual = 11× mensual (pagás 11 meses, el 12.º gratis):
+  Starter $990.000/año, Pro $1.650.000/año, Business $2.739.000/año + asiento
+  extra $759.000/año. Mensuales sin cambios. Un cambio de precio requiere
+  migración nueva + espejos `src/lib/billing/plans.ts` y
+  `landing/lib/billing/plans.ts` (no se toca a mano en soporte).
+- **Estado del tenant**: `subscriptions.billing_interval` (`monthly` |
+  `yearly`) es la autoridad de la próxima renovación. `billing_invoices.
+  billing_interval` es el snapshot del ciclo facturado; `checkout_sessions.
+  billing_interval` conserva el ciclo en resume 3DS. Filas previas a 111
+  quedaron en `monthly` (backfill).
+- **Cobros**: el checkout acepta `interval=yearly` y cobra el monto anual
+  (base + asientos extra anuales) con período `+1 año`; el webhook activa con
+  el intervalo de la invoice; el cron renueva según
+  `subscriptions.billing_interval`. Un PSE/3DS pendiente conserva el intervalo
+  de su invoice/sesión.
+- **Downgrade a Free**: `apply_scheduled_downgrade` resetea
+  `billing_interval = 'monthly'` (Free es rodante mensual).
+- **Cambios de asientos anuales**: sin prorrateo; el próximo ciclo anual
+  factura base anual + asientos extra anuales según `subscriptions.seats`.
+- **Chequeo local**: `supabase/ci/annual-billing-checks.sql` +
+  `tenant-write-checks.sql` + `verify-schema.sql` + `annual-billing-migration.
+  test.ts`.
 
 ## Asientos y downgrade a Free (107)
 

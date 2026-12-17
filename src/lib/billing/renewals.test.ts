@@ -944,11 +944,11 @@ describe("runDailyBilling — Business por asientos (107)", () => {
     id: "business",
     name: "Business",
     price_cop_monthly: 249000,
-    price_cop_yearly: 2490000,
+    price_cop_yearly: 2739000,
     max_agents: null,
     included_seats: 2,
     extra_seat_price_cop_monthly: 69000,
-    extra_seat_price_cop_yearly: 690000,
+    extra_seat_price_cop_yearly: 759000,
     is_active: true,
     is_free: false,
   };
@@ -985,7 +985,7 @@ describe("runDailyBilling — Business por asientos (107)", () => {
           id: "pro",
           name: "Pro",
           price_cop_monthly: 150000,
-          price_cop_yearly: 1500000,
+          price_cop_yearly: 1650000,
           max_agents: 5,
           included_seats: 5,
           extra_seat_price_cop_monthly: null,
@@ -998,6 +998,141 @@ describe("runDailyBilling — Business por asientos (107)", () => {
     const { gw } = makeGateway();
     await runDailyBilling(db, gw, NOW);
     expect(state.invoices[0]).toMatchObject({ amount_cop: 150000, seats: 5 });
+  });
+});
+
+describe("runDailyBilling — facturación anual (111)", () => {
+  const annualProPlan = {
+    id: "pro",
+    name: "Pro",
+    price_cop_monthly: 150000,
+    price_cop_yearly: 1650000,
+    max_agents: 5,
+    included_seats: 5,
+    extra_seat_price_cop_monthly: null,
+    extra_seat_price_cop_yearly: null,
+    is_active: true,
+    is_free: false,
+  };
+  const annualBusinessPlan = {
+    id: "business",
+    name: "Business",
+    price_cop_monthly: 249000,
+    price_cop_yearly: 2739000,
+    max_agents: null,
+    included_seats: 2,
+    extra_seat_price_cop_monthly: 69000,
+    extra_seat_price_cop_yearly: 759000,
+    is_active: true,
+    is_free: false,
+  };
+
+  it("suscripción yearly renueva con precio anual y extiende +1 año", async () => {
+    const { db, state } = makeDb({
+      plans: [annualProPlan],
+      subscriptions: [
+        dueSub({
+          plan_id: "pro",
+          billing_interval: "yearly",
+          current_period_end: "2027-01-09T00:00:00Z",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.renewalsApproved).toBe(1);
+    expect(state.invoices[0]).toMatchObject({
+      plan_id: "pro",
+      amount_cop: 1650000,
+      billing_interval: "yearly",
+      period_start: "2027-01-09",
+      period_end: "2028-01-09",
+    });
+    expect(calls[0].args.amountInCents).toBe(165_000_000);
+    expect(state.subscriptions[0]).toMatchObject({
+      status: "active",
+      current_period_end: "2028-01-09",
+      billing_interval: "yearly",
+    });
+  });
+
+  it("Business anual con asientos extra: base 2.739.000 + 2 × 759.000 = 4.257.000 COP", async () => {
+    const { db, state } = makeDb({
+      plans: [annualBusinessPlan],
+      subscriptions: [
+        dueSub({
+          plan_id: "business",
+          seats: 4,
+          billing_interval: "yearly",
+          current_period_end: "2027-01-09T00:00:00Z",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway();
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.renewalsApproved).toBe(1);
+    expect(state.invoices[0]).toMatchObject({
+      plan_id: "business",
+      amount_cop: 4257000,
+      seats: 4,
+      billing_interval: "yearly",
+      period_start: "2027-01-09",
+      period_end: "2028-01-09",
+    });
+    expect(calls[0].args.amountInCents).toBe(425_700_000);
+  });
+
+  it("suscripción sin billing_interval (legacy) renueva mensual como siempre", async () => {
+    const { db, state } = makeDb({ subscriptions: [dueSub()] });
+    const { gw } = makeGateway();
+    await runDailyBilling(db, gw, NOW);
+    expect(state.invoices[0]).toMatchObject({
+      amount_cop: 150000,
+      billing_interval: "monthly",
+      period_end: "2027-02-09",
+    });
+  });
+
+  it("dunning/reintento de una invoice anual conserva monto e intervalo", async () => {
+    const { db, state } = makeDb({
+      plans: [annualProPlan],
+      subscriptions: [
+        dueSub({
+          plan_id: "pro",
+          status: "past_due",
+          billing_interval: "yearly",
+          current_period_end: "2027-01-09T00:00:00Z",
+        }),
+      ],
+      invoices: [
+        openInvoice({
+          amount_cop: 1650000,
+          billing_interval: "yearly",
+          period_end: "2028-01-09",
+          attempts: 1,
+          last_attempt_at: "2027-01-09T08:00:00Z",
+          failure_code: "DECLINED: x",
+        }),
+      ],
+    });
+    const { gw, calls } = makeGateway(() => ({
+      id: "txn-annual-retry",
+      reference: "SUB-2027-000001-R2",
+      status: "declined",
+      statusMessage: "Fondos insuficientes",
+      amountInCents: 165000000,
+      currency: "COP",
+    }));
+    const report = await runDailyBilling(db, gw, NOW);
+    expect(report.retries).toBe(1);
+    expect(calls[0].args.amountInCents).toBe(165_000_000);
+    expect(state.invoices[0]).toMatchObject({
+      amount_cop: 1650000,
+      billing_interval: "yearly",
+      period_end: "2028-01-09",
+      attempts: 2,
+      failure_code: "DECLINED: Fondos insuficientes",
+    });
   });
 });
 

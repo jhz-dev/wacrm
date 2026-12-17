@@ -16,6 +16,11 @@ const migrationSql = readFileSync(
   "utf8",
 );
 
+const annualMigrationSql = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "111_annual_billing.sql"),
+  "utf8",
+);
+
 function splitTopLevel(input: string): string[] {
   const out: string[] = [];
   let current = "";
@@ -83,16 +88,41 @@ function freeInsertPlan(): Record<string, string | number | boolean | string[] |
   return out;
 }
 
+/** Overrides de precios anuales de la migración 111 (vigentes sobre 106). */
+function annualOverrides(): Record<
+  string,
+  Record<string, string | number | boolean | string[] | null>
+> {
+  const out: Record<
+    string,
+    Record<string, string | number | boolean | string[] | null>
+  > = {};
+  const matches = annualMigrationSql.matchAll(
+    /UPDATE plans SET([\s\S]*?)WHERE id = '(\w+)';/gi,
+  );
+  for (const match of matches) {
+    const patch: Record<string, string | number | boolean | string[] | null> = {};
+    for (const part of splitTopLevel(match[1])) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      patch[part.slice(0, idx).trim()] = sqlValue(part.slice(idx + 1).trim());
+    }
+    out[match[2]] = { ...(out[match[2]] ?? {}), ...patch };
+  }
+  return out;
+}
+
 function planRows(): Record<string, Record<string, string | number | boolean | string[] | null>> {
+  const overrides = annualOverrides();
   return {
-    free: freeInsertPlan(),
-    starter: assignmentPlan("starter"),
-    pro: assignmentPlan("pro"),
-    business: assignmentPlan("business"),
+    free: { ...freeInsertPlan(), ...(overrides.free ?? {}) },
+    starter: { ...assignmentPlan("starter"), ...(overrides.starter ?? {}) },
+    pro: { ...assignmentPlan("pro"), ...(overrides.pro ?? {}) },
+    business: { ...assignmentPlan("business"), ...(overrides.business ?? {}) },
   };
 }
 
-describe("catálogo de planes (espejo de la migración 106)", () => {
+describe("catálogo de planes (espejo de las migraciones 106 + 111)", () => {
   it("contiene exactamente los 4 planes del catálogo", () => {
     expect(PLANS.map((p) => p.id)).toEqual([
       "free",
@@ -175,7 +205,7 @@ describe("catálogo de planes (espejo de la migración 106)", () => {
     });
     expect(getPlan("starter")).toMatchObject({
       priceCopMonthly: 90_000,
-      priceCopYearly: 900_000,
+      priceCopYearly: 990_000,
       modules: ["crm_ai", "collections"],
       maxAgents: 2,
       maxConversationsMo: 200,
@@ -190,7 +220,7 @@ describe("catálogo de planes (espejo de la migración 106)", () => {
     });
     expect(getPlan("pro")).toMatchObject({
       priceCopMonthly: 150_000,
-      priceCopYearly: 1_500_000,
+      priceCopYearly: 1_650_000,
       modules: ["crm_ai", "collections", "scheduling"],
       maxAgents: 5,
       maxConversationsMo: 500,
@@ -205,7 +235,7 @@ describe("catálogo de planes (espejo de la migración 106)", () => {
     });
     expect(getPlan("business")).toMatchObject({
       priceCopMonthly: 249_000,
-      priceCopYearly: 2_490_000,
+      priceCopYearly: 2_739_000,
       modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
       maxAgents: null,
       maxConversationsMo: null,
@@ -217,9 +247,24 @@ describe("catálogo de planes (espejo de la migración 106)", () => {
       allowAiPacks: false,
       includedSeats: 2,
       extraSeatPriceCopMonthly: 69_000,
-      extraSeatPriceCopYearly: 690_000,
+      extraSeatPriceCopYearly: 759_000,
       trialDays: 20,
     });
+  });
+
+  it("precios anuales = 11× mensual (paga 11 meses, 12.º gratis; migración 111)", () => {
+    expect(annualOverrides()).toMatchObject({
+      starter: { price_cop_yearly: 990_000 },
+      pro: { price_cop_yearly: 1_650_000 },
+      business: { price_cop_yearly: 2_739_000, extra_seat_price_cop_yearly: 759_000 },
+      free: { price_cop_yearly: 0 },
+    });
+    expect(getPlan("starter")!.priceCopYearly).toBe(getPlan("starter")!.priceCopMonthly * 11);
+    expect(getPlan("pro")!.priceCopYearly).toBe(getPlan("pro")!.priceCopMonthly * 11);
+    expect(getPlan("business")!.priceCopYearly).toBe(getPlan("business")!.priceCopMonthly * 11);
+    expect(getPlan("business")!.extraSeatPriceCopYearly).toBe(
+      getPlan("business")!.extraSeatPriceCopMonthly! * 11,
+    );
   });
 
   it("getPlan resuelve por id y devuelve undefined para ids desconocidos", () => {

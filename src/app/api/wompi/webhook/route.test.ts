@@ -595,6 +595,25 @@ describe("POST /api/wompi/webhook", () => {
       status: "active",
       current_period_start: "2026-12-10",
       current_period_end: "2027-01-10",
+      billing_interval: "monthly",
+    });
+  });
+
+  it("APPROVED de invoice anual activa con billing_interval=yearly y el período anual de la factura (111)", async () => {
+    h.invoices[0].billing_interval = "yearly";
+    h.invoices[0].amount_cop = 1_650_000;
+    h.invoices[0].period_start = "2026-12-10";
+    h.invoices[0].period_end = "2027-12-10";
+    const res = await postEvent(signedEvent(approvedTxn({ id: "txn-annual" })));
+    expect(res.status).toBe(200);
+    expect(h.invoiceUpdates).toHaveLength(1);
+    expect(h.invoiceUpdates[0].patch).toMatchObject({ status: "paid" });
+    expect(h.subscriptionUpdates).toHaveLength(1);
+    expect(h.subscriptionUpdates[0].patch).toMatchObject({
+      status: "active",
+      current_period_start: "2026-12-10",
+      current_period_end: "2027-12-10",
+      billing_interval: "yearly",
     });
   });
 

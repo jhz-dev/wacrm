@@ -177,17 +177,29 @@ export function BillingPlansGrid({
                     </p>
                   ) : null
                 ) : showCta ? (
-                  <Link
-                    href={`/settings/billing/checkout?plan=${plan.id}`}
-                    className="mt-1 block"
-                  >
-                    <Button
-                      variant={showPayCta ? "destructive" : "default"}
-                      className="w-full"
+                  <div className="mt-1 flex flex-col gap-2">
+                    <Link
+                      href={`/settings/billing/checkout?plan=${plan.id}`}
+                      className="block"
                     >
-                      {ctaLabel}
-                    </Button>
-                  </Link>
+                      <Button
+                        variant={showPayCta ? "destructive" : "default"}
+                        className="w-full"
+                      >
+                        {ctaLabel}
+                      </Button>
+                    </Link>
+                    {plan.price_cop_yearly != null ? (
+                      <Link
+                        href={`/settings/billing/checkout?plan=${plan.id}&interval=yearly`}
+                        className="block"
+                      >
+                        <Button variant="outline" className="w-full">
+                          {t("settings.subscribeAnnual")}
+                        </Button>
+                      </Link>
+                    ) : null}
+                  </div>
                 ) : null}
               </CardContent>
             </Card>

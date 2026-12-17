@@ -21,6 +21,7 @@ import {
   isModuleId,
   isPlanId,
   LIVE_SUBSCRIPTION_STATUSES,
+  normalizeBillingInterval,
   type BillingSubscription,
   type ModuleId,
   type Plan,
@@ -37,6 +38,7 @@ interface SubscriptionRow {
   cancel_at_period_end: boolean;
   payment_provider: string;
   seats: number | null;
+  billing_interval?: string | null;
   pending_plan_id: string | null;
   pending_plan_at: string | null;
 }
@@ -97,7 +99,7 @@ export async function getCurrentSubscription(
     const { data: row, error } = await db
       .from("subscriptions")
       .select(
-        "id, account_id, plan_id, status, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, payment_provider, seats, pending_plan_id, pending_plan_at",
+        "id, account_id, plan_id, status, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, payment_provider, seats, billing_interval, pending_plan_id, pending_plan_at",
       )
       .eq("account_id", accountId)
       .in("status", [...LIVE_SUBSCRIPTION_STATUSES])
@@ -128,6 +130,7 @@ export async function getCurrentSubscription(
       currentPeriodEnd: sub.current_period_end,
       cancelAtPeriodEnd: sub.cancel_at_period_end,
       paymentProvider: sub.payment_provider,
+      billingInterval: normalizeBillingInterval(sub.billing_interval),
       seats:
         typeof sub.seats === "number" && sub.seats >= 1 ? sub.seats : 1,
       pendingPlanId: isPlanId(sub.pending_plan_id)

@@ -44,7 +44,7 @@ const BUSINESS_PLAN = {
   id: "business" as const,
   name: "Business",
   priceCopMonthly: 249000,
-  priceCopYearly: 2490000,
+  priceCopYearly: 2739000,
   modules: ["crm_ai" as const],
   maxAgents: null,
   maxConversationsMo: null,
@@ -53,7 +53,7 @@ const BUSINESS_PLAN = {
   allowAiPacks: false,
   includedSeats: 2,
   extraSeatPriceCopMonthly: 69000,
-  extraSeatPriceCopYearly: 690000,
+  extraSeatPriceCopYearly: 759000,
   trialDays: 20,
 };
 
@@ -127,6 +127,34 @@ describe("BillingSubscriptionCard — inline CTA", () => {
     const html = render(sub);
     expect(html).toContain("3 asientos contratados");
     expect(html).not.toContain(copy.manageSeats);
+  });
+
+  it("muestra el intervalo mensual y la próxima renovación en plan activo", () => {
+    const html = render(subscription("active", { billingInterval: "monthly" }));
+    expect(html).toContain(copy.billingIntervalMonthly);
+    expect(html).toContain("Próxima renovación:");
+  });
+
+  it("muestra Facturación anual para una suscripción yearly", () => {
+    const html = render(
+      subscription("active", { billingInterval: "yearly" }),
+    );
+    expect(html).toContain(copy.billingIntervalYearly);
+    expect(html).not.toContain(copy.billingIntervalMonthly);
+    expect(html).toContain("Próxima renovación:");
+  });
+
+  it("Business anual muestra el precio anual del asiento extra ($759.000/año)", () => {
+    const html = render(
+      subscription("active", {
+        planId: "business",
+        seats: 3,
+        billingInterval: "yearly",
+        plan: BUSINESS_PLAN,
+      }),
+    );
+    expect(html).toContain("$759.000/año");
+    expect(html).not.toContain("$69.000/mes");
   });
 
   it("owner ve CTA Cambiar a Free en plan pago; downgrade programado muestra fecha y cancelar", () => {

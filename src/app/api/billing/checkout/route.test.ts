@@ -265,6 +265,24 @@ describe("POST /api/billing/checkout", () => {
     }
     expect(h.checkoutArgs).toHaveLength(0);
   });
+
+  it("interval válido (yearly/monthly) viaja a runCheckout; ausente queda undefined (default monthly)", async () => {
+    await post({ ...VALID_BODY, interval: "yearly" });
+    expect(h.checkoutArgs[0]).toMatchObject({ interval: "yearly" });
+    await post({ ...VALID_BODY, interval: "monthly" });
+    expect(h.checkoutArgs[1]).toMatchObject({ interval: "monthly" });
+    await post(VALID_BODY);
+    expect(h.checkoutArgs[2].interval).toBeUndefined();
+  });
+
+  it("interval inválido → 400 sin llamar runCheckout", async () => {
+    for (const interval of ["weekly", "annual", "", 1, true]) {
+      const res = await post({ ...VALID_BODY, interval });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeTruthy();
+    }
+    expect(h.checkoutArgs).toHaveLength(0);
+  });
 });
 
 describe("/api/billing/checkout — rate limit de ruta de dinero (T6.2)", () => {

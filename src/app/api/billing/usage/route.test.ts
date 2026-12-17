@@ -60,6 +60,7 @@ type Res = {
     counters?: { metric: string; used: number }[];
     limits?: { max_agents: number | null; max_conversations_mo: number | null };
     plan_id?: string | null;
+    billing_interval?: string | null;
     error?: string;
   };
 };
@@ -123,13 +124,47 @@ describe("GET /api/billing/usage", () => {
     ]);
   });
 
-  it("adjunta los límites del plan contratado", async () => {
+  it("adjunta los límites del plan contratado y el intervalo de facturación (monthly default)", async () => {
     const res = (await GET()) as unknown as Res;
     expect(res.body.plan_id).toBe("starter");
+    expect(res.body.billing_interval).toBe("monthly");
     expect(res.body.limits).toEqual({
       max_agents: 2,
       max_conversations_mo: 1000,
     });
+  });
+
+  it("expone billing_interval yearly cuando la suscripción es anual", async () => {
+    h.db = createFakeDb({
+      usage_counters: [],
+      subscriptions: [
+        {
+          id: "sub-1",
+          account_id: "acc-1",
+          plan_id: "starter",
+          status: "active",
+          trial_ends_at: null,
+          current_period_start: "2026-12-01T00:00:00Z",
+          current_period_end: "2027-12-01T00:00:00Z",
+          cancel_at_period_end: false,
+          payment_provider: "wompi",
+          billing_interval: "yearly",
+        },
+      ],
+      plans: [
+        {
+          id: "starter",
+          name: "Starter",
+          price_cop_monthly: 90000,
+          price_cop_yearly: 990000,
+          modules: ["crm_ai", "collections"],
+          max_agents: 2,
+          max_conversations_mo: 1000,
+        },
+      ],
+    });
+    const res = (await GET()) as unknown as Res;
+    expect(res.body.billing_interval).toBe("yearly");
   });
 
   it("Business híbrido: max_agents es el cupo efectivo de asientos (seats)", async () => {
@@ -154,7 +189,7 @@ describe("GET /api/billing/usage", () => {
           id: "business",
           name: "Business",
           price_cop_monthly: 249000,
-          price_cop_yearly: 2490000,
+          price_cop_yearly: 2739000,
           modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
           max_agents: null,
           max_conversations_mo: null,
@@ -163,7 +198,7 @@ describe("GET /api/billing/usage", () => {
           allow_ai_packs: false,
           included_seats: 2,
           extra_seat_price_cop_monthly: 69000,
-          extra_seat_price_cop_yearly: 690000,
+          extra_seat_price_cop_yearly: 759000,
           trial_days: 20,
         },
       ],

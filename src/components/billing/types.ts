@@ -6,6 +6,7 @@
 // ============================================================
 
 import type {
+  BillingInterval,
   BillingMetric,
   ModuleId,
   PlanId,
@@ -22,6 +23,7 @@ export interface SubscriptionPayload {
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
   paymentProvider: string;
+  billingInterval?: BillingInterval;
   seats?: number;
   pendingPlanId?: PlanId | null;
   pendingPlanAt?: string | null;
@@ -71,6 +73,7 @@ export interface InvoicePayload {
   number: string | null;
   amount_cop: number;
   status: InvoiceStatus;
+  billing_interval?: BillingInterval;
   period_start: string;
   period_end: string;
   due_date: string;
@@ -82,6 +85,7 @@ export interface UsagePayload {
   period: string;
   counters: { metric: BillingMetric; used: number }[];
   plan_id: PlanId | null;
+  billing_interval?: BillingInterval | null;
   limits: {
     /** Cupo efectivo de asientos: max_agents del plan fijo o seats
      *  efectivos de Business híbrido (107). NULL = legacy ilimitado. */

@@ -21,6 +21,7 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/billing/admin-client";
 import { CheckoutError, runCheckout } from "@/lib/billing/checkout";
 import { getPaymentGateway } from "@/lib/billing/gateway";
+import { isBillingInterval, type BillingInterval } from "@/lib/billing/types";
 import { getT } from "@/lib/i18n/translate";
 import {
   checkRateLimit,
@@ -92,6 +93,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as {
       planId?: unknown;
       seats?: unknown;
+      interval?: unknown;
       cardToken?: unknown;
       checkoutSessionId?: unknown;
       acceptanceToken?: unknown;
@@ -122,6 +124,17 @@ export async function POST(request: Request) {
       seats = body.seats;
     }
 
+    let interval: BillingInterval | undefined;
+    if (body?.interval !== undefined && body?.interval !== null) {
+      if (!isBillingInterval(body.interval)) {
+        return NextResponse.json(
+          { error: t("invalidInterval") },
+          { status: 400 },
+        );
+      }
+      interval = body.interval;
+    }
+
     // El recibo va al email del perfil del admin que paga — del server,
     // nunca del body (un cliente no puede facturar a otro email).
     const { data: profile } = await ctx.supabase
@@ -145,6 +158,7 @@ export async function POST(request: Request) {
       planId,
       customerEmail,
       seats,
+      interval,
       cardToken:
         typeof body?.cardToken === "string" ? body.cardToken : undefined,
       // Resume 3DS solo por sesión server-side propia (064, fix C1):

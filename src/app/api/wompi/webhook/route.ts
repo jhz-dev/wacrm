@@ -46,6 +46,7 @@
 import { after, NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/billing/admin-client";
+import { normalizeBillingInterval } from "@/lib/billing/types";
 import { readCappedBody } from "@/lib/whatsapp/webhook-body";
 import { getWompiSecrets } from "@/lib/wompi/byoa-config";
 import {
@@ -72,6 +73,7 @@ interface InvoiceRow {
   subscription_id: string | null;
   plan_id: string | null;
   seats?: number | null;
+  billing_interval?: string | null;
   status: string;
   period_start: string;
   period_end: string;
@@ -366,7 +368,7 @@ async function processTransaction(
   const { data: invoice } = await db
     .from("billing_invoices")
     .select(
-      "id, number, account_id, subscription_id, plan_id, seats, status, period_start, period_end",
+      "id, number, account_id, subscription_id, plan_id, seats, billing_interval, status, period_start, period_end",
     )
     .eq("number", reference)
     .maybeSingle();
@@ -464,11 +466,13 @@ async function activateSubscription(invoice: InvoiceRow, db: Db): Promise<void> 
   const targetPlanId =
     invoice.plan_id ?? (typeof sub.plan_id === "string" ? sub.plan_id : null);
 
-  // Guarda de estado: ya activa con este mismo período y plan → no-op.
+  const invoiceInterval = normalizeBillingInterval(invoice.billing_interval);
+  // Guarda de estado: ya activa con este mismo período, plan e intervalo → no-op.
   if (
     sub.status === "active" &&
     sub.current_period_end === invoice.period_end &&
-    (targetPlanId === null || sub.plan_id === targetPlanId)
+    (targetPlanId === null || sub.plan_id === targetPlanId) &&
+    normalizeBillingInterval(sub.billing_interval) === invoiceInterval
   ) {
     return;
   }
@@ -483,6 +487,7 @@ async function activateSubscription(invoice: InvoiceRow, db: Db): Promise<void> 
     current_period_start: invoice.period_start,
     current_period_end: invoice.period_end,
     seats,
+    billing_interval: invoiceInterval,
   };
   if (targetPlanId) patch.plan_id = targetPlanId;
   await db

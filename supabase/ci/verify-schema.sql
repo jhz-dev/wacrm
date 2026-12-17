@@ -390,21 +390,20 @@ BEGIN
     SELECT 1 FROM plans
     WHERE id = 'business'
       AND price_cop_monthly = 249000
-      AND price_cop_yearly = 2490000
   ) THEN
     RAISE EXCEPTION
-      'plans business price is not 249000/2490000 COP — migration 096 did not apply';
+      'plans business monthly price is not 249000 COP — migration 096 did not apply';
   END IF;
   IF EXISTS (
     SELECT 1 FROM plans
     WHERE id IN ('starter', 'pro')
       AND (
-        (id = 'starter' AND (price_cop_monthly <> 90000 OR price_cop_yearly <> 900000))
-        OR (id = 'pro' AND (price_cop_monthly <> 150000 OR price_cop_yearly <> 1500000))
+        (id = 'starter' AND price_cop_monthly <> 90000)
+        OR (id = 'pro' AND price_cop_monthly <> 150000)
       )
   ) THEN
     RAISE EXCEPTION
-      'starter/pro plan prices changed unexpectedly — migration 096 must only update business';
+      'starter/pro monthly prices changed unexpectedly — migration 096 must only update business';
   END IF;
   IF (
     SELECT COUNT(*) FROM information_schema.columns
@@ -1984,7 +1983,7 @@ BEGIN
       SELECT 1 FROM plans
       WHERE id = 'starter'
         AND price_cop_monthly = 90000
-        AND price_cop_yearly = 900000
+        AND price_cop_yearly = 990000
         AND modules = ARRAY['crm_ai','collections']
         AND max_agents = 2
         AND max_conversations_mo = 200
@@ -2006,7 +2005,7 @@ BEGIN
       SELECT 1 FROM plans
       WHERE id = 'pro'
         AND price_cop_monthly = 150000
-        AND price_cop_yearly = 1500000
+        AND price_cop_yearly = 1650000
         AND modules = ARRAY['crm_ai','collections','scheduling']
         AND max_agents = 5
         AND max_conversations_mo = 500
@@ -2028,7 +2027,7 @@ BEGIN
       SELECT 1 FROM plans
       WHERE id = 'business'
         AND price_cop_monthly = 249000
-        AND price_cop_yearly = 2490000
+        AND price_cop_yearly = 2739000
         AND modules = ARRAY['crm_ai','collections','scheduling','dian','parser']
         AND max_agents IS NULL
         AND max_conversations_mo IS NULL
@@ -2038,7 +2037,7 @@ BEGIN
         AND trial_days = 20
         AND included_seats = 2
         AND extra_seat_price_cop_monthly = 69000
-        AND extra_seat_price_cop_yearly = 690000
+        AND extra_seat_price_cop_yearly = 759000
         AND ai_conversations_mo IS NULL
         AND ai_messages_mo = 10000
         AND ai_max_per_conversation = 10
@@ -2255,6 +2254,61 @@ BEGIN
        OR NOT has_function_privilege('service_role', 'public.ensure_active_session()', 'EXECUTE')
        OR NOT has_function_privilege('service_role', 'public.release_user_session()', 'EXECUTE') THEN
       RAISE EXCEPTION 'single-session RPC grants are wrong — migration 108 did not apply';
+    END IF;
+  END;
+
+  -- 111: annual billing (11× monthly) + billing_interval persistence.
+  DECLARE
+    v_interval_table text;
+  BEGIN
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name IN ('subscriptions', 'checkout_sessions', 'billing_invoices')
+        AND column_name = 'billing_interval'
+        AND data_type = 'text'
+        AND is_nullable = 'NO'
+        AND column_default ILIKE '%monthly%'
+    ) <> 3 THEN
+      RAISE EXCEPTION 'billing_interval columns are missing — migration 111 did not apply';
+    END IF;
+
+    FOREACH v_interval_table IN ARRAY ARRAY[
+      'subscriptions', 'checkout_sessions', 'billing_invoices'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = v_interval_table || '_billing_interval_check'
+          AND conrelid = ('public.' || v_interval_table)::regclass
+          AND pg_get_constraintdef(oid) ILIKE '%monthly%'
+          AND pg_get_constraintdef(oid) ILIKE '%yearly%'
+      ) THEN
+        RAISE EXCEPTION 'billing_interval check is missing on % — migration 111 did not apply', v_interval_table;
+      END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'starter' AND price_cop_yearly = 990000 AND price_cop_monthly = 90000
+    ) OR NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'pro' AND price_cop_yearly = 1650000 AND price_cop_monthly = 150000
+    ) OR NOT EXISTS (
+      SELECT 1 FROM plans
+      WHERE id = 'business'
+        AND price_cop_yearly = 2739000
+        AND price_cop_monthly = 249000
+        AND extra_seat_price_cop_yearly = 759000
+        AND extra_seat_price_cop_monthly = 69000
+    ) OR NOT EXISTS (
+      SELECT 1 FROM plans WHERE id = 'free' AND price_cop_yearly = 0
+    ) THEN
+      RAISE EXCEPTION 'annual billing prices are wrong — migration 111 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.apply_scheduled_downgrade(uuid)'::regprocedure)
+       NOT ILIKE '%billing_interval = ''monthly''%' THEN
+      RAISE EXCEPTION 'apply_scheduled_downgrade does not reset billing_interval — migration 111 did not apply';
     END IF;
   END;
 

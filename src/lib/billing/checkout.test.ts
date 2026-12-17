@@ -113,6 +113,7 @@ describe("runCheckout — camino feliz", () => {
       account_id: "acc-1",
       plan_id: "pro",
       amount_cop: 150_000,
+      billing_interval: "monthly",
       status: "paid",
       gateway_transaction_id: "txn-1",
     });
@@ -242,6 +243,215 @@ describe("runCheckout — camino feliz", () => {
     });
     const charge = gw.calls.find((c) => c.name === "charge")!;
     expect((charge.args as Record<string, unknown>).amountInCents).toBe(15_000_000);
+  });
+});
+
+describe("runCheckout — facturación anual (111)", () => {
+  it("interval=yearly: cobra precio anual (11×), período +1 año, persiste billing_interval en invoice/suscripción", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb();
+
+    const res = await runCheckout({
+      ...BASE,
+      interval: "yearly",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+
+    expect(res.status).toBe("approved");
+    if (res.status === "approved") {
+      expect(res.invoice).toMatchObject({
+        amountCop: 1_650_000,
+        periodStart: "2026-12-11",
+        periodEnd: "2027-12-11",
+        billingInterval: "yearly",
+      });
+    }
+    const charge = gw.calls.find((c) => c.name === "charge")!
+      .args as Record<string, unknown>;
+    expect(charge.amountInCents).toBe(165_000_000); // 1.650.000 × 100
+    expect(state.invoices[0]).toMatchObject({
+      amount_cop: 1_650_000,
+      billing_interval: "yearly",
+      period_start: "2026-12-11",
+      period_end: "2027-12-11",
+    });
+    const subUpdate = state.updates.find((u) => u.table === "subscriptions");
+    expect(subUpdate?.patch).toMatchObject({
+      status: "active",
+      plan_id: "pro",
+      billing_interval: "yearly",
+      current_period_start: "2026-12-11T12:00:00.000Z",
+      current_period_end: "2027-12-11T12:00:00.000Z",
+    });
+  });
+
+  it("sin interval (compatibilidad) usa monthly y período +1 mes", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb();
+    const res = await runCheckout({
+      ...BASE,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("approved");
+    expect(state.invoices[0]).toMatchObject({
+      amount_cop: 150_000,
+      billing_interval: "monthly",
+      period_end: "2027-01-11",
+    });
+    expect(
+      state.updates.find((u) => u.table === "subscriptions")?.patch,
+    ).toMatchObject({ billing_interval: "monthly" });
+  });
+
+  it("interval inválido → CheckoutError 400 sin tocar gateway ni DB", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb();
+    const err = await runCheckout({
+      ...BASE,
+      interval: "weekly" as never,
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect((err as CheckoutError).status).toBe(400);
+    expect(gw.calls).toHaveLength(0);
+    expect(state.invoices).toHaveLength(0);
+  });
+
+  it("upgrade Free active con interval=yearly elige anual", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      plans: [
+        {
+          id: "free",
+          name: "Free",
+          price_cop_monthly: 0,
+          price_cop_yearly: 0,
+          is_active: true,
+          is_free: true,
+        },
+        {
+          id: "pro",
+          name: "Pro",
+          price_cop_monthly: 150000,
+          price_cop_yearly: 1650000,
+          is_active: true,
+          is_free: false,
+        },
+      ],
+    });
+    state.subscriptions[0] = {
+      ...state.subscriptions[0],
+      plan_id: "free",
+      status: "active",
+      trial_ends_at: null,
+    };
+    const res = await runCheckout({
+      ...BASE,
+      planId: "pro",
+      interval: "yearly",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("approved");
+    expect(state.invoices[0]).toMatchObject({
+      plan_id: "pro",
+      amount_cop: 1_650_000,
+      billing_interval: "yearly",
+    });
+    expect(
+      state.updates.find((u) => u.table === "subscriptions")?.patch,
+    ).toMatchObject({
+      status: "active",
+      plan_id: "pro",
+      billing_interval: "yearly",
+    });
+  });
+
+  it("reintento same-day actualiza billing_interval y período de la invoice existente", async () => {
+    const gw = makeGateway();
+    const { db, state } = makeDb({
+      invoices: [
+        openInvoiceThisPeriod({
+          attempts: 1,
+          failure_code: "DECLINED: saldo insuficiente",
+          billing_interval: "monthly",
+        }),
+      ],
+    });
+    const res = await runCheckout({
+      ...BASE,
+      interval: "yearly",
+      db: db as never,
+      gateway: gw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("approved");
+    expect(state.invoices[0]).toMatchObject({
+      amount_cop: 1_650_000,
+      billing_interval: "yearly",
+      period_end: "2027-12-11",
+    });
+  });
+
+  it("3DS: persiste intervalo anual en la sesión y el resume ignora el body mensual", async () => {
+    const pendingGw = makeGateway({
+      createSource: () => ({
+        id: "src-3ds-annual",
+        type: "CARD",
+        status: "pending",
+        threeDsUrl: "https://3ds.test/challenge",
+      }),
+    });
+    const { db, state } = makeDb();
+    const res = await runCheckout({
+      ...BASE,
+      interval: "yearly",
+      db: db as never,
+      gateway: pendingGw as unknown as PaymentGateway,
+    });
+    expect(res.status).toBe("three_ds_pending");
+    expect(state.sessions[0]).toMatchObject({
+      plan_id: "pro",
+      billing_interval: "yearly",
+    });
+
+    const resumeGw = makeGateway();
+    const resumeState = makeDb({
+      sessions: [
+        checkoutSession({
+          id: "ses-annual",
+          payment_source_id: "src-3ds-annual",
+          billing_interval: "yearly",
+        }),
+      ],
+    });
+    const { cardToken: _drop, ...resumeArgs } = BASE;
+    void _drop;
+    const resumed = await runCheckout({
+      ...resumeArgs,
+      planId: "pro",
+      interval: "monthly",
+      checkoutSessionId: "ses-annual",
+      db: resumeState.db as never,
+      gateway: resumeGw as unknown as PaymentGateway,
+    });
+    expect(resumed.status).toBe("approved");
+    if (resumed.status === "approved") {
+      expect(resumed.invoice).toMatchObject({
+        amountCop: 1_650_000,
+        periodEnd: "2027-12-11",
+        billingInterval: "yearly",
+      });
+    }
+    const charge = resumeGw.calls.find((c) => c.name === "charge")!
+      .args as Record<string, unknown>;
+    expect(charge.amountInCents).toBe(165_000_000);
+    expect(resumeState.state.invoices[0]).toMatchObject({
+      billing_interval: "yearly",
+      period_end: "2027-12-11",
+    });
   });
 });
 

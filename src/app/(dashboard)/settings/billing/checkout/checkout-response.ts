@@ -10,7 +10,7 @@ export interface CheckoutResponse {
   message?: string;
   threeDsUrl?: string | null;
   checkoutSessionId?: string;
-  invoice?: { number?: string; periodEnd?: string };
+  invoice?: { number?: string; periodEnd?: string; billingInterval?: string };
 }
 
 export function normalizeCheckoutResponse(

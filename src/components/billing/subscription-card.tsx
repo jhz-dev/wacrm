@@ -28,7 +28,7 @@ import {
 import { getDateLocale } from "@/i18n/date-locale";
 import { formatCop } from "@/lib/currency";
 import { includedSeatsFor, isHybridSeatPlan } from "@/lib/billing/seats";
-import type { SubscriptionStatus } from "@/lib/billing/types";
+import type { BillingInterval, SubscriptionStatus } from "@/lib/billing/types";
 import { SeatsDialog } from "./seats-dialog";
 import type { SubscriptionPayload } from "./types";
 
@@ -118,6 +118,8 @@ export function BillingSubscriptionCard({
     (subscription.status === "active" || subscription.status === "trialing") &&
     subscription.plan != null;
   const pendingFree = subscription?.pendingPlanId === "free";
+  const billingInterval: BillingInterval =
+    subscription?.billingInterval === "yearly" ? "yearly" : "monthly";
 
   async function handleScheduleDowngrade() {
     setBusy(true);
@@ -199,15 +201,33 @@ export function BillingSubscriptionCard({
               {t("settings.freeForever")}
             </p>
           ) : (
-            <p>
-              {t("settings.periodEnds", {
-                date: format(
-                  new Date(subscription.currentPeriodEnd),
-                  "d MMM yyyy",
-                  { locale: dateLocale },
-                ),
-              })}
-            </p>
+            <>
+              <p>
+                {t("settings.periodEnds", {
+                  date: format(
+                    new Date(subscription.currentPeriodEnd),
+                    "d MMM yyyy",
+                    { locale: dateLocale },
+                  ),
+                })}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {billingInterval === "yearly"
+                  ? t("settings.billingIntervalYearly")
+                  : t("settings.billingIntervalMonthly")}
+                {subscription.status === "active" &&
+                !subscription.cancelAtPeriodEnd &&
+                !pendingFree
+                  ? ` · ${t("settings.nextRenewal", {
+                      date: format(
+                        new Date(subscription.currentPeriodEnd),
+                        "d MMM yyyy",
+                        { locale: dateLocale },
+                      ),
+                    })}`
+                  : ""}
+              </p>
+            </>
           )}
           {isHybrid ? (
             <div className="flex flex-col gap-1">
@@ -216,12 +236,18 @@ export function BillingSubscriptionCard({
               </p>
               <p className="text-xs text-muted-foreground">
                 {t("settings.seatsIncludedNote", { included: includedSeats })}
-                {hybridPlan?.extraSeatPriceCopMonthly != null
-                  ? ` · ${t("settings.businessSeatsNote", {
+                {billingInterval === "yearly" &&
+                hybridPlan?.extraSeatPriceCopYearly != null
+                  ? ` · ${t("settings.businessSeatsNoteYearly", {
                       included: includedSeats,
-                      extra: formatCop(hybridPlan.extraSeatPriceCopMonthly),
+                      extra: formatCop(hybridPlan.extraSeatPriceCopYearly),
                     })}`
-                  : ""}
+                  : hybridPlan?.extraSeatPriceCopMonthly != null
+                    ? ` · ${t("settings.businessSeatsNote", {
+                        included: includedSeats,
+                        extra: formatCop(hybridPlan.extraSeatPriceCopMonthly),
+                      })}`
+                    : ""}
               </p>
               {canChangeSeats ? (
                 <Button
@@ -316,10 +342,15 @@ export function BillingSubscriptionCard({
               initialSeats={purchasedSeats}
               includedSeats={includedSeats}
               used={seatsUsed}
+              billingInterval={billingInterval}
               extraSeatPriceCopMonthly={
                 hybridPlan.extraSeatPriceCopMonthly ?? null
               }
+              extraSeatPriceCopYearly={
+                hybridPlan.extraSeatPriceCopYearly ?? null
+              }
               basePriceCopMonthly={hybridPlan.priceCopMonthly}
+              basePriceCopYearly={hybridPlan.priceCopYearly}
               status={subscription.status}
               onUpdated={() => onChanged?.()}
             />

@@ -127,7 +127,7 @@ describe("getCurrentSubscription", () => {
     });
   });
 
-  it("expone seats y downgrade programado (107)", async () => {
+  it("expone seats y downgrade programado (107) + billingInterval (111, default monthly)", async () => {
     h.subRow = {
       ...SUB_ROW,
       seats: 4,
@@ -140,7 +140,12 @@ describe("getCurrentSubscription", () => {
       seats: 4,
       pendingPlanId: "free",
       pendingPlanAt: "2027-01-10T00:00:00Z",
+      billingInterval: "monthly",
     });
+
+    h.subRow = { ...SUB_ROW, billing_interval: "yearly" };
+    const yearly = await getCurrentSubscription("acc-1");
+    expect(yearly?.billingInterval).toBe("yearly");
   });
 
   it("filtra por la cuenta y los estados vivos (trialing/active/past_due)", async () => {

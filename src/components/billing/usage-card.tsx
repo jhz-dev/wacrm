@@ -41,6 +41,17 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
       <CardHeader>
         <CardTitle>{t("settings.usageTitle")}</CardTitle>
         <CardDescription>{usage.period}</CardDescription>
+        {usage.billing_interval ? (
+          <p className="text-xs text-muted-foreground">
+            {t("settings.usageBillingInterval", {
+              interval: t(
+                usage.billing_interval === "yearly"
+                  ? "settings.intervalYearly"
+                  : "settings.intervalMonthly",
+              ),
+            })}
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {total === 0 ? (
