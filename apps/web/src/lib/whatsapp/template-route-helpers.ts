@@ -78,7 +78,14 @@ export function templatePayloadColumns(payload: TemplatePayload) {
 export async function loadWabaCredentials(
   supabase: SupabaseClient,
   accountId: string
-): Promise<{ ok: true; wabaId: string; accessToken: string } | Failure> {
+): Promise<
+  | { ok: true; wabaId: string; accessToken: string }
+  | {
+      ok: false
+      response: NextResponse
+      reason: 'not_configured' | 'waba_missing'
+    }
+> {
   const { data: config, error: configError } = await supabase
     .from('whatsapp_config')
     .select('*')
@@ -88,6 +95,7 @@ export async function loadWabaCredentials(
   if (configError || !config) {
     return {
       ok: false,
+      reason: 'not_configured',
       response: NextResponse.json(
         { error: t('common.whatsappNotConfiguredConnect') },
         { status: 400 }
@@ -98,6 +106,7 @@ export async function loadWabaCredentials(
   if (!config.waba_id) {
     return {
       ok: false,
+      reason: 'waba_missing',
       response: NextResponse.json(
         { error: t('common.wabaIdMissing') },
         { status: 400 }
