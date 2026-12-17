@@ -600,3 +600,87 @@ describe("parser/documents — patch/approve/retry/delete", () => {
     expect(crossTenant.documents()).toHaveLength(1);
   });
 });
+
+describe("parser/documents — payment_receipt purpose isolation", () => {
+  const RECEIPT_DOC_ID = "77777777-7777-4777-8777-777777777777";
+
+  function setup() {
+    return createFakeParserDb({
+      documents: [
+        makeDocumentRow({
+          id: DOC_ID,
+          account_id: ACCOUNT,
+          purpose: "payment_receipt",
+          status: "needs_review",
+          input_kind: "pdf",
+          doc_type: null,
+          storage_path: `account-${ACCOUNT}/documents/${DOC_ID}.pdf`,
+        }),
+        makeDocumentRow({
+          id: RECEIPT_DOC_ID,
+          account_id: ACCOUNT,
+          purpose: "payment_receipt",
+          status: "failed",
+          input_kind: "pdf",
+          doc_type: null,
+          storage_path: `account-${ACCOUNT}/documents/${RECEIPT_DOC_ID}.pdf`,
+        }),
+        makeDocumentRow({
+          id: OTHER_DOC_ID,
+          account_id: ACCOUNT,
+          status: "needs_review",
+          input_kind: "pdf",
+        }),
+      ],
+    });
+  }
+
+  it("list/count only operate on purpose='parser'", async () => {
+    const fake = setup();
+    const list = await listDocuments(fake.db, ACCOUNT, { limit: 10, offset: 0 });
+    expect(list.ok).toBe(true);
+    if (list.ok) {
+      expect(list.documents.map((doc) => doc.id)).toEqual([OTHER_DOC_ID]);
+    }
+    const usage = await countMonthlyUsage(
+      fake.db,
+      ACCOUNT,
+      "image",
+      new Date("2026-12-15T12:00:00.000Z"),
+    );
+    expect(usage).toEqual({ ok: true, count: 1 });
+  });
+
+  it("detail/PATCH/approve/retry/delete reject payment_receipt docs as 404", async () => {
+    const fake = setup();
+    expect(await getDocument(fake.db, ACCOUNT, DOC_ID)).toEqual({
+      ok: false,
+      code: "not_found",
+    });
+    expect(
+      await updateDocumentExtracted(fake.db, {
+        accountId: ACCOUNT,
+        id: DOC_ID,
+        patch: { extracted: { amount: null } },
+      }),
+    ).toEqual({ ok: false, code: "not_found" });
+    expect(
+      await approveDocument(fake.db, {
+        accountId: ACCOUNT,
+        id: DOC_ID,
+        userId: USER,
+      }),
+    ).toEqual({ ok: false, code: "not_found" });
+    expect(
+      await retryDocument(fake.db, {
+        accountId: ACCOUNT,
+        id: RECEIPT_DOC_ID,
+      }),
+    ).toEqual({ ok: false, code: "not_found" });
+    expect(
+      await deleteDocument(fake.db, { accountId: ACCOUNT, id: DOC_ID }),
+    ).toEqual({ ok: false, code: "not_found" });
+    expect(fake.removes).toHaveLength(0);
+    expect(fake.documents()).toHaveLength(3);
+  });
+});

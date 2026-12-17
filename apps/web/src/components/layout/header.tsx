@@ -24,6 +24,7 @@ const pageTitles: Record<string, string> = {
   "/agenda": "agenda",
   "/documentos": "documents",
   "/facturacion": "invoicesDian",
+  "/pagos": "payments",
   "/notifications": "notifications",
   "/contacts": "contacts",
   "/pipelines": "pipelines",

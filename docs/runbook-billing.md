@@ -108,8 +108,10 @@ Both manual-payment flags are seeded OFF. Enabling is explicit and
 per-flag: a global `UPDATE feature_flags SET default_enabled = true` or a
 targeted `feature_flag_rules` row (account/user/plan/rollout) — keep the
 `payments.bank_transfer` entitlement (Starter/Pro/Business) as the second
-gate. Receipt review stays in Slice 2; see
-[docs/manual-payments.md](./manual-payments.md) for SQL and checks.
+gate. Receipt review (Slice 2) uses its own flag/entitlement
+`payments_receipt_review_enabled` + `payments.receipt_review`; keep it
+OFF until approved. See [docs/manual-payments.md](./manual-payments.md)
+for SQL and checks.
 
 ```sql
 -- Inspect effective state (both must be true for the UI/API/AI tool).

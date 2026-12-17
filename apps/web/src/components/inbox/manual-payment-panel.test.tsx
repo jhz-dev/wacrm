@@ -17,6 +17,7 @@ vi.mock("@/hooks/use-auth", () => ({
 import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 import {
   buildManualPaymentPrefill,
+  latestReceiptStatusByRequest,
   ManualPaymentPanel,
   ManualPaymentRequestsList,
   type ManualPaymentRequestItem,
@@ -118,6 +119,46 @@ describe("ManualPaymentRequestsList — SSR", () => {
       render(<ManualPaymentRequestsList requests={[]} onCancel={vi.fn()} />),
     ).toBe("");
   });
+
+  it("renders latest receipt status under requests", () => {
+    const html = render(
+      <ManualPaymentRequestsList
+        requests={[request()]}
+        onCancel={vi.fn()}
+        receiptStatusByRequestId={{ "req-1": "needs_review" }}
+      />,
+    );
+    expect(html).toContain(esMessages.Collections.manual.receiptLabel);
+    expect(html).toContain(esMessages.Collections.manual.receiptStatusNeedsReview);
+    expect(html).toContain('data-receipt-status="needs_review"');
+  });
+});
+
+describe("latestReceiptStatusByRequest", () => {
+  it("keeps the newest status per payment request", () => {
+    expect(
+      latestReceiptStatusByRequest([
+        {
+          id: "r-old",
+          paymentRequestId: "req-1",
+          status: "processing",
+          createdAt: "2026-12-14T00:00:00.000Z",
+        },
+        {
+          id: "r-new",
+          paymentRequestId: "req-1",
+          status: "needs_review",
+          createdAt: "2026-12-15T00:00:00.000Z",
+        },
+        {
+          id: "r-other",
+          paymentRequestId: "req-2",
+          status: "failed",
+          createdAt: "2026-12-10T00:00:00.000Z",
+        },
+      ]),
+    ).toEqual({ "req-1": "needs_review", "req-2": "failed" });
+  });
 });
 
 describe("ManualPaymentPanel — feature/flag visibility", () => {
@@ -156,5 +197,43 @@ describe("ManualPaymentPanel — feature/flag visibility", () => {
     );
     expect(on).toContain(esMessages.Collections.manual.title);
     expect(on).toContain(esMessages.Collections.manual.loading);
+    expect(on).not.toContain(esMessages.Collections.manual.receiptReviewLink);
+  });
+
+  it("shows the receipt review link only when the receipt feature+flag are on", () => {
+    const on = render(
+      <FeatureFlagsProvider
+        initialFlags={{
+          payments_bank_transfer_enabled: true,
+          payments_receipt_review_enabled: true,
+        }}
+        initialFeatures={{
+          "payments.bank_transfer": true,
+          "payments.receipt_review": true,
+        }}
+      >
+        <ManualPaymentPanel {...props} />
+      </FeatureFlagsProvider>,
+    );
+    expect(on).toContain(esMessages.Collections.manual.receiptReviewLink);
+    expect(on).toContain('href="/pagos"');
+
+    const flagOff = render(
+      <FeatureFlagsProvider
+        initialFlags={{
+          payments_bank_transfer_enabled: true,
+          payments_receipt_review_enabled: false,
+        }}
+        initialFeatures={{
+          "payments.bank_transfer": true,
+          "payments.receipt_review": true,
+        }}
+      >
+        <ManualPaymentPanel {...props} />
+      </FeatureFlagsProvider>,
+    );
+    expect(flagOff).not.toContain(
+      esMessages.Collections.manual.receiptReviewLink,
+    );
   });
 });

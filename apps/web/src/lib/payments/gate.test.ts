@@ -22,6 +22,7 @@ import {
   bankTransferEnabledForAccount,
   receiptReviewEnabledForAccount,
   requireManualPaymentsContext,
+  requireReceiptReviewContext,
 } from "./gate";
 
 const CTX = {
@@ -116,5 +117,44 @@ describe("requireManualPaymentsContext", () => {
       "payments_bank_transfer_enabled",
       { accountId: "acc-1", userId: "user-1" },
     );
+  });
+});
+
+describe("requireReceiptReviewContext", () => {
+  it("propagates unauthorized and enforces min role", async () => {
+    h.getCurrentAccount.mockRejectedValue(new UnauthorizedError());
+    await expect(requireReceiptReviewContext("viewer")).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+
+    h.getCurrentAccount.mockResolvedValue({ ...CTX, role: "agent" });
+    await expect(requireReceiptReviewContext("admin")).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(h.isFeatureEnabled).not.toHaveBeenCalled();
+  });
+
+  it("gates on receipt_review feature + flag and returns ctx when allowed", async () => {
+    h.getCurrentAccount.mockResolvedValue(CTX);
+    h.isFeatureEnabled.mockResolvedValue(true);
+    h.hasFeature.mockResolvedValue(false);
+    await expect(requireReceiptReviewContext("viewer")).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+
+    h.isFeatureEnabled.mockResolvedValue(false);
+    h.hasFeature.mockResolvedValue(true);
+    await expect(requireReceiptReviewContext("viewer")).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+
+    h.isFeatureEnabled.mockResolvedValue(true);
+    h.hasFeature.mockResolvedValue(true);
+    await expect(requireReceiptReviewContext("admin")).resolves.toEqual(CTX);
+    expect(h.isFeatureEnabled).toHaveBeenCalledWith(
+      "payments_receipt_review_enabled",
+      { accountId: "acc-1", userId: "user-1" },
+    );
+    expect(h.hasFeature).toHaveBeenCalledWith("acc-1", "payments.receipt_review");
   });
 });

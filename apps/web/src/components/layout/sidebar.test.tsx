@@ -44,6 +44,7 @@ vi.mock("@/hooks/use-module-grant", () => ({
   useModuleGrant: (module: string) => h.grants[module] === true,
 }));
 
+import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 import { Sidebar } from "./sidebar";
 import { getPageTitleKey } from "./header";
 
@@ -114,5 +115,57 @@ describe("Header — título de /documentos", () => {
     expect(getPageTitleKey("/documentos")).toBe("documents");
     expect(getPageTitleKey("/documentos/doc-1")).toBe("documents");
     expect(esMessages.Header.documents).toBe(esMessages.Sidebar.documents);
+  });
+});
+
+describe("Sidebar — link Pagos con gating feature+flag+collections", () => {
+  function renderWithFlags(
+    flags: { payments_receipt_review_enabled: boolean },
+    features: Record<string, boolean>,
+  ) {
+    return render(
+      <FeatureFlagsProvider initialFlags={flags} initialFeatures={features}>
+        <Sidebar />
+      </FeatureFlagsProvider>,
+    );
+  }
+
+  it("shows Pagos only when collections module + receipt feature + flag are on", () => {
+    h.grants = { scheduling: true, parser: true, dian: false, collections: true };
+    const on = renderWithFlags(
+      { payments_receipt_review_enabled: true },
+      { "payments.receipt_review": true },
+    );
+    expect(on).toContain('href="/pagos"');
+    expect(on).toContain(esMessages.Sidebar.payments);
+  });
+
+  it("hides Pagos when the module, feature or flag is off", () => {
+    h.grants = { scheduling: true, parser: true, dian: false, collections: false };
+    const noModule = renderWithFlags(
+      { payments_receipt_review_enabled: true },
+      { "payments.receipt_review": true },
+    );
+    expect(noModule).not.toContain('href="/pagos"');
+
+    h.grants = { scheduling: true, parser: true, dian: false, collections: true };
+    const noFlag = renderWithFlags(
+      { payments_receipt_review_enabled: false },
+      { "payments.receipt_review": true },
+    );
+    expect(noFlag).not.toContain('href="/pagos"');
+
+    const noFeature = renderWithFlags(
+      { payments_receipt_review_enabled: true },
+      { "payments.receipt_review": false },
+    );
+    expect(noFeature).not.toContain('href="/pagos"');
+  });
+});
+
+describe("Header — título de /pagos", () => {
+  it("mapea /pagos a payments", () => {
+    expect(getPageTitleKey("/pagos")).toBe("payments");
+    expect(esMessages.Header.payments).toBe(esMessages.Sidebar.payments);
   });
 });

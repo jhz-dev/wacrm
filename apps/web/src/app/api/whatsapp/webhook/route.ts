@@ -36,6 +36,7 @@ import {
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { maybeEnqueueParserFromWhatsApp } from '@/lib/parser/inbound'
+import { maybeEnqueuePaymentReceiptFromWhatsApp } from '@/lib/payments/receipt-inbound'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -790,26 +791,45 @@ async function processMessage(
     return
   }
 
-  // Parser module hook (M3 S3): best-effort enqueue of an eligible
-  // inbound image/document after the message was persisted for the
-  // first time. Only inserts a queued parser row (no download, no AI,
-  // no Meta call) and never blocks or breaks the webhook/reply path.
+  // Payment receipt hook (manual-payments Slice 2): for image/document
+  // messages, try to capture a receipt for a pending bank-transfer
+  // request first. If it enqueues/handles the message, the normal
+  // parser hook is skipped; otherwise the parser hook runs as before.
+  // Both hooks are best-effort and never block/break the webhook.
   if (message.type === 'image' || message.type === 'document') {
     try {
       const persistedMessageId =
         typeof insertedRows[0]?.id === 'string' ? insertedRows[0].id : null
       if (persistedMessageId) {
-        await maybeEnqueueParserFromWhatsApp({
-          db: supabaseAdmin(),
-          accountId,
-          conversationId: conversation.id,
-          contactId: contactRecord.id,
-          messageId: persistedMessageId,
-          mediaUrl: mediaUrl ?? null,
-          mediaType: mediaType ?? null,
-          filename: message.document?.filename ?? null,
-          caption: contentText,
-        })
+        let handledByReceipt = false
+        try {
+          const receiptHook = await maybeEnqueuePaymentReceiptFromWhatsApp({
+            db: supabaseAdmin(),
+            accountId,
+            conversationId: conversation.id,
+            contactId: contactRecord.id,
+            messageId: persistedMessageId,
+            mediaUrl: mediaUrl ?? null,
+            mediaType: mediaType ?? null,
+            filename: message.document?.filename ?? null,
+          })
+          handledByReceipt = receiptHook.enqueued === true
+        } catch {
+          console.warn('[webhook] payment receipt enqueue failed')
+        }
+        if (!handledByReceipt) {
+          await maybeEnqueueParserFromWhatsApp({
+            db: supabaseAdmin(),
+            accountId,
+            conversationId: conversation.id,
+            contactId: contactRecord.id,
+            messageId: persistedMessageId,
+            mediaUrl: mediaUrl ?? null,
+            mediaType: mediaType ?? null,
+            filename: message.document?.filename ?? null,
+            caption: contentText,
+          })
+        }
       }
     } catch {
       console.warn('[webhook] parser enqueue failed')

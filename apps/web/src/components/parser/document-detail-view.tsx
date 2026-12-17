@@ -54,6 +54,7 @@ import {
   type ParserInputKind,
   type ValidationReport,
 } from "@/lib/parser/client";
+import { isCanonicalReceipt } from "@/lib/parser/types";
 import { cn } from "@/lib/utils";
 
 import { ParserStatusBadge } from "./documents-view";
@@ -488,7 +489,9 @@ export function DocumentDetailContent({
   const t = useTranslations("Parser");
   const locale = useLocale();
   const [draft, setDraft] = useState<CanonicalDocument | null>(
-    document.extracted,
+    document.extracted && !isCanonicalReceipt(document.extracted)
+      ? document.extracted
+      : null,
   );
   const [reviewNote, setReviewNote] = useState(document.review_note ?? "");
   const [saving, setSaving] = useState(false);

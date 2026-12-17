@@ -34,6 +34,7 @@ import {
   type CanonicalDocument,
   type CanonicalLine,
   type CanonicalParty,
+  type CanonicalReceipt,
   type CanonicalTax,
   type ParserDocType,
 } from "./types";
@@ -57,6 +58,19 @@ export const PARSER_SYSTEM_PROMPT = `Eres un extractor de facturas electrónicas
   "referenced_cufe": string | null
 }
 Los montos deben ser strings decimales con punto (ej. "1234.56"); las tarifas son porcentaje (ej. "19"). No inventes datos: usa null si no aparece. No incluyas datos personales no visibles.`;
+
+export const RECEIPT_SYSTEM_PROMPT = `Eres un extractor de comprobantes de pago bancario (transferencias, Bre-B, consignaciones). Devuelve SOLO JSON válido, sin markdown ni texto adicional, con este esquema exacto:
+{
+  "amount": string | null,
+  "currency": string | null,
+  "paid_at": string | null,
+  "reference": string | null,
+  "sender_name": string | null,
+  "recipient_name": string | null,
+  "recipient_account_last4": string | null,
+  "bank_name": string | null
+}
+El monto debe ser un string decimal con punto (ej. "90000.00") sin símbolos ni separadores de miles. La fecha/hora de pago debe ser un string ISO o tal como aparece en el comprobante. recipient_account_last4 son solo los últimos 4 dígitos de la cuenta destino. No inventes datos: usa null si no aparece. No incluyas datos personales no visibles.`;
 
 export type ParserAiMode = "text" | "vision";
 
@@ -347,8 +361,59 @@ export function normalizeCanonical(raw: unknown): CanonicalDocument {
   };
 }
 
+/**
+ * Normalizes the receipt JSON returned by the LLM. Throws a transient
+ * ParserError on malformed shapes/decimals, mirroring the invoice
+ * extractor. Amount stays a decimal string; cents conversion happens
+ * through parser/money helpers.
+ */
+export function normalizeReceipt(raw: unknown): CanonicalReceipt {
+  if (!isPlainObject(raw)) {
+    throw invalidJson("receipt extraction must be an object");
+  }
+  const amountRaw = raw.amount;
+  let amount: string | null = null;
+  if (amountRaw !== null && amountRaw !== undefined && amountRaw !== "") {
+    const rawString =
+      typeof amountRaw === "string"
+        ? amountRaw
+        : typeof amountRaw === "number" && Number.isFinite(amountRaw)
+          ? String(amountRaw)
+          : null;
+    if (rawString === null) throw invalidJson("receipt amount must be a decimal");
+    const normalized = normalizeMoneyString(rawString);
+    if (normalized === null) {
+      throw invalidJson("receipt amount must be a decimal");
+    }
+    amount = normalized;
+  }
+  const currency = textField(raw.currency, 8);
+  const last4Raw = textField(raw.recipient_account_last4, 32);
+  const digits = last4Raw ? last4Raw.replace(/\D/g, "") : "";
+  const recipientAccountLast4 =
+    digits.length >= 4 ? digits.slice(-4) : null;
+  return {
+    amount,
+    currency: currency ? currency.toUpperCase() : null,
+    paid_at: textField(raw.paid_at, 64),
+    reference: textField(raw.reference, 120),
+    sender_name: textField(raw.sender_name, 200),
+    recipient_name: textField(raw.recipient_name, 200),
+    recipient_account_last4: recipientAccountLast4,
+    bank_name: textField(raw.bank_name, 120),
+  };
+}
+
 export interface LlmExtractionResult {
   document: CanonicalDocument;
+  usage: AiUsage | null;
+  modelUsed: string;
+  providerUsed: string;
+  sourceUsed: AiMode;
+}
+
+export interface LlmReceiptExtractionResult {
+  receipt: CanonicalReceipt;
   usage: AiUsage | null;
   modelUsed: string;
   providerUsed: string;
@@ -376,6 +441,90 @@ function buildResult(
       config.provider,
     sourceUsed: result.sourceUsed ?? config.source ?? "platform",
   };
+}
+
+function buildReceiptResult(
+  result: GenerateResult,
+  config: AiConfig,
+  rawJson: Record<string, unknown>,
+): LlmReceiptExtractionResult {
+  return {
+    receipt: normalizeReceipt(rawJson),
+    usage: result.usage ?? null,
+    modelUsed: result.modelUsed || config.model,
+    providerUsed:
+      result.providerNameUsed ??
+      config.providerName ??
+      result.providerUsed ??
+      config.provider,
+    sourceUsed: result.sourceUsed ?? config.source ?? "platform",
+  };
+}
+
+export async function extractReceiptFromPdfText(
+  text: string,
+  options: { pages?: number } & LlmExtractionDeps = {},
+): Promise<LlmReceiptExtractionResult> {
+  const env = options.env ?? process.env;
+  const config = loadParserAiConfig("text", env);
+  if (!config) {
+    throw new ParserError("ai_unavailable", "Platform AI is not configured");
+  }
+  const call = options.generateReply ?? generateReply;
+  const truncated = text.slice(0, PDF_MAX_TEXT_CHARS);
+  const content = `Extrae los campos del siguiente comprobante de pago. Páginas: ${options.pages ?? "?"}.\n\n${truncated}`;
+  const result = await call({
+    config,
+    systemPrompt: RECEIPT_SYSTEM_PROMPT,
+    messages: [{ role: "user", content }],
+    maxOutputTokens: 1500,
+    timeoutMs: parserTextTimeoutMs(env),
+  });
+  const rawJson = parseJsonObject(result.text);
+  return buildReceiptResult(result, config, rawJson);
+}
+
+export async function extractReceiptFromImage(
+  bytes: Uint8Array,
+  mime: string,
+  options: LlmExtractionDeps = {},
+): Promise<LlmReceiptExtractionResult> {
+  const env = options.env ?? process.env;
+  if (!IMAGE_MIME_TYPES.has(mime)) {
+    throw new ParserError("unsupported_type", "Unsupported image type");
+  }
+  const config = loadParserAiConfig("vision", env);
+  if (!config) {
+    throw new ParserError(
+      "ai_vision_unavailable",
+      "Vision model is not configured",
+    );
+  }
+  const call = options.generateReply ?? generateReply;
+  const messages: ChatMessage[] = [
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Extrae los campos del comprobante de pago en esta imagen.",
+        },
+        {
+          type: "image_url",
+          image_url: { url: imageDataUrl(bytes, mime) },
+        },
+      ],
+    },
+  ];
+  const result = await call({
+    config,
+    systemPrompt: RECEIPT_SYSTEM_PROMPT,
+    messages,
+    maxOutputTokens: 1500,
+    timeoutMs: parserVisionTimeoutMs(env),
+  });
+  const rawJson = parseJsonObject(result.text);
+  return buildReceiptResult(result, config, rawJson);
 }
 
 export async function extractFromPdfText(

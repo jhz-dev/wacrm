@@ -129,6 +129,15 @@ function asSnapshot(raw: unknown): BankAccountSnapshot {
   };
 }
 
+/** Map a raw manual_payment_requests row (server-side) to its DTO. */
+export function manualPaymentRequestDtoFromRow(
+  raw: unknown,
+): ManualPaymentRequestDto {
+  return toRequestDto(
+    (raw && typeof raw === "object" ? raw : {}) as ManualPaymentRequestRow,
+  );
+}
+
 function toRequestDto(row: ManualPaymentRequestRow): ManualPaymentRequestDto {
   const statusRaw = str(row.status);
   const status: ManualPaymentRequestStatus =

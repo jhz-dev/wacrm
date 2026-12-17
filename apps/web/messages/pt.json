@@ -187,7 +187,8 @@
     "menuSignOut": "Sair",
     "agenda": "Agenda",
     "documents": "Documentos",
-    "invoicesDian": "Faturamento DIAN"
+    "invoicesDian": "Faturamento DIAN",
+    "payments": "Pagamentos"
   },
   "Header": {
     "dashboard": "Painel",
@@ -209,7 +210,8 @@
     "menuSignOut": "Sair",
     "agenda": "Agenda",
     "documents": "Documentos",
-    "invoicesDian": "Faturamento DIAN"
+    "invoicesDian": "Faturamento DIAN",
+    "payments": "Pagamentos"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
@@ -3960,6 +3962,100 @@
         "notFound": "A solicitação de pagamento não existe ou não pertence à sua conta.",
         "invalidStatus": "A solicitação não está mais pendente."
       }
+    },
+    "receipts": {
+      "pageTitle": "Pagamentos a confirmar",
+      "pageDescription": "Revise os comprovantes que seus clientes enviaram pelo WhatsApp e confirme pagamentos por transferência ou Bre-B.",
+      "featureDisabled": "A revisão de comprovantes não está ativada para este negócio.",
+      "unavailableTitle": "Revisão de comprovantes indisponível",
+      "unavailableDescription": "Esta funcionalidade não está ativada para a sua conta.",
+      "upgradeTitle": "Revisão de comprovantes disponível em planos pagos",
+      "upgradeDescription": "Atualize seu plano para revisar comprovantes e confirmar transferências.",
+      "upgradeCta": "Ver planos",
+      "loading": "Carregando comprovantes…",
+      "loadError": "Não foi possível carregar os comprovantes.",
+      "retry": "Tentar novamente",
+      "empty": "Não há comprovantes para revisar.",
+      "emptyPending": "Não há comprovantes pendentes de revisão.",
+      "filterPending": "Pendentes",
+      "filterAll": "Recentes",
+      "refresh": "Atualizar",
+      "refreshing": "Atualizando…",
+      "reviewOnlyAdmin": "Somente um administrador pode confirmar ou rejeitar comprovantes.",
+      "status": {
+        "processing": "Processando",
+        "needs_review": "Para revisar",
+        "failed": "Erro de leitura",
+        "confirmed": "Confirmado",
+        "rejected": "Rejeitado"
+      },
+      "requestStatus": {
+        "pending": "Pendente",
+        "confirmed": "Confirmado",
+        "rejected": "Rejeitado",
+        "expired": "Vencido",
+        "cancelled": "Cancelado"
+      },
+      "fields": {
+        "concept": "Conceito",
+        "expectedAmount": "Valor esperado",
+        "contact": "Contato",
+        "requestStatus": "Status da solicitação",
+        "receiptStatus": "Status do comprovante",
+        "extractedAmount": "Valor extraído",
+        "paidAt": "Data do pagamento",
+        "reference": "Referência",
+        "sender": "Remetente",
+        "recipient": "Destinatário",
+        "recipientAccount": "Conta de destino (últimos 4)",
+        "bank": "Banco",
+        "receivedAt": "Recebido",
+        "reviewNote": "Nota",
+        "noData": "Sem dado"
+      },
+      "match": {
+        "matches": "Coincide",
+        "mismatch": "Não coincide",
+        "noAmount": "Sem valor",
+        "delta": "Diferença"
+      },
+      "actions": {
+        "confirm": "Confirmar",
+        "reject": "Rejeitar",
+        "confirmTitle": "Confirmar este pagamento?",
+        "confirmWarning": "Ao confirmar, a solicitação é marcada como paga, o negócio é marcado como ganho se existir e o cliente é avisado pelo WhatsApp.",
+        "confirmNoteLabel": "Nota (opcional)",
+        "confirmNotePlaceholder": "Ex.: transferência verificada no banco",
+        "confirmSubmit": "Confirmar pagamento",
+        "confirming": "Confirmando…",
+        "rejectTitle": "Rejeitar este comprovante?",
+        "rejectReasonLabel": "Motivo (opcional)",
+        "rejectReasonPlaceholder": "Ex.: o valor não coincide",
+        "rejectSubmit": "Rejeitar comprovante",
+        "rejecting": "Rejeitando…",
+        "cancel": "Cancelar",
+        "openOriginal": "Abrir original",
+        "previewUnavailable": "Pré-visualização indisponível"
+      },
+      "toasts": {
+        "confirmed": "Pagamento confirmado",
+        "confirmedWithSend": "Pagamento confirmado e cliente avisado",
+        "rejected": "Comprovante rejeitado",
+        "confirmFailed": "Não foi possível confirmar o pagamento",
+        "rejectFailed": "Não foi possível rejeitar o comprovante"
+      },
+      "api": {
+        "invalidBody": "O corpo da solicitação não é válido.",
+        "invalidNote": "A nota deve ter no máximo 1000 caracteres.",
+        "invalidStatus": "O status não é válido para esta operação.",
+        "notFound": "O comprovante não existe ou não pertence à sua conta.",
+        "alreadyConfirmed": "O pagamento já foi confirmado.",
+        "alreadyProcessed": "Este comprovante ou sua solicitação já foi processado.",
+        "requestExpired": "A solicitação de pagamento está vencida.",
+        "requestNotFound": "A solicitação de pagamento associada não existe.",
+        "loadFailed": "Não foi possível carregar os comprovantes.",
+        "saveFailed": "Não foi possível salvar a alteração."
+      }
     }
   },
   "NotFound": {
@@ -4072,7 +4168,14 @@
       "cancelFailed": "Não conseguimos cancelar a solicitação",
       "requestCancelled": "Solicitação cancelada",
       "defaultBadge": "Padrão",
-      "loading": "Carregando contas…"
+      "loading": "Carregando contas…",
+      "receiptReviewLink": "Revisar comprovantes em Pagamentos",
+      "receiptLabel": "Comprovante",
+      "receiptStatusProcessing": "Processando",
+      "receiptStatusNeedsReview": "Para revisar",
+      "receiptStatusFailed": "Erro de leitura",
+      "receiptStatusConfirmed": "Confirmado",
+      "receiptStatusRejected": "Rejeitado"
     }
   },
   "KnowledgeUpload": {

@@ -187,7 +187,8 @@
     "menuSignOut": "Sign out",
     "agenda": "Agenda",
     "documents": "Documents",
-    "invoicesDian": "DIAN Invoicing"
+    "invoicesDian": "DIAN Invoicing",
+    "payments": "Payments"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -209,7 +210,8 @@
     "menuSignOut": "Sign out",
     "agenda": "Agenda",
     "documents": "Documents",
-    "invoicesDian": "DIAN Invoicing"
+    "invoicesDian": "DIAN Invoicing",
+    "payments": "Payments"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -3960,6 +3962,100 @@
         "notFound": "The payment request does not exist or does not belong to your account.",
         "invalidStatus": "The payment request is no longer pending."
       }
+    },
+    "receipts": {
+      "pageTitle": "Payments to confirm",
+      "pageDescription": "Review receipts your customers sent over WhatsApp and confirm bank transfer or Bre-B payments.",
+      "featureDisabled": "Receipt review is not enabled for this business.",
+      "unavailableTitle": "Receipt review unavailable",
+      "unavailableDescription": "This feature is not enabled for your account.",
+      "upgradeTitle": "Receipt review is available on paid plans",
+      "upgradeDescription": "Upgrade your plan to review receipts and confirm transfers.",
+      "upgradeCta": "See plans",
+      "loading": "Loading receipts…",
+      "loadError": "We could not load the receipts.",
+      "retry": "Retry",
+      "empty": "There are no receipts to review.",
+      "emptyPending": "There are no receipts pending review.",
+      "filterPending": "Pending",
+      "filterAll": "Recent",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "reviewOnlyAdmin": "Only an administrator can confirm or reject receipts.",
+      "status": {
+        "processing": "Processing",
+        "needs_review": "Needs review",
+        "failed": "Could not read",
+        "confirmed": "Confirmed",
+        "rejected": "Rejected"
+      },
+      "requestStatus": {
+        "pending": "Pending",
+        "confirmed": "Confirmed",
+        "rejected": "Rejected",
+        "expired": "Expired",
+        "cancelled": "Cancelled"
+      },
+      "fields": {
+        "concept": "Concept",
+        "expectedAmount": "Expected amount",
+        "contact": "Contact",
+        "requestStatus": "Request status",
+        "receiptStatus": "Receipt status",
+        "extractedAmount": "Extracted amount",
+        "paidAt": "Payment date",
+        "reference": "Reference",
+        "sender": "Sender",
+        "recipient": "Recipient",
+        "recipientAccount": "Destination account (last 4)",
+        "bank": "Bank",
+        "receivedAt": "Received",
+        "reviewNote": "Note",
+        "noData": "No data"
+      },
+      "match": {
+        "matches": "Matches",
+        "mismatch": "Does not match",
+        "noAmount": "No amount",
+        "delta": "Difference"
+      },
+      "actions": {
+        "confirm": "Confirm",
+        "reject": "Reject",
+        "confirmTitle": "Confirm this payment?",
+        "confirmWarning": "Confirming marks the request as paid, marks the deal as won if present and notifies the customer on WhatsApp.",
+        "confirmNoteLabel": "Note (optional)",
+        "confirmNotePlaceholder": "e.g. transfer verified at the bank",
+        "confirmSubmit": "Confirm payment",
+        "confirming": "Confirming…",
+        "rejectTitle": "Reject this receipt?",
+        "rejectReasonLabel": "Reason (optional)",
+        "rejectReasonPlaceholder": "e.g. amount does not match",
+        "rejectSubmit": "Reject receipt",
+        "rejecting": "Rejecting…",
+        "cancel": "Cancel",
+        "openOriginal": "Open original",
+        "previewUnavailable": "Preview unavailable"
+      },
+      "toasts": {
+        "confirmed": "Payment confirmed",
+        "confirmedWithSend": "Payment confirmed and customer notified",
+        "rejected": "Receipt rejected",
+        "confirmFailed": "We could not confirm the payment",
+        "rejectFailed": "We could not reject the receipt"
+      },
+      "api": {
+        "invalidBody": "The request body is not valid.",
+        "invalidNote": "The note must be at most 1000 characters.",
+        "invalidStatus": "The status is not valid for this operation.",
+        "notFound": "The receipt does not exist or does not belong to your account.",
+        "alreadyConfirmed": "The payment was already confirmed.",
+        "alreadyProcessed": "This receipt or its request was already processed.",
+        "requestExpired": "The payment request has expired.",
+        "requestNotFound": "The linked payment request does not exist.",
+        "loadFailed": "We could not load the receipts.",
+        "saveFailed": "We could not save the change."
+      }
     }
   },
   "NotFound": {
@@ -4072,7 +4168,14 @@
       "cancelFailed": "We could not cancel the request",
       "requestCancelled": "Request cancelled",
       "defaultBadge": "Default",
-      "loading": "Loading accounts…"
+      "loading": "Loading accounts…",
+      "receiptReviewLink": "Review receipts in Payments",
+      "receiptLabel": "Receipt",
+      "receiptStatusProcessing": "Processing",
+      "receiptStatusNeedsReview": "Needs review",
+      "receiptStatusFailed": "Could not read",
+      "receiptStatusConfirmed": "Confirmed",
+      "receiptStatusRejected": "Rejected"
     }
   },
   "KnowledgeUpload": {

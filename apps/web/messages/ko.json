@@ -187,7 +187,8 @@
     "menuSignOut": "로그아웃",
     "agenda": "일정",
     "documents": "문서",
-    "invoicesDian": "DIAN 전자세금계산서"
+    "invoicesDian": "DIAN 전자세금계산서",
+    "payments": "결제"
   },
   "Header": {
     "dashboard": "대시보드",
@@ -209,7 +210,8 @@
     "menuSignOut": "로그아웃",
     "agenda": "일정",
     "documents": "문서",
-    "invoicesDian": "DIAN 전자세금계산서"
+    "invoicesDian": "DIAN 전자세금계산서",
+    "payments": "결제"
   },
   "ModeToggle": {
     "switchMode": "{mode} 모드로 전환"
@@ -3960,6 +3962,100 @@
         "notFound": "결제 요청이 없거나 이 계정에 속하지 않습니다.",
         "invalidStatus": "결제 요청이 더 이상 대기 중이 아닙니다."
       }
+    },
+    "receipts": {
+      "pageTitle": "확인할 결제",
+      "pageDescription": "고객이 WhatsApp으로 보낸 증빙을 검토하고 계좌이체 또는 Bre-B 결제를 확인하세요.",
+      "featureDisabled": "이 비즈니스에는 증빙 검토가 활성화되어 있지 않습니다.",
+      "unavailableTitle": "증빙 검토를 사용할 수 없음",
+      "unavailableDescription": "이 계정에서는 기능이 활성화되어 있지 않습니다.",
+      "upgradeTitle": "증빙 검토는 유료 플랜에서 사용할 수 있습니다",
+      "upgradeDescription": "플랜을 업그레이드하여 증빙을 검토하고 이체를 확인하세요.",
+      "upgradeCta": "플랜 보기",
+      "loading": "증빙 불러오는 중…",
+      "loadError": "증빙을 불러오지 못했습니다.",
+      "retry": "다시 시도",
+      "empty": "검토할 증빙이 없습니다.",
+      "emptyPending": "검토 대기 중인 증빙이 없습니다.",
+      "filterPending": "대기",
+      "filterAll": "최근",
+      "refresh": "새로고침",
+      "refreshing": "새로고침 중…",
+      "reviewOnlyAdmin": "관리자만 증빙을 확인하거나 거절할 수 있습니다.",
+      "status": {
+        "processing": "처리 중",
+        "needs_review": "검토 필요",
+        "failed": "읽기 실패",
+        "confirmed": "확인됨",
+        "rejected": "거절됨"
+      },
+      "requestStatus": {
+        "pending": "대기",
+        "confirmed": "확인됨",
+        "rejected": "거절됨",
+        "expired": "만료됨",
+        "cancelled": "취소됨"
+      },
+      "fields": {
+        "concept": "내용",
+        "expectedAmount": "예상 금액",
+        "contact": "연락처",
+        "requestStatus": "요청 상태",
+        "receiptStatus": "증빙 상태",
+        "extractedAmount": "추출 금액",
+        "paidAt": "결제 일시",
+        "reference": "참조 번호",
+        "sender": "보낸 사람",
+        "recipient": "받는 사람",
+        "recipientAccount": "입금 계좌(마지막 4자리)",
+        "bank": "은행",
+        "receivedAt": "수신",
+        "reviewNote": "메모",
+        "noData": "데이터 없음"
+      },
+      "match": {
+        "matches": "일치",
+        "mismatch": "불일치",
+        "noAmount": "금액 없음",
+        "delta": "차이"
+      },
+      "actions": {
+        "confirm": "확인",
+        "reject": "거절",
+        "confirmTitle": "이 결제를 확인하시겠습니까?",
+        "confirmWarning": "확인하면 요청이 결제 완료로 표시되고, 거래가 있으면 성공으로 표시되며, 고객에게 WhatsApp으로 알림이 전송됩니다.",
+        "confirmNoteLabel": "메모(선택)",
+        "confirmNotePlaceholder": "예: 은행에서 이체 확인됨",
+        "confirmSubmit": "결제 확인",
+        "confirming": "확인 중…",
+        "rejectTitle": "이 증빙을 거절하시겠습니까?",
+        "rejectReasonLabel": "사유(선택)",
+        "rejectReasonPlaceholder": "예: 금액 불일치",
+        "rejectSubmit": "증빙 거절",
+        "rejecting": "거절 중…",
+        "cancel": "취소",
+        "openOriginal": "원본 열기",
+        "previewUnavailable": "미리보기를 사용할 수 없음"
+      },
+      "toasts": {
+        "confirmed": "결제가 확인되었습니다",
+        "confirmedWithSend": "결제 확인 및 고객 알림 전송 완료",
+        "rejected": "증빙이 거절되었습니다",
+        "confirmFailed": "결제를 확인하지 못했습니다",
+        "rejectFailed": "증빙을 거절하지 못했습니다"
+      },
+      "api": {
+        "invalidBody": "요청 본문이 올바르지 않습니다.",
+        "invalidNote": "메모는 최대 1000자까지 입력할 수 있습니다.",
+        "invalidStatus": "이 작업에는 유효하지 않은 상태입니다.",
+        "notFound": "증빙이 없거나 계정에 속하지 않습니다.",
+        "alreadyConfirmed": "이미 확인된 결제입니다.",
+        "alreadyProcessed": "이 증빙 또는 요청은 이미 처리되었습니다.",
+        "requestExpired": "결제 요청이 만료되었습니다.",
+        "requestNotFound": "연결된 결제 요청이 없습니다.",
+        "loadFailed": "증빙을 불러오지 못했습니다.",
+        "saveFailed": "변경 사항을 저장하지 못했습니다."
+      }
     }
   },
   "NotFound": {
@@ -4072,7 +4168,14 @@
       "cancelFailed": "요청을 취소하지 못했습니다",
       "requestCancelled": "요청이 취소되었습니다",
       "defaultBadge": "기본",
-      "loading": "계좌 불러오는 중…"
+      "loading": "계좌 불러오는 중…",
+      "receiptReviewLink": "결제에서 증빙 검토",
+      "receiptLabel": "증빙",
+      "receiptStatusProcessing": "처리 중",
+      "receiptStatusNeedsReview": "검토 필요",
+      "receiptStatusFailed": "읽기 실패",
+      "receiptStatusConfirmed": "확인됨",
+      "receiptStatusRejected": "거절됨"
     }
   },
   "KnowledgeUpload": {

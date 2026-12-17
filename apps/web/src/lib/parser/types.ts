@@ -170,6 +170,35 @@ export interface CanonicalDocument {
   notes: string[];
 }
 
+/**
+ * Canonical payment receipt extracted from a bank transfer proof
+ * (purpose = 'payment_receipt'). Amounts are decimal strings — never
+ * JS floats — and convert to integer cents via parser/money helpers.
+ */
+export interface CanonicalReceipt {
+  amount: string | null;
+  currency: string | null;
+  paid_at: string | null;
+  reference: string | null;
+  sender_name: string | null;
+  recipient_name: string | null;
+  recipient_account_last4: string | null;
+  bank_name: string | null;
+}
+
+export type ParserExtracted = CanonicalDocument | CanonicalReceipt;
+
+export function isCanonicalReceipt(
+  value: ParserExtracted | null | undefined,
+): value is CanonicalReceipt {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !("document_type" in value) &&
+    "amount" in value
+  );
+}
+
 export type ValidationSeverity = "error" | "warning" | "info";
 
 export interface ValidationIssue {
@@ -228,7 +257,7 @@ export interface ParserDocumentRow {
   cost_cop: number | null;
   usd_cop_rate: number | null;
   cufe: string | null;
-  extracted: CanonicalDocument | null;
+  extracted: ParserExtracted | null;
   validation: ValidationReport | null;
   review_note: string | null;
   reviewed_by: string | null;
