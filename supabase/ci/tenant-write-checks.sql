@@ -1086,4 +1086,72 @@ END;
 $$;
 RESET ROLE;
 
+-- ============================================================
+-- Feature flags + entitlements (112)
+-- ============================================================
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_account UUID := current_setting('ci.account_a')::uuid;
+  v_count INTEGER;
+BEGIN
+  INSERT INTO public.account_feature_overrides (account_id, feature_key, enabled, reason)
+  VALUES (v_account, 'scheduling', true, '112 tenant check')
+  ON CONFLICT (account_id, feature_key) DO UPDATE SET enabled = EXCLUDED.enabled;
+
+  IF NOT public.account_has_feature(v_account, 'scheduling') THEN
+    RAISE EXCEPTION 'active override did not grant the feature in tenant fixture';
+  END IF;
+
+  SELECT count(*) INTO v_count
+  FROM public.feature_flag_audit
+  WHERE entity = 'account_override'
+    AND entity_key = v_account::text || ':scheduling'
+    AND action = 'insert';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'account override insert was not audited in tenant fixture (count=%)', v_count;
+  END IF;
+END;
+$$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}',
+  true
+);
+DO $$
+DECLARE
+  v_account UUID := current_setting('ci.account_a')::uuid;
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.feature_flags LIMIT 1;
+    RAISE EXCEPTION 'account B read feature_flags directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.feature_flag_rules LIMIT 1;
+    RAISE EXCEPTION 'account B read feature_flag_rules directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.account_feature_overrides LIMIT 1;
+    RAISE EXCEPTION 'account B read account_feature_overrides directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.account_feature_overrides (account_id, feature_key, enabled)
+    VALUES (v_account, 'parser', true);
+    RAISE EXCEPTION 'account B inserted an account feature override';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.account_has_feature(v_account, 'scheduling');
+    RAISE EXCEPTION 'account B executed account_has_feature';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
+
 ROLLBACK;

@@ -30,6 +30,7 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | Catálogo comercial vigente (106) | `supabase/migrations/106_pricing_free_seats.sql` | columnas de catálogo, seed Free/Starter/Pro/Business híbrido, `start_trial`, `account_allows_byok`, `billing_invoices.plan_id` |
 | Asientos + downgrade Free (107) | `supabase/migrations/107_seat_management.sql` | `seats` en subscriptions/checkout_sessions/billing_invoices, `pending_plan_id/at`, RPCs atómicas de invitación/canje/asientos/estado y downgrade |
 | Facturación anual 11× (111) | `supabase/migrations/111_annual_billing.sql` | precios anuales (11× mensual), `billing_interval` en subscriptions/checkout_sessions/billing_invoices, reset a monthly en downgrade a Free |
+| Entitlements + feature flags (112) | `supabase/migrations/112_feature_flags.sql` | `features`, `plan_features`, `account_feature_overrides`, `feature_flags`, `feature_flag_rules`, `feature_flag_audit`; RPCs `account_has_feature` (y `account_has_module` delegando); ver [docs/feature-flags.md](./feature-flags.md) |
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
@@ -75,6 +76,21 @@ anuales son **11× el mensual: pagás 11 meses, el 12.º es gratis**):
 | `starter` | 90.000 | 990.000 | `crm_ai`, `collections` | 2 | 200 | 30 | 10 | 15 días | no | sí |
 | `pro` | 150.000 | 1.650.000 | + `scheduling` | 5 | 500 | 100 | 10 | 20 días | no | sí |
 | `business` | 249.000 | 2.739.000 | todos | 2 incluidos + extra $69.000/mes ($759.000/año) | ilimitado | ilimitado fair-use (10.000 resp/mes) | 1–50 (default 10) | 20 días | sí | no |
+
+### Entitlements por plan (112)
+
+Además de `plans.modules` (columna legacy sincronizada por el seed), la
+migración 112 agrega `features` (módulos y capabilities como
+`payments.wompi_byoa`, `payments.bank_transfer`, `payments.receipt_review`),
+`plan_features` (matriz plan × feature con `enabled`/`limit_value`) y
+`account_feature_overrides` (excepciones por cuenta con `expires_at` y
+`reason`). La RPC `account_has_feature(uuid, text)` (solo `service_role`)
+resuelve override vigente > `plan_features` de la suscripción viva
+(`active` o `trialing` no vencido) > `false`; `account_has_module(uuid, text)`
+delega en ella. Las tablas son server-only (RLS sin policies, grants solo
+`service_role`) y tienen auditoría en `feature_flag_audit`. Los flags de
+producto viven en `feature_flags` / `feature_flag_rules`; detalles y SQL de
+administración en [docs/feature-flags.md](./feature-flags.md).
 
 Business es híbrido: el precio base ($249.000/mes · $2.739.000/año) incluye
 `included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($759.000/año).

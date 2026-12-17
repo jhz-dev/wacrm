@@ -70,7 +70,11 @@ const SECURITY_HEADERS = [
 const APP_LOCALE = resolveLocale(process.env.NEXT_PUBLIC_APP_LOCALE);
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@chatteo/emails", "@chatteo/billing-catalog"],
+  transpilePackages: [
+    "@chatteo/emails",
+    "@chatteo/billing-catalog",
+    "@chatteo/feature-flags",
+  ],
   turbopack: {
     resolveAlias: {
       "@app-messages": `./messages/${APP_LOCALE}.json`,
