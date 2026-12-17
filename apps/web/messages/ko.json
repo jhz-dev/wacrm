@@ -3569,7 +3569,18 @@
   },
   "Billing": {
     "gate": {
-      "denied": "플랜에 {module} 모듈이 포함되어 있지 않습니다. 설정 → 청구에서 플랜을 업그레이드하면 사용할 수 있습니다."
+      "denied": "플랜에 {module} 모듈이 포함되어 있지 않습니다. 설정 → 청구에서 플랜을 업그레이드하면 사용할 수 있습니다.",
+      "featureDenied": "이 기능({feature})은(는) 현재 계정에서 사용할 수 없습니다."
+    },
+    "features": {
+      "crmAi": "대화형 AI",
+      "collections": "수금",
+      "scheduling": "예약 관리",
+      "dian": "DIAN 전자세금계산서",
+      "parser": "문서 파서",
+      "paymentsWompiByoa": "Wompi BYOA 결제",
+      "paymentsBankTransfer": "계좌 이체",
+      "paymentsReceiptReview": "영수증 검토"
     },
     "modules": {
       "crm_ai": "대화형 AI",

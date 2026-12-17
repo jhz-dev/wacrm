@@ -77,7 +77,12 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({
       ...detail,
       config: configSummary,
-      delivery: { emailConfigured: dianDeliveryEmailEnabled() },
+      delivery: {
+        emailConfigured: await dianDeliveryEmailEnabled({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+        }),
+      },
     });
   } catch (err) {
     return dianErrorResponse(err);

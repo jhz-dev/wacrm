@@ -92,9 +92,8 @@ describe("deriveDepositPaymentLinkRequestId", () => {
 });
 
 describe("isDepositCheckoutAvailable (fail-closed)", () => {
-  const env = { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv;
   const fullDeps: DepositDeps = {
-    env,
+    isEnabled: async () => true,
     hasCollectionsModule: async () => true,
     getWompiConnection: async () => ({ status: "connected", hasPrivateKey: true }),
   };
@@ -102,7 +101,10 @@ describe("isDepositCheckoutAvailable (fail-closed)", () => {
   it("requires the flag, collections module and connected Wompi account", async () => {
     await expect(isDepositCheckoutAvailable(ACCOUNT, fullDeps)).resolves.toBe(true);
     await expect(
-      isDepositCheckoutAvailable(ACCOUNT, { ...fullDeps, env: {} as unknown as NodeJS.ProcessEnv }),
+      isDepositCheckoutAvailable(ACCOUNT, {
+        ...fullDeps,
+        isEnabled: async () => false,
+      }),
     ).resolves.toBe(false);
     await expect(
       isDepositCheckoutAvailable(ACCOUNT, {

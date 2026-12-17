@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 export interface AiPerConversationFieldProps {
-  /** AI_QUOTA_ENFORCEMENT expuesto por GET /api/ai/config. */
+  /** ai_quota_enforcement expuesto por GET /api/ai/config. */
   enforcementEnabled: boolean;
   /** Plan Business: único que puede editar el tope por cuenta. */
   isBusiness: boolean;

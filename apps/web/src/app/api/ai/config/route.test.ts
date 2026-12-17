@@ -122,6 +122,10 @@ vi.mock('@/lib/ai/quota', async (importOriginal) => {
 })
 
 import { GET, POST } from './route'
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from '@/lib/feature-flags/server'
 import { __resetRateLimitForTests } from '@/lib/rate-limit'
 import { currentPeriodKey } from '@/lib/billing/usage'
 import enMessages from '../../../../../messages/en.json'
@@ -144,6 +148,7 @@ function get() {
 
 beforeEach(() => {
   __resetRateLimitForTests()
+  __resetFeatureFlagsCacheForTests()
   h.validateCalls = []
   h.embedCalls = []
   h.updates = []
@@ -170,6 +175,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests()
   vi.unstubAllEnvs()
 })
 
@@ -430,7 +436,7 @@ describe('GET /api/ai/config', () => {
   })
 
   it('returns Business effective quota + override without leaking secrets', async () => {
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     vi.stubEnv('AI_PLATFORM_ENABLED', 'true')
     vi.stubEnv('NAN_API_KEY', 'nan-canary-key')
     h.planQuota = {
@@ -486,7 +492,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
 
   it('accepts and persists 1 and 50 for an enforced Business account', async () => {
     platformEnv()
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.planQuota = businessQuota(null)
     for (const value of [1, 50]) {
       h.accountUpdates = []
@@ -507,7 +513,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
 
   it('accepts null to clear the override and skips the update when unchanged', async () => {
     platformEnv()
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.planQuota = businessQuota(25)
     const same = await post({
       ai_mode: 'platform',
@@ -532,7 +538,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
 
   it('rejects invalid values (0, 51, fractional, non-number) before saving', async () => {
     platformEnv()
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.planQuota = businessQuota(null)
     for (const value of [0, 51, 2.5, '10']) {
       const res = await post({
@@ -548,7 +554,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
 
   it('rejects override for Starter/Pro/non-plan and when enforcement is off', async () => {
     platformEnv()
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.planQuota = {
       plan_id: 'starter',
       plan_name: 'Starter',
@@ -581,7 +587,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
     expect(noPlan.status).toBe(403)
 
     h.planQuota = businessQuota(null)
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    __setFeatureFlagForTests('ai_quota_enforcement', false)
     const flagOff = await post({
       ai_mode: 'platform',
       ai_max_per_conversation_override: 20,
@@ -594,7 +600,7 @@ describe('POST /api/ai/config — Business per-conversation override', () => {
 
   it('keeps legacy auto_reply_max_per_conversation clamping 1..20 when flag is off', async () => {
     platformEnv()
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    __setFeatureFlagForTests('ai_quota_enforcement', false)
     const res = await post({
       ai_mode: 'platform',
       auto_reply_max_per_conversation: 99,

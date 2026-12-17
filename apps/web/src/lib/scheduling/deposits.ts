@@ -5,7 +5,7 @@
 // - Pure deposit rule: fixed COP cents or percent of service price
 //   (floor). The DB RPC also snapshots the amount; this helper is the
 //   app-side source for validation/gating and tool copy.
-// - Gate: SCHEDULING_DEPOSITS_ENABLED + collections module +
+// - Gate: scheduling_deposits_enabled + collections module +
 //   connected Wompi BYOA account (private key). Any error → false.
 // - Payment link: wraps createCollectionLink with a deterministic
 //   request id per appointment and links payment_links.appointment_id;
@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hasModule } from "@/lib/billing/subscription";
+import type { FeatureFlagChecker } from "@/lib/feature-flags/server";
 import { incrementUsage } from "@/lib/billing/usage";
 import {
   createCollectionLink,
@@ -105,7 +106,7 @@ function deriveDepositEventKey(appointmentId: string, eventType: string): string
 type WompiConnectionView = Pick<WompiConfigView, "status" | "hasPrivateKey">;
 
 export interface DepositDeps {
-  env?: NodeJS.ProcessEnv;
+  isEnabled?: FeatureFlagChecker;
   hasCollectionsModule?: (accountId: string) => Promise<boolean>;
   getWompiConnection?: (accountId: string) => Promise<WompiConnectionView>;
   createLink?: (
@@ -123,7 +124,14 @@ export async function isDepositCheckoutAvailable(
   deps: DepositDeps = {},
 ): Promise<boolean> {
   if (!accountId) return false;
-  if (!schedulingDepositsEnabled(deps.env ?? process.env)) return false;
+  if (
+    !(await schedulingDepositsEnabled(
+      { accountId },
+      deps.isEnabled ? { isEnabled: deps.isEnabled } : {},
+    ))
+  ) {
+    return false;
+  }
   const checkCollections =
     deps.hasCollectionsModule ?? ((id: string) => hasModule(id, "collections"));
   const loadWompi = deps.getWompiConnection ?? getWompiConfig;

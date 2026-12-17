@@ -3569,7 +3569,18 @@
   },
   "Billing": {
     "gate": {
-      "denied": "Your plan doesn't include {module}. Upgrade your plan under Settings → Billing to use it."
+      "denied": "Your plan doesn't include {module}. Upgrade your plan under Settings → Billing to use it.",
+      "featureDenied": "This feature ({feature}) is not available for your account."
+    },
+    "features": {
+      "crmAi": "Conversational AI",
+      "collections": "Collections",
+      "scheduling": "Scheduling",
+      "dian": "DIAN e-invoicing",
+      "parser": "Document parser",
+      "paymentsWompiByoa": "Wompi BYOA payments",
+      "paymentsBankTransfer": "Bank transfer",
+      "paymentsReceiptReview": "Receipt review"
     },
     "modules": {
       "crm_ai": "Conversational AI",

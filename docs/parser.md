@@ -37,11 +37,13 @@ docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/
 
 ## Feature flag y gating
 
-- `PARSER_ENABLED` es un kill switch **default OFF**: solo el valor
-  literal `true` (trim/case-insensitive) lo habilita. Cualquier otro
-  valor o ausencia lo deja apagado.
-- Además se exige `hasModule(accountId, 'parser')` (plan Business),
-  fail-closed ante error/throw. El gate vive en `apps/web/src/lib/parser/gate.ts`.
+- `parser_enabled` es un feature flag en DB (`feature_flags`, migración
+  112; registry default **OFF** fail-safe, seed de producción **ON**).
+  Ante error de DB el loader cae al default fail-safe del registry. Ver
+  [docs/feature-flags.md](./feature-flags.md) para SQL de administración.
+- Además se exige `hasModule(accountId, 'parser')` (entitlement de plan
+  Business vía `account_has_feature`), fail-closed ante error/throw. El
+  gate vive en `apps/web/src/lib/parser/gate.ts`.
 
 ## Cron y cola
 
@@ -112,7 +114,7 @@ sin escribir storage/fila y el hook WhatsApp es no-op.
 
 Todos los endpoints `/api/parser/*` (salvo el cron con secreto) pasan
 por `requireParserContext(minRole)`: sesión + `hasModule('parser')`
-fail-closed + rol mínimo + `PARSER_ENABLED=true`. Errores con códigos
+fail-closed + rol mínimo + flag `parser_enabled` encendido. Errores con códigos
 estables (`Api.parser.*` en los 4 locales) y rate limit por usuario
 (`RATE_LIMITS.parserUpload` 20/min, `parserAction` 60/min,
 `parserExport` 10/min).
@@ -141,7 +143,7 @@ remueve el objeto subido best-effort.
 invoca en el webhook tras persistir un mensaje `image`/`document` no
 replay. Es best-effort y nunca lanza ni bloquea el webhook:
 
-- exige `PARSER_ENABLED=true` + `hasModule('parser')` (fail-closed);
+- exige flag `parser_enabled` encendido + `hasModule('parser')` (fail-closed);
 - solo acepta `media_url` durable `parseMediaUrl` con bucket
   `chat-media` y owner `account-<accountId>` (nunca proxy de Meta);
 - allowlist MIME/archivo: XML, ZIP, PDF, JPEG/PNG/WEBP (MIME explícito
@@ -179,8 +181,8 @@ CUFE se conservan todos). Límite: 2000 documentos / 10000 líneas →
 
 ## UI y navegación
 
-- `/documentos` (server page bajo `(dashboard)`): si `PARSER_ENABLED` no
-  es `true` muestra un estado "no disponible" sin hacer fetch; si está
+- `/documentos` (server page bajo `(dashboard)`): si el flag `parser_enabled`
+  está apagado muestra un estado "no disponible" sin hacer fetch; si está
   activo envuelve la vista en `ParserModuleGate` (`RequireModule`
   `parser`, fail-closed, fallback de upgrade a `/settings/billing`).
 - Lista de documentos: filtros server-side (`status`, `doc_type`,
@@ -223,7 +225,7 @@ CUFE se conservan todos). Límite: 2000 documentos / 10000 líneas →
 
 ## Rollback
 
-`PARSER_ENABLED=false` (y deshabilitar el cron) apaga todo sin
+Apagar el flag `parser_enabled` en DB (y deshabilitar el cron) apaga todo sin
 down-migration: tablas y bucket quedan inertes y los datos persisten.
 
 ## Limitaciones MVP

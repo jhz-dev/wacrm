@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import {
+  setTestFeatureFlag,
   expectDianGateDenials,
   makeCtx,
   TEST_ACCOUNT_ID,
@@ -91,7 +92,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.ctx = makeCtx("agent", TEST_ACCOUNT_ID);
   h.moduleAllowed = true;
-  process.env.DIAN_ENABLED = "true";
+  setTestFeatureFlag(true);
   h.calls = [];
   h.mode = "issue";
   h.error = null;

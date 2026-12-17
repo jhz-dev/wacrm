@@ -66,13 +66,17 @@ export async function GET() {
     );
 
     const planQuota = await getAiPlanQuota(supabaseAdmin(), ctx.accountId);
+    const quotaEnforcementEnabled = await isQuotaEnforcementEnabled({
+      userId: ctx.userId,
+      accountId: ctx.accountId,
+    });
     const plan =
       planQuota.plan_id !== null
         ? {
             id: planQuota.plan_id,
             name: planQuota.plan_name ?? planQuota.plan_id,
             is_business: planQuota.plan_id === "business",
-            enforcement_enabled: isQuotaEnforcementEnabled(),
+            enforcement_enabled: quotaEnforcementEnabled,
             plan_max_per_conversation: planQuota.plan_max ?? 10,
             max_per_conversation_override: planQuota.override,
             effective_max_per_conversation:

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetFeatureFlagsCacheForTests, __setFeatureFlagForTests } from "@/lib/feature-flags/server";
+
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import { makeCtx } from "@/lib/scheduling/route-test-helpers";
@@ -143,7 +145,7 @@ beforeEach(() => {
   h.upsert.mockResolvedValue({ ok: true, integration: INTEGRATION });
   h.syncBusy.mockResolvedValue({ ok: true, blocks: 0 });
   h.createWatch.mockResolvedValue(true);
-  vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "true");
+  __setFeatureFlagForTests("scheduling_google_sync_enabled", true);
   vi.stubEnv("GOOGLE_CLIENT_ID", "client-id");
   vi.stubEnv("GOOGLE_CLIENT_SECRET", "client-secret");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.test");
@@ -151,6 +153,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -173,7 +176,7 @@ describe("GET /api/scheduling/calendar/google/callback", () => {
     h.moduleAllowed = false;
     expect((await call("code=abc&state=x")).status).toBe(403);
     h.moduleAllowed = true;
-    vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "false");
+    __setFeatureFlagForTests("scheduling_google_sync_enabled", false);
     expect((await call("code=abc&state=x")).status).toBe(403);
     expect(h.exchange).not.toHaveBeenCalled();
   });

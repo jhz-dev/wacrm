@@ -1053,7 +1053,7 @@ async function getCurrentTemperature(
  * fallback determinístico sin side-effects. Cuando el LLM sí corre, su
  * gasto pasa por `logAiUsage` + `incrementUsage(ai_messages)` en el
  * camino legacy (FIX 1b), con el modelo que realmente atendió. Con
- * `AI_QUOTA_ENFORCEMENT` on el caller pasa `countAiMessages: false`:
+ * `ai_quota_enforcement` on el caller pasa `countAiMessages: false`:
  * la unidad de cobro es la respuesta saliente del bot, ya contada por
  * el claim atómico.
  */

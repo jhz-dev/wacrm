@@ -166,16 +166,22 @@ describe("migration 109 — conversation over-limit notification copy", () => {
     }
   });
 
-  it("documents the kill switch in .env.example and docs/billing.md", () => {
+  it("documents the kill switch as a DB flag (not env) in docs", () => {
     const env = readFileSync(join(repoRoot(), ".env.example"), "utf8");
-    expect(env).toContain("CONVERSATION_SEND_ENFORCEMENT");
-    expect(env).toContain("Default ON");
+    expect(env).not.toContain("CONVERSATION_SEND_ENFORCEMENT");
+    expect(env).toContain("docs/feature-flags.md");
     const docs = readFileSync(
       join(repoRoot(), "docs", "billing.md"),
       "utf8",
     );
-    expect(docs).toContain("CONVERSATION_SEND_ENFORCEMENT");
+    expect(docs).toContain("conversation_send_enforcement");
     expect(docs).toContain("conversation_quota_exceeded");
     expect(docs).toContain("Broadcasts are unchanged");
+    const flagsDocs = readFileSync(
+      join(repoRoot(), "docs", "feature-flags.md"),
+      "utf8",
+    );
+    expect(flagsDocs).toContain("conversation_send_enforcement");
+    expect(flagsDocs).toContain("GET /api/feature-flags");
   });
 });

@@ -7,6 +7,10 @@ vi.mock('@/lib/webhooks/pinned-fetch', () => ({
 import { generateReply, parseGeneration } from './generate'
 import { AiError, type AiConfig } from './types'
 import { __resetCircuitBreakerForTests } from './resilience'
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from '@/lib/feature-flags/server'
 
 function config(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
@@ -42,9 +46,11 @@ function errResponse(status: number, json: unknown): Response {
 
 beforeEach(() => {
   __resetCircuitBreakerForTests()
+  __resetFeatureFlagsCacheForTests()
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -629,8 +635,8 @@ describe('generateReply — platform fallback', () => {
     )
   })
 
-  it('AI_BREAKER_ENABLED=false disables circuit opening', async () => {
-    vi.stubEnv('AI_BREAKER_ENABLED', 'false')
+  it('ai_breaker_enabled=false disables circuit opening', async () => {
+    __setFeatureFlagForTests('ai_breaker_enabled', false)
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(errResponse(401, { error: { message: 'bad' } }))

@@ -95,7 +95,7 @@ export async function ingestDocument(
   let embedError: unknown = null
   if (embeddingsConfig && chunks.length > 0) {
     try {
-      const vectors = await embedTexts(embeddingsConfig, chunks)
+      const vectors = await embedTexts(embeddingsConfig, chunks, { accountId })
       embeddingLiterals = vectors.map((v) => toKnowledgeVectorLiteral(v))
       embeddings = vectors
     } catch (err) {
@@ -189,7 +189,7 @@ export async function retrieveKnowledge(
   // Semantic path.
   if (embeddingsConfig) {
     try {
-      const [queryEmbedding] = await embedTexts(embeddingsConfig, [query])
+      const [queryEmbedding] = await embedTexts(embeddingsConfig, [query], { accountId })
       if (queryEmbedding) {
         const { data, error } = await db.rpc('match_ai_knowledge_semantic', {
           p_account_id: accountId,

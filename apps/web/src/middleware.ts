@@ -1,9 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getT } from '@/lib/i18n/translate'
+import { isFeatureEnabled } from '@/lib/feature-flags/server'
 import {
   clearSupabaseAuthCookies,
-  isSessionEnforcementEnabled,
   LOGIN_PATH,
   readSessionIdFromClient,
   SESSION_REPLACED_REASON,
@@ -61,8 +61,12 @@ export async function middleware(request: NextRequest) {
   // availability wins over eviction, and only an error code is logged.
   if (
     user &&
-    isSessionEnforcementEnabled() &&
-    !shouldExemptFromSessionCheck(request.nextUrl.pathname)
+    !shouldExemptFromSessionCheck(request.nextUrl.pathname) &&
+    // Account context is not available in middleware without an extra
+    // profile lookup; user-targeted rules still apply by userId.
+    (await isFeatureEnabled('single_session_enforced', {
+      userId: user.id,
+    }))
   ) {
     const sessionId = await readSessionIdFromClient(supabase)
     if (sessionId) {

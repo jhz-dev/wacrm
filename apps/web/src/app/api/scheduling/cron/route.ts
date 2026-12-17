@@ -10,7 +10,7 @@
 //      their pending reminders,
 //   2. drains due appointment reminders in bounded batches (claim →
 //      send/freeform-or-template → sent/skipped/failed/retry),
-//   3. S5 Google Calendar sync when SCHEDULING_GOOGLE_SYNC_ENABLED=true:
+//   3. S5 Google Calendar sync when scheduling_google_sync_enabled is on:
 //      outbox push (booked/rescheduled/cancelled), incremental busy pull
 //      for due integrations, watch channel renewal.
 //

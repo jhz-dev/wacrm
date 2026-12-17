@@ -4,6 +4,7 @@ import { expect } from "vitest";
 
 import { RATE_LIMITS } from "@/lib/rate-limit";
 import type { AccountRole } from "@/lib/auth/roles";
+import { __setFeatureFlagForTests } from "@/lib/feature-flags/server";
 
 export interface AccountContextFixture {
   supabase: unknown;
@@ -24,6 +25,10 @@ export interface RouteResponseLike {
   headers?: Record<string, string>;
 }
 
+export function setTestFeatureFlag(enabled: boolean): void {
+  __setFeatureFlagForTests("scheduling_enabled", enabled);
+}
+
 export function makeCtx(
   role: AccountRole = "admin",
   accountId = "acc-1",
@@ -41,16 +46,16 @@ export function makeCtx(
 /**
  * Asserts the shared gate fails closed for every scheduling route:
  * 401 without session, 403 below min role (when applicable), 403
- * without the module, and 403 with SCHEDULING_ENABLED=false.
+ * without the module, and 403 with the flag off.
  */
 export async function expectSchedulingGateDenials(
   state: RouteGateState,
   call: () => Promise<RouteResponseLike>,
   minRole: "viewer" | "agent" | "admin",
 ): Promise<void> {
-  const previousFlag = process.env.SCHEDULING_ENABLED;
   try {
     state.moduleAllowed = true;
+    setTestFeatureFlag(true);
 
     state.ctx = null;
     expect((await call()).status).toBe(401);
@@ -65,14 +70,10 @@ export async function expectSchedulingGateDenials(
     expect((await call()).status).toBe(403);
 
     state.moduleAllowed = true;
-    process.env.SCHEDULING_ENABLED = "false";
+    setTestFeatureFlag(false);
     expect((await call()).status).toBe(403);
   } finally {
-    if (previousFlag === undefined) {
-      delete process.env.SCHEDULING_ENABLED;
-    } else {
-      process.env.SCHEDULING_ENABLED = previousFlag;
-    }
+    setTestFeatureFlag(true);
     state.moduleAllowed = true;
   }
 }

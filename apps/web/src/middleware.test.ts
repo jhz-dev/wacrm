@@ -3,6 +3,10 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import enMessages from "../messages/en.json";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 // --- Scenario knobs the mock reads -----------------------------------------
 // `mockUser`         — what getUser() resolves to (a refreshed session ⇒ user,
@@ -79,7 +83,7 @@ function payloadWithSession(sessionId: string | null): Record<string, string> {
 beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
-  delete process.env.SINGLE_SESSION_ENFORCED;
+  __resetFeatureFlagsCacheForTests();
   mockUser = null;
   refreshedCookies = [];
   mockSessionAccessToken = null;
@@ -90,7 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
-  delete process.env.SINGLE_SESSION_ENFORCED;
+  __resetFeatureFlagsCacheForTests();
 });
 
 const ROTATED = {
@@ -241,12 +245,13 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
 
 describe("middleware — single active session enforcement", () => {
   beforeEach(() => {
-    process.env.SINGLE_SESSION_ENFORCED = "true";
+    __resetFeatureFlagsCacheForTests();
+    __setFeatureFlagForTests("single_session_enforced", true);
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   it("does not call ensure_active_session when the flag is off", async () => {
-    delete process.env.SINGLE_SESSION_ENFORCED;
+    __setFeatureFlagForTests("single_session_enforced", false);
     mockUser = { id: "user-1" };
     mockSessionAccessToken = jwtWithSession(SID1);
     ensureResult = { data: SID2, error: null };

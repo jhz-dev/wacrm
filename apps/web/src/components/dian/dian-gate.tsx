@@ -34,7 +34,7 @@ export function DianUpgradeFallback() {
   );
 }
 
-/** Friendly state shown when DIAN_ENABLED is off (fail-closed). */
+/** Friendly state shown when dian_enabled is off (fail-closed). */
 export function DianDisabledFallback() {
   const t = useTranslations("Dian.gate");
   return (

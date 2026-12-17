@@ -3,7 +3,7 @@
 // packs vigentes de la cuenta + elegibilidad de compra.
 //
 // Admin+ (decisión comercial). Lectura de dinero presupuestada con
-// billingRead. El flag AI_ADDON_PACKS_ENABLED apaga la venta
+// billingRead. El flag ai_addon_packs_enabled apaga la venta
 // (`enabled: false`) sin afectar los packs ya pagados.
 // ============================================================
 

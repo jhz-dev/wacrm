@@ -3,7 +3,7 @@
 //
 // Called after the webhook persisted a non-replay message. Only
 // enqueues a queued parser row when:
-//   - PARSER_ENABLED is on and the account has the parser module,
+//   - parser_enabled DB flag is on and the account has the parser module,
 //   - the message carries a durable chat-media URL owned by the same
 //     account (never a Meta proxy URL),
 //   - MIME/filename is in the XML/ZIP/PDF/JPEG/PNG/WEBP allowlist,
@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { parseMediaUrl } from "@/lib/storage/media-ref";
+import type { FeatureFlagChecker } from "@/lib/feature-flags/server";
 
 import { countMonthlyUsage } from "./documents";
 import {
@@ -97,6 +98,7 @@ export function inferInboundInputKind(
 export interface ParserInboundDeps {
   env?: NodeJS.ProcessEnv;
   hasModule?: ParserModuleChecker;
+  isEnabled?: FeatureFlagChecker;
   now?: () => Date;
 }
 
@@ -156,8 +158,8 @@ export async function maybeEnqueueParserFromWhatsApp(
     }
 
     const available = await isParserAvailable(accountId, {
-      env,
-      hasModule: deps.hasModule,
+      ...(deps.hasModule ? { hasModule: deps.hasModule } : {}),
+      ...(deps.isEnabled ? { isEnabled: deps.isEnabled } : {}),
     });
     if (!available) {
       return { enqueued: false, reason: "unavailable" };

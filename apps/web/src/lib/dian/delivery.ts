@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hasModule as defaultHasModule } from "@/lib/billing/subscription";
+import type { FeatureFlagChecker } from "@/lib/feature-flags/server";
 import {
   SendMessageError,
   sendMessageToConversation,
@@ -95,6 +96,7 @@ export interface DianDeliveryDeps {
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
   hasModule?: (accountId: string, module: "dian") => Promise<boolean>;
+  isEnabled?: FeatureFlagChecker;
   storage?: DianStorageClient;
   sendWhatsapp?: DianSendWhatsappFn;
   deliveryFetch?: typeof fetch;
@@ -303,7 +305,11 @@ export async function enqueueDelivery(
   invoiceId: string,
   actorId: string | null,
   input: EnqueueDeliveryInput,
-  options: { env?: NodeJS.ProcessEnv; now?: Date } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    now?: Date;
+    isEnabled?: FeatureFlagChecker;
+  } = {},
 ): Promise<EnqueueDeliveryResult> {
   void actorId;
   if (!accountId) throw new DianError("invalid_account", "Account is required");
@@ -365,7 +371,15 @@ export async function enqueueDelivery(
     payload.conversationId = conversation.id;
   } else {
     const env = options.env ?? process.env;
-    if (!dianDeliveryEmailEnabled(env)) {
+    if (
+      !(await dianDeliveryEmailEnabled(
+        { accountId },
+        {
+          env,
+          ...(options.isEnabled ? { isEnabled: options.isEnabled } : {}),
+        },
+      ))
+    ) {
       throw new DianError(
         "email_not_configured",
         "Email delivery is not configured",
@@ -745,7 +759,14 @@ async function processEmailDelivery(
   const requestId =
     payloadString(job.payload, ["requestId", "request_id"]) ?? "";
   const apiKey = (env.RESEND_API_KEY ?? "").trim();
-  if (!dianDeliveryEmailEnabled(env) || !apiKey) {
+  const emailEnabled = await dianDeliveryEmailEnabled(
+    { accountId: job.account_id },
+    {
+      env,
+      ...(deps.isEnabled ? { isEnabled: deps.isEnabled } : {}),
+    },
+  );
+  if (!emailEnabled || !apiKey) {
     return failDelivery(
       db,
       job,

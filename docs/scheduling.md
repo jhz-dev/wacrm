@@ -2,15 +2,28 @@
 
 ## Environment variables
 
+Feature flags are DB-backed (`feature_flags`/`feature_flag_rules`,
+migration 112) — see [docs/feature-flags.md](./feature-flags.md) for
+runtime behavior, fail-safe defaults and admin SQL:
+
+- `scheduling_enabled` — global kill switch (registry default ON;
+  production seeded ON). Gates dashboard scheduling APIs, portal writes
+  and AI scheduling pipeline/tools.
+- `scheduling_google_sync_enabled` — S5 Google Calendar sync kill switch
+  (registry default OFF, fail-closed). Gates connect/callback/disconnect/
+  webhook/status + cron calendar sync.
+- `scheduling_deposits_enabled` — S6 Wompi BYOA deposits flag (registry
+  default OFF, fail-closed; production seeded ON). Also requires the
+  `collections` module and a connected Wompi BYOA account with private
+  key; otherwise booking a deposit service returns `deposit_unavailable`
+  without creating an appointment.
+
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `SCHEDULING_ENABLED` | no (default on) | Global kill switch. `false`/`0` disables dashboard, AI tools, cron and portal writes. |
-| `SCHEDULING_GOOGLE_SYNC_ENABLED` | no (default off) | S5 Google Calendar sync kill switch (default off, fail-closed). Enables connect/callback/disconnect/webhook + cron calendar sync. |
 | `GOOGLE_CLIENT_ID` | yes for Google sync | Google OAuth 2.0 Web client id. Empty placeholder in `.env.example`. |
 | `GOOGLE_CLIENT_SECRET` | yes for Google sync | Google OAuth 2.0 Web client secret. Empty placeholder in `.env.example`. |
 | `GOOGLE_OAUTH_REDIRECT_URI` | optional | Explicit OAuth callback URL. Defaults to `${NEXT_PUBLIC_SITE_URL}/api/scheduling/calendar/google/callback`. |
 | `GOOGLE_CALENDAR_API_BASE` | optional | Calendar API base URL override (defaults to official `https://www.googleapis.com/calendar/v3`; tests/proxy only). |
-| `SCHEDULING_DEPOSITS_ENABLED` | no (default off) | S6 Wompi BYOA deposits flag (fail-closed). Also requires `collections` module and a connected Wompi BYOA account with private key; otherwise booking a deposit service returns `deposit_unavailable` without creating an appointment. |
 | `SCHEDULING_PORTAL_SECRET` | yes for portal | Signs `/b/<token>` and `/api/portal/*` HMAC tokens. 32+ random bytes (`openssl rand -hex 32`). Missing/empty fails closed: no portal links are generated and portal APIs return 503. Rotating it invalidates previously sent links. |
 | `SCHEDULING_CRON_SECRET` | yes for cron | Shared secret for `GET /api/scheduling/cron` via `x-cron-secret`. Falls back to `AUTOMATION_CRON_SECRET` when unset. |
 | `NEXT_PUBLIC_SITE_URL` | yes for portal links | Canonical public origin used to build absolute `/b/<token>` links (via `canonicalUrl`). Without it messages/reminders omit the link rather than emit a broken URL. |
@@ -59,7 +72,7 @@ Each run is idempotent/concurrent-safe:
    - **Outside 24h**: only sends the account's configured `reminder_template_name` if a local `message_templates` row exists with `category='Utility'` and `status='APPROVED'`. Otherwise marks the reminder `skipped` with `error='no_template_outside_window'` and never attempts freeform.
 5. Failures retry with bounded backoff (5 min, then 10 min; max 3 attempts). After the 3rd failure the row becomes `failed` with the sanitized error code and a `reminder_failed` event.
 
-When `SCHEDULING_GOOGLE_SYNC_ENABLED=true`, each cron run also:
+When the `scheduling_google_sync_enabled` DB flag is on, each cron run also:
 
 6. Processes due `appointment_events` outbox rows (`booked`/`rescheduled`/`cancelled`) with an atomic claim/lease: creates, patches or deletes the Google event, stores `external_event_id`, marks `calendar_synced` or retries with exponential backoff (1m, 2m, 4m, 8m; max 5 attempts → `failed`). Auth failures mark the integration `needs_reauth`. Google failures never revert the appointment. `calendar_synced`/`calendar_failed` count successful/failed calendar operations (outbox pushes + busy pulls).
 7. Pulls busy blocks for connected integrations that were never synced, have `sync_requested_at` (webhook push signal), or are older than 5 minutes. Incremental `events.list` uses `syncToken`; `410 Gone` triggers a full bounded resync (±1/90 days). Own mirror events (`extendedProperties.private.chatteoAppointmentId`/`chatteoAccountId` or known external event ids) and transparent/cancelled events are excluded. Only time ranges are stored (never titles/descriptions/attendees).
@@ -71,14 +84,14 @@ Logs include only account/appointment/reminder ids and error codes — never mes
 
 ## Google Calendar sync (S5)
 
-Feature flag `SCHEDULING_GOOGLE_SYNC_ENABLED` defaults **off** (fail-closed) until the Google OAuth app is verified. While off, connect/callback/disconnect/webhook return an error and the settings Calendars tab shows a disabled notice; cron calendar work is skipped.
+Feature flag `scheduling_google_sync_enabled` (DB) defaults **off** (fail-closed) until the Google OAuth app is verified. While off, connect/callback/disconnect/webhook return an error and the settings Calendars tab shows a disabled notice; cron calendar work is skipped.
 
 ### OAuth app setup
 1. In Google Cloud Console create an OAuth 2.0 Client ID (Web application) and enable the Google Calendar API.
 2. Add the authorized redirect URI `${NEXT_PUBLIC_SITE_URL}/api/scheduling/calendar/google/callback` (or the explicit `GOOGLE_OAUTH_REDIRECT_URI`).
 3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, a strong `ENCRYPTION_KEY` (used for AES-256-GCM token encryption and OAuth state HMAC), and `NEXT_PUBLIC_SITE_URL`.
 4. Because `calendar.events`/`calendar.freebusy` are sensitive scopes, complete Google OAuth verification (privacy policy, demo, verified domain; 1–3 weeks lead time). Until verified, only test users (cap ~100) can connect.
-5. Enable `SCHEDULING_GOOGLE_SYNC_ENABLED=true` when ready.
+5. Enable the `scheduling_google_sync_enabled` DB flag (SQL in `docs/feature-flags.md`) when ready.
 
 ### Flow and endpoints
 - UI: Admin → Settings → Scheduling → **Calendars** tab (feature-flag + module gated) shows one card per staff member: status (`connected`, `needs_reauth`, `error`, `revoked`), account email, last sync/error, connect/reconnect link and disconnect button. `needs_reauth`/`error` shows a warning.
@@ -110,7 +123,7 @@ Create/approve a Utility template in Settings → Templates (Meta approval requi
 
 ## Deposits via Wompi BYOA (S6)
 
-Feature flag `SCHEDULING_DEPOSITS_ENABLED` defaults **off** (fail-closed). When a service requires a deposit, booking is gated on the flag, the `collections` module and a connected Wompi BYOA account with private key (same BYOA collections integration used by `/api/wompi/payment-links`; Chatteo plan billing Wompi is untouched). If the gate fails, book returns `deposit_unavailable` and no appointment/link is created.
+Feature flag `scheduling_deposits_enabled` (DB, registry default **off**/fail-closed) is seeded ON in production. When a service requires a deposit, booking is gated on the flag, the `collections` module and a connected Wompi BYOA account with private key (same BYOA collections integration used by `/api/wompi/payment-links`; Chatteo plan billing Wompi is untouched). If the gate fails, book returns `deposit_unavailable` and no appointment/link is created.
 
 - **Per-service rule** (Settings → Scheduling → Services): `Requiere abono` + fixed COP amount or percent of service price (floor, 1–100; service must have a price > 0 for percent). Booking snapshots `deposit_amount_cents` on the appointment and sets status `pending_payment` with `hold_expires_at = now + scheduling_settings.deposit_hold_minutes` (default 30). The exclusive slot constraint covers `pending_payment`; customers/API/portal see pending status and no reminders are scheduled yet.
 - **Payment link**: booking core creates the link through `createCollectionLink` with a deterministic `request_id = sha256(appointment_id)` and `payment_links.appointment_id` set (no deal, no deal collection reminders), sends it to the conversation (`sendToChat: true`), links `appointments.deposit_payment_link_id` and audits `deposit_link_created`. If link creation fails, the pending appointment is expired (`cancel_reason='deposit_link_failed'`), freeing the slot, and the caller gets `deposit_link_failed`.

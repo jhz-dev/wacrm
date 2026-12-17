@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import { createFakeParserDb } from "@/lib/parser/fake-db.test-helper";
 import {
+  setTestFeatureFlag,
   expectParserGateDenials,
   makeCtx,
 } from "@/lib/parser/route-test-helpers";
@@ -107,7 +108,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.ctx = makeCtx("viewer");
   h.moduleAllowed = true;
-  process.env.PARSER_ENABLED = "true";
+  setTestFeatureFlag(true);
   fake = createFakeParserDb({
     exports: [
       exportRow(),

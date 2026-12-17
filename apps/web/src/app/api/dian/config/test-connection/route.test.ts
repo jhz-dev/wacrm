@@ -5,6 +5,7 @@ import { encryptSecret } from "@/lib/dian/credentials";
 import { createFakeDianDb, makeConfigRow } from "@/lib/dian/fake-db.test-helper";
 import { FakeDianProvider } from "@/lib/dian/provider/fake";
 import {
+  setTestFeatureFlag,
   expectDianGateDenials,
   makeCtx,
   TEST_ACCOUNT_ID,
@@ -115,7 +116,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h.ctx = makeCtx("admin", TEST_ACCOUNT_ID);
   h.moduleAllowed = true;
-  process.env.DIAN_ENABLED = "true";
+  setTestFeatureFlag(true);
   h.verifyCalls = 0;
   h.verifyResult = {
     ok: true,

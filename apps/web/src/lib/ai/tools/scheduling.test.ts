@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
+
 const h = vi.hoisted(() => ({
   hasModule: vi.fn(),
   incrementUsage: vi.fn(),
@@ -206,7 +211,8 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 beforeEach(() => {
-  vi.stubEnv("SCHEDULING_ENABLED", "true");
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("scheduling_enabled", true);
   h.hasModule.mockResolvedValue(true);
   h.incrementUsage.mockResolvedValue(undefined);
   h.listSchedulingServices.mockResolvedValue([
@@ -283,6 +289,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -376,8 +383,8 @@ describe("executeSchedulingTool — gating fail-closed + turno obsoleto", () => 
     expect(h.bookAppointment).not.toHaveBeenCalled();
   });
 
-  it("kill switch global SCHEDULING_ENABLED=false → error ES sin consultar hasModule", async () => {
-    vi.stubEnv("SCHEDULING_ENABLED", "false");
+  it("kill switch global scheduling_enabled=false → error ES sin consultar hasModule", async () => {
+    __setFeatureFlagForTests("scheduling_enabled", false);
     const res = await executeSchedulingTool(makeDeps(), "list_services", {});
     expect(res).toMatchObject({ ok: false });
     expect(String((res as { error: string }).error)).toMatch(/no está habilitada/i);
@@ -864,7 +871,6 @@ describe("book_appointment", () => {
   it("incluye link firmado al portal en la confirmación cuando está habilitado y configurado", async () => {
     const deps = makeDeps({
       env: {
-        SCHEDULING_ENABLED: "true",
         SCHEDULING_PORTAL_SECRET:
           "test-portal-secret-0123456789abcdef0123456789abcdef",
         NEXT_PUBLIC_SITE_URL: "https://chatteo.test",
@@ -890,7 +896,6 @@ describe("book_appointment", () => {
   it("no incluye link al portal si falta el secret (fail-closed)", async () => {
     const deps = makeDeps({
       env: {
-        SCHEDULING_ENABLED: "true",
         NEXT_PUBLIC_SITE_URL: "https://chatteo.test",
       } as unknown as NodeJS.ProcessEnv,
     });

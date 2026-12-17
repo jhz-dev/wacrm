@@ -5,8 +5,8 @@ import {
 } from "@/components/parser/parser-gate";
 import { parserGloballyEnabled } from "@/lib/parser/gate";
 
-export default function DocumentosPage() {
-  if (!parserGloballyEnabled()) {
+export default async function DocumentosPage() {
+  if (!(await parserGloballyEnabled())) {
     return <ParserDisabledFallback />;
   }
   return (

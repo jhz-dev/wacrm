@@ -25,6 +25,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { EvaluationContext } from "@chatteo/feature-flags";
+
+import type { FeatureFlagChecker } from "@/lib/feature-flags/server";
+
 import { schedulingGoogleSyncEnabled } from "../gate";
 import type {
   CalendarIntegrationSafe,
@@ -141,6 +145,17 @@ interface CalendarOperationOptions {
   now?: Date;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: GoogleFetch;
+  isEnabled?: FeatureFlagChecker;
+}
+
+async function googleSyncEnabled(
+  ctx: EvaluationContext,
+  options: CalendarOperationOptions,
+): Promise<boolean> {
+  return schedulingGoogleSyncEnabled(
+    ctx,
+    options.isEnabled ? { isEnabled: options.isEnabled } : {},
+  );
 }
 
 function safeLogError(context: string, fields: Record<string, string | number | null | undefined>): void {
@@ -539,7 +554,7 @@ export async function syncIntegrationBusyEvents(
   options: CalendarOperationOptions = {},
 ): Promise<BusySyncResult> {
   const env = options.env ?? process.env;
-  if (!schedulingGoogleSyncEnabled(env)) {
+  if (!(await googleSyncEnabled({ accountId: integration.account_id }, options))) {
     return { ok: false, code: "disabled" };
   }
   if (integration.status !== "connected") {
@@ -1389,12 +1404,17 @@ export async function processCalendarOutbox(
 ): Promise<CalendarOutboxCounters> {
   const counters: CalendarOutboxCounters = { synced: 0, failed: 0 };
   const env = options.env ?? process.env;
-  if (!schedulingGoogleSyncEnabled(env)) return counters;
+  if (!(await googleSyncEnabled({}, options))) return counters;
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
   const batchSize = Math.max(1, options.batchSize ?? CALENDAR_OUTBOX_BATCH_SIZE);
   const due = await loadOutboxDueEvents(db, nowIso, batchSize);
   for (const event of due) {
+    if (
+      !(await googleSyncEnabled({ accountId: event.account_id }, options))
+    ) {
+      continue;
+    }
     const claimed = await claimOutboxEvent(db, event, now);
     if (!claimed) continue;
     let outcome: EventOutcome;
@@ -1444,7 +1464,9 @@ export async function createWatchForIntegration(
   options: CalendarOperationOptions = {},
 ): Promise<boolean> {
   const env = options.env ?? process.env;
-  if (!schedulingGoogleSyncEnabled(env)) return false;
+  if (!(await googleSyncEnabled({ accountId: integration.account_id }, options))) {
+    return false;
+  }
   const webhookUrl = resolveWebhookUrl(env);
   if (!webhookUrl) return false;
   const now = options.now ?? new Date();
@@ -1511,7 +1533,7 @@ export async function renewExpiringWatches(
   options: CalendarOperationOptions & { batchSize?: number } = {},
 ): Promise<number> {
   const env = options.env ?? process.env;
-  if (!schedulingGoogleSyncEnabled(env)) return 0;
+  if (!(await googleSyncEnabled({}, options))) return 0;
   const webhookUrl = resolveWebhookUrl(env);
   if (!webhookUrl) return 0;
   const now = options.now ?? new Date();
@@ -1554,7 +1576,7 @@ export async function processCalendarSyncCron(
 ): Promise<CalendarCronCounters> {
   const env = options.env ?? process.env;
   const zeros: CalendarCronCounters = { synced: 0, failed: 0, watch_renewed: 0 };
-  if (!schedulingGoogleSyncEnabled(env)) return zeros;
+  if (!(await googleSyncEnabled({}, options))) return zeros;
   const now = options.now ?? new Date();
 
   const outbox = await processCalendarOutbox(db, { ...options, now, env });

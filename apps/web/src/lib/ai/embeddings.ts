@@ -1,3 +1,4 @@
+import type { EvaluationContext } from '@chatteo/feature-flags'
 import {
   AiError,
   type EmbeddingsConfig,
@@ -16,6 +17,7 @@ import {
   providerNameForHost,
 } from './platform'
 import {
+  breakerEnabled,
   circuitBreakerKey,
   isCircuitOpen,
   recordFailure,
@@ -224,6 +226,7 @@ async function requestEmbeddingsBatch(
 export async function embedTexts(
   config: EmbeddingsConfig,
   inputs: string[],
+  featureFlagContext: EvaluationContext = {},
 ): Promise<number[][]> {
   if (inputs.length === 0) return []
   if (!Number.isInteger(config.dimensions) || config.dimensions <= 0) {
@@ -247,6 +250,7 @@ export async function embedTexts(
   }
 
   const timeoutMs = aiRequestTimeoutMs()
+  const breakerOn = await breakerEnabled(featureFlagContext)
   const out: number[][] = []
 
   for (let start = 0; start < inputs.length; start += BATCH_SIZE) {
@@ -260,8 +264,8 @@ export async function embedTexts(
     const primaryKey = breakerKeyForEmbeddings(config, 'primary')
     const fallbackKey = breakerKeyForEmbeddings(fallback, 'fallback')
 
-    if (isCircuitOpen(primaryKey, Date.now())) {
-      if (isCircuitOpen(fallbackKey, Date.now())) {
+    if (isCircuitOpen(primaryKey, Date.now(), breakerOn)) {
+      if (isCircuitOpen(fallbackKey, Date.now(), breakerOn)) {
         throw embeddingsUnavailableError()
       }
       try {
@@ -269,7 +273,7 @@ export async function embedTexts(
         recordSuccess(fallbackKey)
         out.push(...vectors)
       } catch (err) {
-        if (isRetryableEmbeddingsError(err)) recordFailure(fallbackKey, err)
+        if (isRetryableEmbeddingsError(err)) recordFailure(fallbackKey, err, Date.now(), breakerOn)
         throw err
       }
       continue
@@ -281,8 +285,8 @@ export async function embedTexts(
       out.push(...vectors)
     } catch (err) {
       if (!isRetryableEmbeddingsError(err)) throw err
-      recordFailure(primaryKey, err)
-      if (isCircuitOpen(fallbackKey, Date.now())) {
+      recordFailure(primaryKey, err, Date.now(), breakerOn)
+      if (isCircuitOpen(fallbackKey, Date.now(), breakerOn)) {
         throw embeddingsUnavailableError()
       }
       try {
@@ -291,7 +295,7 @@ export async function embedTexts(
         out.push(...vectors)
       } catch (fallbackErr) {
         if (isRetryableEmbeddingsError(fallbackErr)) {
-          recordFailure(fallbackKey, fallbackErr)
+          recordFailure(fallbackKey, fallbackErr, Date.now(), breakerOn)
         }
         throw fallbackErr
       }

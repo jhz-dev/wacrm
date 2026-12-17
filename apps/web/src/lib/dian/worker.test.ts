@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 import { encryptSecret } from "./credentials";
 import {
   createFakeDianDb,
@@ -23,8 +27,6 @@ const ACC = "acc-1";
 const INVOICE_ID = "11111111-1111-4111-8111-111111111111";
 const CONTACT_ID = "22222222-2222-4222-8222-222222222222";
 const CUFE = "b".repeat(96);
-const ENV = { DIAN_ENABLED: "true" } as unknown as NodeJS.ProcessEnv;
-const ENV_OFF = { DIAN_ENABLED: "false" } as unknown as NodeJS.ProcessEnv;
 
 function makeConfig(overrides: Record<string, unknown> = {}) {
   return makeConfigRow({
@@ -147,7 +149,6 @@ function deps(
 ): DianWorkerDeps {
   return {
     providerFactory: () => provider,
-    env: ENV,
     hasModule: async () => true,
     now: () => new Date("2026-12-15T12:00:00.000Z"),
     ...extra,
@@ -155,8 +156,14 @@ function deps(
 }
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("dian_enabled", true);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
 });
 
 describe("dian/worker — issue job", () => {
@@ -549,9 +556,9 @@ describe("dian/worker — reconcile/refresh/flag", () => {
     const fake = seedDb();
     const switchJob = pushJob(fake, makeJob());
     const provider = new FakeDianProvider();
+    __setFeatureFlagForTests("dian_enabled", false);
     const drained = await drainDianOutbox({
       db: fake.db,
-      env: ENV_OFF,
       providerFactory: () => provider,
       hasModule: async () => true,
     });
@@ -561,7 +568,6 @@ describe("dian/worker — reconcile/refresh/flag", () => {
 
     const deferred = await processDianJob(fake.db, switchJob, {
       ...deps(provider),
-      env: ENV_OFF,
     });
     expect(deferred).toEqual({ outcome: "skipped" });
     expect(provider.calls).toEqual([]);
@@ -603,8 +609,7 @@ describe("dian/worker — reconcile/refresh/flag", () => {
       workerId: "worker-1",
       batchSize: 3,
       leaseSeconds: 120,
-      env: ENV,
-      providerFactory: () => provider,
+        providerFactory: () => provider,
       hasModule: async () => true,
       now: () => new Date("2026-12-15T12:00:00.000Z"),
     });

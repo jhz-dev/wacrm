@@ -12,19 +12,26 @@ import {
 } from './quota'
 
 describe('isQuotaEnforcementEnabled', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
-  it('is off unless explicitly true or 1', () => {
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', '')
-    expect(isQuotaEnforcementEnabled()).toBe(false)
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
-    expect(isQuotaEnforcementEnabled()).toBe(false)
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
-    expect(isQuotaEnforcementEnabled()).toBe(true)
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', '1')
-    expect(isQuotaEnforcementEnabled()).toBe(true)
+  it('uses the DB flag and falls back to registry default OFF on errors', async () => {
+    await expect(
+      isQuotaEnforcementEnabled({}, { isEnabled: async () => false }),
+    ).resolves.toBe(false)
+    await expect(
+      isQuotaEnforcementEnabled(
+        { accountId: 'acc-1' },
+        { isEnabled: async () => true },
+      ),
+    ).resolves.toBe(true)
+    await expect(
+      isQuotaEnforcementEnabled(
+        {},
+        {
+          isEnabled: async () => {
+            throw new Error('db down')
+          },
+        },
+      ),
+    ).resolves.toBe(false)
   })
 })
 

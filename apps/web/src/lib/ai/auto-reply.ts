@@ -116,7 +116,7 @@ interface DispatchArgs {
  *     or a quota pause from the current period; previous-period quota
  *     pauses flow through the claim so they auto-clear)
  *   - the per-conversation reply cap is reached (monthly under
- *     `AI_QUOTA_ENFORCEMENT`, legacy lifetime cap when off)
+ *     `ai_quota_enforcement`, legacy lifetime cap when off)
  *   - there's nothing to reply to
  *
  * The 24h WhatsApp session window is inherently open here — we're
@@ -150,7 +150,10 @@ export async function dispatchInboundToAiReply(
   // entrada al dispatch. Se le pasa a qualifyLead para que mida el
   // remanente antes de arrancar una 2da llamada de LLM.
   const dispatchStartedAt = args.startedAt ?? Date.now()
-  const quotaEnforced = isQuotaEnforcementEnabled()
+  const quotaEnforced = await isQuotaEnforcementEnabled({
+    accountId,
+    userId: configOwnerUserId,
+  })
 
   // Reservation state for the atomic quota path. `quotaHeld` turns false
   // ONLY after the outbound bot reply is sent successfully; every other
@@ -444,7 +447,7 @@ export async function dispatchInboundToAiReply(
     // Metering legacy (flag off): la respuesta generada cuenta contra la
     // cuota mensual `ai_messages` del plan. Mismo contrato que logAiUsage:
     // fire-and-forget, la RPC es un upsert atómico y `incrementUsage`
-    // jamás lanza. Con `AI_QUOTA_ENFORCEMENT` on el claim atómico ya
+    // jamás lanza. Con `ai_quota_enforcement` on el claim atómico ya
     // reservó/contó el mensaje y solo se libera si no hay respuesta
     // saliente exitosa; no se llama a `incrementUsage` para no duplicar.
     if (!quotaEnforced) {

@@ -1,17 +1,28 @@
 // ============================================================
 // scheduling/gate.ts — server-side feature/module gates.
 //
-// Server-only: imports `hasModule` from billing, which uses the
-// service-role admin client. Do not import from client components.
+// Server-only: reads DB-backed feature flags via the feature-flags
+// server loader and plan entitlements via billing. Do not import from
+// client components.
 //
-//  - SCHEDULING_ENABLED is the global kill switch (default ON when
-//    unset, per design; "false"/"0" disables every scheduling surface).
+//  - scheduling_enabled is the global kill switch (registry default
+//    ON; DB fail-safe falls back to the registry default).
 //  - hasModule('scheduling') is the plan entitlement authority and is
 //    fail-closed: errors/throws resolve to false.
-//  - Google sync / deposits flags default OFF (v1.1, fail-closed).
+//  - Google sync / deposits flags default OFF (fail-closed).
 // ============================================================
 
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+  type FlagKey,
+} from "@chatteo/feature-flags";
+
 import { hasModule } from "@/lib/billing/subscription";
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from "@/lib/feature-flags/server";
 
 export type SchedulingModuleChecker = (
   accountId: string,
@@ -19,30 +30,45 @@ export type SchedulingModuleChecker = (
 ) => Promise<boolean>;
 
 export interface SchedulingGateDeps {
-  env?: NodeJS.ProcessEnv;
+  isEnabled?: FeatureFlagChecker;
   hasModule?: SchedulingModuleChecker;
 }
 
-/** Global kill switch. Default true; only explicit false/0 disables it. */
-export function schedulingGloballyEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const raw = env.SCHEDULING_ENABLED;
-  if (raw === undefined) return true;
-  const normalized = raw.trim().toLowerCase();
-  return normalized !== "false" && normalized !== "0";
+async function resolveSchedulingFlag(
+  key: "scheduling_enabled" | "scheduling_google_sync_enabled" | "scheduling_deposits_enabled",
+  ctx: EvaluationContext,
+  deps: SchedulingGateDeps,
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker(key, ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY[key].defaultEnabled;
+  }
 }
 
-export function schedulingGoogleSyncEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (env.SCHEDULING_GOOGLE_SYNC_ENABLED ?? "").trim().toLowerCase() === "true";
+/** Global kill switch. Registry default true (fail-safe). */
+export async function schedulingGloballyEnabled(
+  ctx: EvaluationContext = {},
+  deps: SchedulingGateDeps = {},
+): Promise<boolean> {
+  return resolveSchedulingFlag("scheduling_enabled", ctx, deps);
 }
 
-export function schedulingDepositsEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (env.SCHEDULING_DEPOSITS_ENABLED ?? "").trim().toLowerCase() === "true";
+/** Google Calendar sync flag. Registry default false (fail-closed). */
+export async function schedulingGoogleSyncEnabled(
+  ctx: EvaluationContext = {},
+  deps: SchedulingGateDeps = {},
+): Promise<boolean> {
+  return resolveSchedulingFlag("scheduling_google_sync_enabled", ctx, deps);
+}
+
+/** Wompi BYOA deposits flag. Registry default false (fail-closed). */
+export async function schedulingDepositsEnabled(
+  ctx: EvaluationContext = {},
+  deps: SchedulingGateDeps = {},
+): Promise<boolean> {
+  return resolveSchedulingFlag("scheduling_deposits_enabled", ctx, deps);
 }
 
 /**
@@ -54,7 +80,7 @@ export async function isSchedulingAvailable(
   deps: SchedulingGateDeps = {},
 ): Promise<boolean> {
   if (!accountId) return false;
-  if (!schedulingGloballyEnabled(deps.env ?? process.env)) return false;
+  if (!(await schedulingGloballyEnabled({ accountId }, deps))) return false;
   const checker = deps.hasModule ?? hasModule;
   try {
     return (await checker(accountId, "scheduling")) === true;
@@ -62,3 +88,5 @@ export async function isSchedulingAvailable(
     return false;
   }
 }
+
+export type { FlagKey };

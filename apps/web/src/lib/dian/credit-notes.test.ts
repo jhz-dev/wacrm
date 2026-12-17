@@ -1,6 +1,10 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 import { encryptSecret } from "./credentials";
 import { FakeDianProvider } from "./provider/fake";
 import { handleDianWebhook } from "./webhook";
@@ -24,6 +28,15 @@ const OTHER = "acc-2";
 const ORIGINAL_ID = "11111111-1111-4111-8111-111111111111";
 const CONTACT_ID = "22222222-2222-4222-8222-222222222222";
 const CUFE = "a".repeat(96);
+
+beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("dian_enabled", true);
+});
+
+afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
+});
 
 function originalInvoice(
   overrides: Partial<DianInvoiceRow> = {},
@@ -355,7 +368,6 @@ describe("dian/credit notes — confirm and issue flow", () => {
     const provider = new FakeDianProvider();
     const outcome = await processDianJob(fakeWithRpc.db, issueJob, {
       providerFactory: () => provider,
-      env: { DIAN_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
       hasModule: async () => true,
       now: () => new Date("2026-12-15T12:00:00.000Z"),
     });
@@ -429,7 +441,6 @@ describe("dian/credit notes — confirm and issue flow", () => {
     });
     const outcome = await processDianJob(fake.db, job, {
       providerFactory: () => provider,
-      env: { DIAN_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
       hasModule: async () => true,
       now: () => new Date("2026-12-15T12:00:00.000Z"),
     });

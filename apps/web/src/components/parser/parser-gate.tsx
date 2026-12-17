@@ -34,7 +34,7 @@ export function ParserUpgradeFallback() {
   );
 }
 
-/** Friendly state shown when PARSER_ENABLED is off (fail-closed). */
+/** Friendly state shown when parser_enabled is off (fail-closed). */
 export function ParserDisabledFallback() {
   const t = useTranslations("Parser.gate");
   return (

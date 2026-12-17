@@ -184,7 +184,7 @@ describe('retrieveKnowledge', () => {
     const out = await retrieveKnowledge(db, 'acct', { embeddings: CFG }, 'q', 3)
     expect(out).toEqual(['S1', 'S2', 'S3'])
     expect(h.embedTexts).toHaveBeenCalledTimes(1)
-    expect(h.embedTexts).toHaveBeenCalledWith(CFG, ['q'])
+    expect(h.embedTexts).toHaveBeenCalledWith(CFG, ['q'], { accountId: 'acct' })
     expect(state.rpcCalls.map((c) => c.name)).toEqual(['match_ai_knowledge_semantic'])
     const literal = state.rpcCalls[0].args.p_query_embedding as string
     expect(JSON.parse(literal)).toHaveLength(KNOWLEDGE_VECTOR_DIMS)
@@ -262,7 +262,7 @@ describe('ingestDocument', () => {
     const result = await ingestDocument(db, 'acct', { embeddings: CFG }, 'doc-1', 'hello world')
     expect(result).toEqual({ keywordOnly: false, embedError: null })
     expect(h.embedTexts).toHaveBeenCalledTimes(1)
-    expect(h.embedTexts).toHaveBeenCalledWith(CFG, ['hello world'])
+    expect(h.embedTexts).toHaveBeenCalledWith(CFG, ['hello world'], { accountId: 'acct' })
     expect(state.deletedIds).toEqual(['old-1', 'old-2'])
     expect(state.inserted).toHaveLength(1)
     expect(state.inserted![0].embedding).toBe(toKnowledgeVectorLiteral([1, 2]))

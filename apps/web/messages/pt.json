@@ -3569,7 +3569,18 @@
   },
   "Billing": {
     "gate": {
-      "denied": "Seu plano não inclui {module}. Faça upgrade do seu plano em Configurações → Faturamento para usá-lo."
+      "denied": "Seu plano não inclui {module}. Faça upgrade do seu plano em Configurações → Faturamento para usá-lo.",
+      "featureDenied": "Este recurso ({feature}) não está disponível para a sua conta."
+    },
+    "features": {
+      "crmAi": "IA conversacional",
+      "collections": "Cobrança",
+      "scheduling": "Agendamento",
+      "dian": "Faturamento DIAN",
+      "parser": "Parser de documentos",
+      "paymentsWompiByoa": "Pagamentos Wompi BYOA",
+      "paymentsBankTransfer": "Transferência bancária",
+      "paymentsReceiptReview": "Revisão de comprovantes"
     },
     "modules": {
       "crm_ai": "IA conversacional",

@@ -90,8 +90,12 @@ export async function POST(request: Request) {
     // que un intento no autorizado no deje efectos parciales.
     if (value.aiMaxPerConversation !== undefined) {
       const planQuota = await getAiPlanQuota(admin, accountId);
+      const quotaEnforcementEnabled = await isQuotaEnforcementEnabled({
+        userId,
+        accountId,
+      });
       if (
-        !isQuotaEnforcementEnabled() ||
+        !quotaEnforcementEnabled ||
         planQuota.plan_id !== "business" ||
         !planQuota.can_override
       ) {

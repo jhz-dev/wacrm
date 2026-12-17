@@ -5,7 +5,6 @@ import {
   clearSupabaseAuthCookies,
   extractSessionIdFromAccessToken,
   isSameOriginRequest,
-  isSessionEnforcementEnabled,
   isSupabaseAuthCookieName,
   isUuid,
   readSessionIdFromClient,
@@ -74,18 +73,6 @@ describe("isUuid", () => {
     expect(isUuid(SID.toUpperCase())).toBe(true);
     expect(isUuid("not-a-uuid")).toBe(false);
     expect(isUuid(null)).toBe(false);
-  });
-});
-
-describe("isSessionEnforcementEnabled", () => {
-  it("is default OFF and only enables on explicit true", () => {
-    expect(isSessionEnforcementEnabled({})).toBe(false);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: "" })).toBe(false);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: "false" })).toBe(false);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: "1" })).toBe(false);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: "yes" })).toBe(false);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: "true" })).toBe(true);
-    expect(isSessionEnforcementEnabled({ SINGLE_SESSION_ENFORCED: " TRUE " })).toBe(true);
   });
 });
 

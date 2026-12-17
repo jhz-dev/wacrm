@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetFeatureFlagsCacheForTests, __setFeatureFlagForTests } from "@/lib/feature-flags/server";
+
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import {
@@ -107,13 +109,14 @@ beforeEach(() => {
     ],
   };
   h.db = createFakeDb(h.tables);
-  vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "true");
+  __setFeatureFlagForTests("scheduling_google_sync_enabled", true);
   vi.stubEnv("GOOGLE_CLIENT_ID", "client-id");
   vi.stubEnv("GOOGLE_CLIENT_SECRET", "client-secret");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.test");
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -128,7 +131,7 @@ describe("POST /api/scheduling/calendar/google/disconnect", () => {
   });
 
   it("returns 403 when the Google sync flag is off", async () => {
-    vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "false");
+    __setFeatureFlagForTests("scheduling_google_sync_enabled", false);
     const res = await post({ staff_id: STAFF_ID });
     expect(res.status).toBe(403);
     expect(res.body).toMatchObject({ code: "google_sync_disabled" });

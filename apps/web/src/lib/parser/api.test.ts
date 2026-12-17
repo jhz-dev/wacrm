@@ -2,6 +2,10 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
+import {
   ForbiddenError,
   UnauthorizedError,
   type AccountContext,
@@ -53,22 +57,16 @@ function makeCtx(role: AccountContext["role"]): AccountContext {
   } as unknown as AccountContext;
 }
 
-function forEachLocaleFlag(value: string | undefined) {
-  if (value === undefined) delete process.env.PARSER_ENABLED;
-  else process.env.PARSER_ENABLED = value;
-}
-
-const previousFlag = process.env.PARSER_ENABLED;
-
 beforeEach(() => {
   __resetRateLimitForTests();
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("parser_enabled", true);
   h.ctx = makeCtx("admin");
   h.requireModuleImpl = null;
-  process.env.PARSER_ENABLED = "true";
 });
 
 afterEach(() => {
-  forEachLocaleFlag(previousFlag);
+  __resetFeatureFlagsCacheForTests();
   vi.restoreAllMocks();
 });
 
@@ -80,12 +78,12 @@ describe("parser/api — gating", () => {
     );
 
     h.ctx = makeCtx("admin");
-    process.env.PARSER_ENABLED = "false";
+    __setFeatureFlagForTests("parser_enabled", false);
     await expect(requireParserContext("viewer")).rejects.toBeInstanceOf(
       ForbiddenError,
     );
 
-    process.env.PARSER_ENABLED = "true";
+    __setFeatureFlagForTests("parser_enabled", true);
     await expect(requireParserContext("viewer")).resolves.toMatchObject({
       accountId: "acc-1",
       role: "admin",

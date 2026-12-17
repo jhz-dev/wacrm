@@ -1,7 +1,7 @@
 // ============================================================
 // Metering / enforcement de cuota de IA por plan.
 //
-// Rollback: `AI_QUOTA_ENFORCEMENT` off/unset preserva el camino
+// Rollback: `ai_quota_enforcement` DB flag off preserva el camino
 // legacy (`claim_ai_reply_slot` + `incrementUsage('ai_messages')`).
 // On: `claim_ai_reply_quota` reserva cupo atómico ANTES de generar
 // (fail-closed), `release_ai_reply_quota` compensa los turnos que no
@@ -14,6 +14,15 @@
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from '@chatteo/feature-flags'
+
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from '@/lib/feature-flags/server'
 import {
   LIVE_SUBSCRIPTION_STATUSES,
   type BillingMetric,
@@ -117,10 +126,17 @@ export interface AiQuotaSnapshot {
   }
 }
 
-/** `AI_QUOTA_ENFORCEMENT` is false unless explicitly `true` or `1`. */
-export function isQuotaEnforcementEnabled(): boolean {
-  const raw = process.env.AI_QUOTA_ENFORCEMENT?.trim().toLowerCase()
-  return raw === 'true' || raw === '1'
+/** DB-backed `ai_quota_enforcement` flag; registry default OFF. */
+export async function isQuotaEnforcementEnabled(
+  ctx: EvaluationContext = {},
+  deps: { isEnabled?: FeatureFlagChecker } = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled
+  try {
+    return (await checker('ai_quota_enforcement', ctx)) === true
+  } catch {
+    return FLAG_REGISTRY.ai_quota_enforcement.defaultEnabled
+  }
 }
 
 /** Reasons that mean an account/conversation quota ran out. */
@@ -486,12 +502,15 @@ export async function getAiPlanQuota(
   }
 }
 
-function emptySnapshot(period: string): AiQuotaSnapshot {
+function emptySnapshot(
+  period: string,
+  enforcementEnabled: boolean,
+): AiQuotaSnapshot {
   return {
     period,
     plan_id: null,
     plan_name: null,
-    enforcement_enabled: isQuotaEnforcementEnabled(),
+    enforcement_enabled: enforcementEnabled,
     fair_use: false,
     renewal_period: period,
     plan_max_per_conversation: null,
@@ -528,7 +547,8 @@ export async function getAiQuotaSnapshot(
 ): Promise<AiQuotaSnapshot> {
   const now = opts.now ?? new Date()
   const period = currentPeriodKey(now)
-  const empty = emptySnapshot(period)
+  const enforcementEnabled = await isQuotaEnforcementEnabled({ accountId })
+  const empty = emptySnapshot(period, enforcementEnabled)
 
   try {
     const planQuota = await getAiPlanQuota(db, accountId)
@@ -620,7 +640,7 @@ export async function getAiQuotaSnapshot(
       period,
       plan_id: planQuota.plan_id,
       plan_name: planQuota.plan_name,
-      enforcement_enabled: isQuotaEnforcementEnabled(),
+      enforcement_enabled: enforcementEnabled,
       fair_use: planQuota.plan_id === 'business',
       renewal_period: period,
       plan_max_per_conversation: planQuota.plan_max,

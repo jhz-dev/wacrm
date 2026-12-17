@@ -3569,7 +3569,18 @@
   },
   "Billing": {
     "gate": {
-      "denied": "Tu plan no incluye {module}. Mejora tu plan en Configuración → Facturación para poder usarlo."
+      "denied": "Tu plan no incluye {module}. Mejora tu plan en Configuración → Facturación para poder usarlo.",
+      "featureDenied": "Esta función ({feature}) no está disponible para tu cuenta."
+    },
+    "features": {
+      "crmAi": "IA conversacional",
+      "collections": "Cobranza",
+      "scheduling": "Agendamiento",
+      "dian": "Facturación DIAN",
+      "parser": "Parser de documentos",
+      "paymentsWompiByoa": "Pagos Wompi BYOA",
+      "paymentsBankTransfer": "Transferencia bancaria",
+      "paymentsReceiptReview": "Revisión de comprobantes"
     },
     "modules": {
       "crm_ai": "IA conversacional",

@@ -42,7 +42,7 @@ export const PARSER_MULTIPART_MAX_BYTES = STORAGE_MAX_BYTES + 1024 * 1024;
  * context through here:
  *   1. session (401) + `parser` module entitlement, fail-closed,
  *   2. minimum account role (403),
- *   3. global `PARSER_ENABLED` kill switch (403 when off).
+ *   3. global `parser_enabled` DB flag kill switch (403 when off).
  */
 export async function requireParserContext(
   minRole: AccountRole = "viewer",
@@ -63,7 +63,12 @@ export async function requireParserContext(
       tAuth("requiresRole", { min: tAuth(`roleNames.${minRole}`) }),
     );
   }
-  if (!parserGloballyEnabled()) {
+  if (
+    !(await parserGloballyEnabled({
+      userId: ctx.userId,
+      accountId: ctx.accountId,
+    }))
+  ) {
     throw new ForbiddenError(t("moduleDisabled"));
   }
   return ctx;

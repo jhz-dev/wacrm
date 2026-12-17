@@ -346,6 +346,7 @@ export interface PortalOptions {
   now?: Date;
   env?: NodeJS.ProcessEnv;
   hasModule?: SchedulingGateDeps["hasModule"];
+  isEnabled?: SchedulingGateDeps["isEnabled"];
 }
 
 async function ensurePortalWritable(
@@ -356,10 +357,9 @@ async function ensurePortalWritable(
   if (!settings.portal_enabled) {
     return { ok: false, errorCode: "portal_disabled" };
   }
-  const env = options.env ?? process.env;
   const allowed = await isSchedulingAvailable(appointment.account_id, {
-    env,
     ...(options.hasModule ? { hasModule: options.hasModule } : {}),
+    ...(options.isEnabled ? { isEnabled: options.isEnabled } : {}),
   });
   if (!allowed) return { ok: false, errorCode: "module_inactive" };
   return null;

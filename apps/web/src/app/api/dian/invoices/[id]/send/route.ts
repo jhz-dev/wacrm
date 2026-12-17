@@ -3,7 +3,7 @@
 //
 // agent+; accepted document with stored XML/PDF; whatsapp requires a
 // conversation of the invoice contact in the same account; email
-// requires DIAN_EMAIL_ENABLED + DIAN_EMAIL_FROM and a valid recipient.
+// requires dian_email_enabled + DIAN_EMAIL_FROM and a valid recipient.
 // Dedupe key includes the client requestId (double click does not
 // enqueue a second job). Returns 202 with the outbox job status.
 // ============================================================

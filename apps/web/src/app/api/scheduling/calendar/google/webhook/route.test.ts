@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetFeatureFlagsCacheForTests, __setFeatureFlagForTests } from "@/lib/feature-flags/server";
+
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
 import { hashWatchToken } from "@/lib/scheduling/calendar/watch";
 import type { RouteResponseLike } from "@/lib/scheduling/route-test-helpers";
@@ -73,16 +75,17 @@ beforeEach(() => {
     ],
   };
   h.db = createFakeDb(h.tables);
-  vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "true");
+  __setFeatureFlagForTests("scheduling_google_sync_enabled", true);
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
 describe("POST /api/scheduling/calendar/google/webhook", () => {
   it("is fail-closed when Google sync is disabled", async () => {
-    vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "false");
+    __setFeatureFlagForTests("scheduling_google_sync_enabled", false);
     const res = await post(validHeaders());
     expect(res.status).toBe(503);
     expect(h.tables!.calendar_integrations[0].sync_requested_at).toBeNull();
