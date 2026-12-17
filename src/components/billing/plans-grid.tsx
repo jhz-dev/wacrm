@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { formatCop } from "@/lib/currency";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { annualPricingSummary } from "@/lib/billing/pricing-format";
 import type { PlanId, SubscriptionStatus } from "@/lib/billing/types";
 import type { PlanPayload } from "./types";
 
@@ -21,8 +22,9 @@ import type { PlanPayload } from "./types";
 //
 // 4 planes (Free, Starter, Pro, Business híbrido). Free no enlaza al
 // checkout (es gratis para siempre); los pagos sí. Business comunica
-// la base con asientos incluidos y el precio del asiento extra.
-// Los días de trial salen del catálogo DB/TS (`trial_days`/TRIAL_DAYS).
+// la base con asientos incluidos y el precio del asiento extra en un
+// solo bloque (mensual + anual + ahorro). Los días de trial salen del
+// catálogo DB/TS (`trial_days`/`TRIAL_DAYS`).
 // ============================================================
 
 export function BillingPlansGrid({
@@ -54,6 +56,14 @@ export function BillingPlansGrid({
           const extraYearly = plan.extra_seat_price_cop_yearly ?? null;
           const trialDays =
             plan.trial_days ?? TRIAL_DAYS[plan.id];
+          const yearlySummary = annualPricingSummary(
+            plan.price_cop_monthly,
+            plan.price_cop_yearly,
+          );
+          const extraSeatYearlySummary =
+            extraMonthly != null && extraYearly != null
+              ? annualPricingSummary(extraMonthly, extraYearly)
+              : null;
           const showPayCta =
             !isFree && isCurrent && currentStatus === "past_due";
           const showActivateCta =
@@ -86,8 +96,36 @@ export function BillingPlansGrid({
                         {t("settings.perMonth")}
                       </span>
                     </p>
-                    {extraMonthly != null ? (
-                      <p className="text-xs text-muted-foreground">
+                    {plan.price_cop_yearly != null && yearlySummary ? (
+                      <div className="mt-1 flex flex-col gap-0.5">
+                        <p className="text-sm font-semibold text-foreground">
+                          {t("settings.yearlyNote", {
+                            price: formatCop(plan.price_cop_yearly),
+                          })}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {t("settings.yearlyEquivalent", {
+                            monthly: formatCop(
+                              yearlySummary.monthlyEquivalent,
+                            ),
+                            savings: formatCop(yearlySummary.annualSavings),
+                          })}
+                        </p>
+                      </div>
+                    ) : null}
+                    {extraMonthly != null && extraYearly != null ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t("settings.businessSeatBlock", {
+                          included: includedSeats,
+                          monthly: formatCop(extraMonthly),
+                          yearly: formatCop(extraYearly),
+                          savings: formatCop(
+                            extraSeatYearlySummary?.annualSavings ?? 0,
+                          ),
+                        })}
+                      </p>
+                    ) : extraMonthly != null ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {t("settings.businessSeatsNote", {
                           included: includedSeats,
                           extra: formatCop(extraMonthly),
@@ -96,19 +134,6 @@ export function BillingPlansGrid({
                     ) : null}
                   </>
                 )}
-                {!isFree && plan.price_cop_yearly != null ? (
-                  <p className="text-xs text-muted-foreground">
-                    {extraYearly != null
-                      ? t("settings.businessYearlyNote", {
-                          price: formatCop(plan.price_cop_yearly),
-                          included: includedSeats,
-                          extra: formatCop(extraYearly),
-                        })
-                      : t("settings.yearlyNote", {
-                          price: formatCop(plan.price_cop_yearly),
-                        })}
-                  </p>
-                ) : null}
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
                 {isFree ? (
@@ -120,17 +145,15 @@ export function BillingPlansGrid({
                     {t("settings.trialDaysNote", { days: trialDays })}
                   </p>
                 )}
-                <p className="text-muted-foreground">
-                  {extraMonthly != null
-                    ? t("settings.businessSeatsIncluded", {
-                        included: includedSeats,
-                      })
-                    : plan.max_agents == null
+                {extraMonthly == null ? (
+                  <p className="text-muted-foreground">
+                    {plan.max_agents == null
                       ? t("settings.maxAgentsUnlimited")
                       : plan.max_agents === 1
                         ? t("settings.maxAgentsValueOne")
                         : t("settings.maxAgentsValue", { max: plan.max_agents })}
-                </p>
+                  </p>
+                ) : null}
                 <p className="text-muted-foreground">
                   {plan.max_conversations_mo == null
                     ? t("settings.maxConversationsUnlimited")
@@ -206,6 +229,9 @@ export function BillingPlansGrid({
           );
         })}
       </div>
+      <p className="mt-4 text-xs text-muted-foreground">
+        {t("settings.taxNote")}
+      </p>
     </div>
   );
 }

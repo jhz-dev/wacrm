@@ -166,7 +166,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
     expect(count(html, `>${copy.subscribeAnnual}<`)).toBe(3);
   });
 
-  it("cada plan pago ofrece CTA anual hacia checkout?plan=<id>&interval=yearly (11×, ahorrás 1 mes)", () => {
+  it("cada plan pago ofrece CTA anual hacia checkout?plan=<id>&interval=yearly y copy anual con equivalencia/ahorro", () => {
     const html = render(null, null);
     for (const id of ["starter", "pro", "business"]) {
       expect(html).toContain(
@@ -177,10 +177,20 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
       "/settings/billing/checkout?plan=free&interval=yearly",
     );
     expect(count(html, `>${copy.subscribeAnnual}<`)).toBe(3);
-    expect(html).toContain("$990.000 al año");
-    expect(html).toContain("$1.650.000 al año");
-    expect(html).toContain("$2.739.000/año");
-    expect(html).toContain("ahorrás 1 mes");
+    expect(html).toContain("o $990.000 al año (1 mes gratis)");
+    expect(html).toContain("o $1.650.000 al año (1 mes gratis)");
+    expect(html).toContain("o $2.739.000 al año (1 mes gratis)");
+    expect(html).toContain("equivale a $82.500/mes · ahorras $90.000 al año");
+    expect(html).toContain(
+      "equivale a $137.500/mes · ahorras $150.000 al año",
+    );
+    expect(html).toContain(
+      "equivale a $228.250/mes · ahorras $249.000 al año",
+    );
+    expect(html).toContain(copy.taxNote);
+    expect(html).toContain(
+      "Precios en COP · IVA no aplica (servicio excluido de IVA)",
+    );
   });
 
   it("plan actual active no muestra CTA mensual ni anual en su card", () => {
@@ -199,18 +209,25 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
     );
   });
 
-  it("muestra asientos como usuarios del equipo, no como agentes, y Business híbrido", () => {
+  it("muestra usuarios del equipo, Business híbrido en un solo bloque y copy sin jerga", () => {
     const html = render(null, null);
     expect(html).toContain("2 usuarios del equipo incluidos");
     expect(html).toContain("5 usuarios del equipo incluidos");
-    expect(html).toContain("2 usuarios incluidos");
     expect(html).toContain("1 usuario del equipo incluido");
-    expect(html).toContain("incluye 2 usuarios");
-    expect(html).toContain("$69.000");
-    expect(html).toContain("$2.739.000/año");
+    // Un solo bloque de asiento Business (mensual + anual + ahorro).
+    expect(html).toContain(
+      "Incluye 2 usuarios · usuario adicional $69.000/mes o $759.000/año (ahorras $69.000 al año)",
+    );
+    expect(html).not.toContain("2 usuarios incluidos");
+    expect(html).not.toContain("incluye 2 usuarios");
     expect(html).toContain("$759.000/año");
-    expect(html).toContain(copy.byokIncluded);
+    expect(html).toContain("Usa tu propia clave de IA (opcional)");
+    expect(html).not.toContain("BYOK");
     expect(html).toContain(copy.aiPlatformIncluded);
+    expect(html).toContain(
+      "Respuestas de IA por chat configurables (10 por defecto)",
+    );
+    expect(html).toContain("Hasta 10 respuestas de IA por chat");
     expect(html).toContain(copy.maxAiConversationsUnlimited);
     expect(html).not.toContain("Usuarios del equipo sin límite");
     expect(html).toContain("Conversaciones sin límite");

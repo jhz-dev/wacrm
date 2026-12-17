@@ -16,7 +16,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildSignupOptions } from "./signup-options";
+import {
+  buildSignupOptions,
+  parseSignupInterval,
+  parseSignupPlan,
+} from "./signup-options";
 import { PLAN_IDS, type PlanId } from "@/lib/billing/types";
 
 const BASE = {
@@ -79,6 +83,55 @@ describe("buildSignupOptions — plan del trial (F6)", () => {
     });
     // Pasa tal cual; la DB (trigger 062) es la única fuente de verdad.
     expect(opts.data.plan).toBe("plan-que-no-existe");
+  });
+
+  it("billing_interval solo viaja en planes pagos sin invitación", () => {
+    const freeYearly = buildSignupOptions({
+      ...BASE,
+      plan: "free",
+      interval: "yearly",
+    });
+    expect(freeYearly.data).not.toHaveProperty("billing_interval");
+
+    const starterYearly = buildSignupOptions({
+      ...BASE,
+      plan: "starter",
+      interval: "yearly",
+    });
+    expect(starterYearly.data.billing_interval).toBe("yearly");
+
+    const proDefault = buildSignupOptions({ ...BASE, plan: "pro" });
+    expect(proDefault.data.billing_interval).toBe("monthly");
+
+    const invited = buildSignupOptions({
+      ...BASE,
+      plan: "business",
+      interval: "yearly",
+      inviteToken: "tok_inv_123",
+    });
+    expect(invited.data).not.toHaveProperty("plan");
+    expect(invited.data).not.toHaveProperty("billing_interval");
+  });
+});
+
+describe("parseSignupPlan / parseSignupInterval — query params de /pricing", () => {
+  it("plan válido se respeta; ausente o inválido cae a free", () => {
+    for (const id of PLAN_IDS) {
+      expect(parseSignupPlan(id)).toBe(id);
+    }
+    expect(parseSignupPlan(null)).toBe("free");
+    expect(parseSignupPlan(undefined)).toBe("free");
+    expect(parseSignupPlan("")).toBe("free");
+    expect(parseSignupPlan("gold")).toBe("free");
+    expect(parseSignupPlan("PRO")).toBe("free");
+  });
+
+  it("solo interval=yearly activa anual; el resto cae a monthly", () => {
+    expect(parseSignupInterval("yearly")).toBe("yearly");
+    expect(parseSignupInterval("monthly")).toBe("monthly");
+    expect(parseSignupInterval(null)).toBe("monthly");
+    expect(parseSignupInterval("")).toBe("monthly");
+    expect(parseSignupInterval("weekly")).toBe("monthly");
   });
 });
 

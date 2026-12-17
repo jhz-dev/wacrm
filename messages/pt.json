@@ -2554,7 +2554,12 @@
     "planLabel": "Escolha seu plano",
     "planDesc": "Comece grátis para sempre ou teste os planos pagos; você pode mudar de plano quando quiser.",
     "freePrice": "Grátis",
-    "freeForever": "Grátis para sempre"
+    "freeForever": "Grátis para sempre",
+    "summaryFree": "Plano Free · Grátis para sempre",
+    "summaryMonthly": "Plano {plan} · Mensal",
+    "summaryYearly": "Plano {plan} · Anual",
+    "summaryTrialNote": "{days} dias de teste grátis, sem cartão de crédito. Ao final do teste não há cobrança automática.",
+    "summaryFreeNote": "Sem cartão de crédito. Você pode mudar de plano quando quiser."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "Verifique seu e-mail",
@@ -3621,7 +3626,7 @@
       "plansTitle": "Planos",
       "plansDesc": "Preços em pesos colombianos. Você pode trocar de plano quando quiser.",
       "perMonth": "/mês",
-      "yearlyNote": "ou {price} por ano · economize 1 mês",
+      "yearlyNote": "ou {price} por ano (1 mês grátis)",
       "trialDaysNote": "{days} dias de teste grátis",
       "maxAgentsValue": "{max} usuários da equipe incluídos",
       "maxAgentsUnlimited": "Usuários da equipe ilimitados",
@@ -3635,13 +3640,11 @@
       "freePlanPrice": "Grátis",
       "freeForever": "Grátis para sempre",
       "businessSeatsNote": "Inclui {included} usuários · usuário adicional {extra}/mês",
-      "businessYearlyNote": "{price}/ano inclui {included} usuários · adicional {extra}/ano · economize 1 mês",
-      "businessSeatsIncluded": "{included} usuários incluídos",
       "maxAiConversationsValue": "{max} conversas com IA por mês",
       "maxAiConversationsUnlimited": "Conversas com IA ilimitadas (uso razoável)",
-      "aiRepliesValue": "{max} respostas por conversa",
-      "aiRepliesConfigurable": "Respostas por conversa configuráveis ({default} por padrão)",
-      "byokIncluded": "Sua própria chave de IA (BYOK) disponível",
+      "aiRepliesValue": "Até {max} respostas de IA por chat",
+      "aiRepliesConfigurable": "Respostas de IA por chat configuráveis ({default} por padrão)",
+      "byokIncluded": "Use sua própria chave de IA (opcional)",
       "aiPlatformIncluded": "IA da Chatteo incluída no seu plano",
       "freePlanNoCheckout": "Grátis para sempre; não requer pagamento.",
       "maxAgentsValueOne": "1 usuário da equipe incluído",
@@ -3680,7 +3683,10 @@
       "billingIntervalYearly": "Cobrança anual",
       "nextRenewal": "Próxima renovação: {date}",
       "businessSeatsNoteYearly": "Inclui {included} usuários · usuário adicional {extra}/ano",
-      "usageBillingInterval": "Ciclo de cobrança: {interval}"
+      "usageBillingInterval": "Ciclo de cobrança: {interval}",
+      "yearlyEquivalent": "equivale a {monthly}/mês · você economiza {savings} por ano",
+      "businessSeatBlock": "Inclui {included} usuários · usuário adicional {monthly}/mês ou {yearly}/ano (você economiza {savings} por ano)",
+      "taxNote": "Preços em COP · IVA não se aplica (serviço excluído de IVA)"
     },
     "checkoutErrors": {
       "planNotFound": "O plano escolhido não existe ou não está disponível.",
@@ -3749,7 +3755,9 @@
       "intervalLabel": "Ciclo de cobrança",
       "intervalMonthly": "Mensal",
       "intervalYearly": "Anual · 1 mês grátis",
-      "successInterval": "Ciclo de cobrança: {interval}"
+      "successInterval": "Ciclo de cobrança: {interval}",
+      "chargeDisclosureMonthly": "Você é cobrado hoje {total} por 1 mês. A assinatura é renovada automaticamente todo mês até você cancelar.",
+      "chargeDisclosureYearly": "Você é cobrado hoje {total} por 12 meses. A assinatura é renovada automaticamente todo ano até você cancelar."
     },
     "notifications": {
       "trialReminder": {

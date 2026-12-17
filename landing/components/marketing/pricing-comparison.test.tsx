@@ -1,6 +1,7 @@
 /**
  * PricingComparison — tabla comparativa semántica de /pricing:
- * límites + módulos con Check/X aria-hidden y texto sr-only.
+ * precios incrementales + límites + módulos, scroll accesible,
+ * primera columna sticky y contraste de X.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from 'next-intl';
@@ -31,7 +32,7 @@ async function renderComparison(): Promise<string> {
 }
 
 describe('PricingComparison (tabla comparativa)', () => {
-  it('renderiza una tabla semántica con caption y headers con scope', async () => {
+  it('renderiza una tabla semántica con caption, headers con scope y wrapper accesible', async () => {
     const html = await renderComparison();
     expect(html).toContain('<table');
     expect(html).toContain('<caption');
@@ -41,11 +42,24 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain('scope="rowgroup"');
     expect(html).toContain('overflow-x-auto');
     expect(html).toContain('min-w-');
+    expect(html).toContain('role="region"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain(
+      `aria-label="${pricing.comparisonRegionLabel}"`
+    );
+    expect(html).toContain(pricing.planColumnLabel);
+    expect(html).toContain(pricing.scrollHint);
+    expect(html).toContain('sticky left-0');
+    expect(html).toContain('bg-[#FFFBEB]');
   });
 
-  it('compara los límites y el trial de los 4 planes', async () => {
+  it('compara precios incrementales, límites y trial de los 4 planes', async () => {
     const html = await renderComparison();
     for (const row of [
+      pricing.rows.monthlyPrice,
+      pricing.rows.annualPrice,
+      pricing.rows.annualSavings,
+      pricing.rows.extraSeat,
       pricing.rows.seats,
       pricing.rows.whatsappConversations,
       pricing.rows.aiConversations,
@@ -54,10 +68,25 @@ describe('PricingComparison (tabla comparativa)', () => {
     ]) {
       expect(html).toContain(row);
     }
+    expect(html).toContain('$90.000/mo');
+    expect(html).toContain('$990.000 per year (1 month free)');
+    expect(html).toContain('You save $90.000 a year');
+    expect(html).toContain('$150.000/mo');
+    expect(html).toContain('$1.650.000 per year (1 month free)');
+    expect(html).toContain('You save $150.000 a year');
+    expect(html).toContain('$249.000/mo');
+    expect(html).toContain('$2.739.000 per year (1 month free)');
+    expect(html).toContain('You save $249.000 a year');
+    expect(html).toContain('$69.000/mo or $759.000/year');
+    expect(html).toContain(pricing.notApplicable);
+    expect(html).toContain(pricing.trialNotApplicable);
     expect(html).toContain('1 team user');
     expect(html).toContain('2 team users');
     expect(html).toContain('5 team users');
-    expect(html).toContain('2 users included · additional $69.000/mo');
+    expect(html).toContain('2 users included');
+    expect(html).not.toContain(
+      '2 users included · additional $69.000/mo'
+    );
     expect(html).toContain('50 WhatsApp conversations per month');
     expect(html).toContain('200 WhatsApp conversations per month');
     expect(html).toContain('500 WhatsApp conversations per month');
@@ -65,20 +94,19 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain('30 AI conversations per month');
     expect(html).toContain('100 AI conversations per month');
     expect(html).toContain('Unlimited AI conversations (fair use)');
-    expect(html).toContain('10 replies per conversation');
+    expect(html).toContain('Up to 10 AI replies per chat');
     expect(html).toContain(
-      'Configurable replies per conversation (10 by default)'
+      'Configurable AI replies per chat (10 by default)'
     );
-    expect(html).toContain(pricing.freeForever);
     expect(html).toContain('15 days');
     expect(html).toContain('20 days');
     expect(html).not.toContain('Unlimited users');
     expect(html).not.toMatch(/agents? included/i);
   });
 
-  it('marca módulos incluidos con Check/X aria-hidden y texto sr-only', async () => {
+  it('marca módulos incluidos con Check/X aria-hidden, texto sr-only y X de alto contraste', async () => {
     const html = await renderComparison();
-    expect(html).toContain(pricing.modulesTitle);
+    expect(html).toContain(pricing.comparisonModulesTitle);
     for (const mod of [
       modules.crm_ai,
       modules.collections,
@@ -91,6 +119,9 @@ describe('PricingComparison (tabla comparativa)', () => {
     expect(html).toContain(pricing.comparisonIncluded);
     expect(html).toContain(pricing.comparisonNotIncluded);
     expect(html).toContain('aria-hidden="true"');
+    // Los X usan el ámbar sólido (>=3:1), no /60.
+    expect(html).not.toContain('text-[#92400E]/60');
+    expect(html).toContain('text-[#92400E]');
     // 11 checks (1+2+3+5 módulos) y 9 X (4+3+2+0) en el catálogo espejo.
     expect(html.split(`>${pricing.comparisonIncluded}<`)).toHaveLength(12);
     expect(html.split(`>${pricing.comparisonNotIncluded}<`)).toHaveLength(10);

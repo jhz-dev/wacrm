@@ -2554,7 +2554,12 @@
     "planLabel": "플랜 선택",
     "planDesc": "영원히 무료로 시작하거나 유료 요금제를 체험해 보세요. 언제든지 요금제를 변경할 수 있습니다.",
     "freePrice": "무료",
-    "freeForever": "영원히 무료"
+    "freeForever": "영원히 무료",
+    "summaryFree": "Free 플랜 · 영원히 무료",
+    "summaryMonthly": "{plan} 플랜 · 월간",
+    "summaryYearly": "{plan} 플랜 · 연간",
+    "summaryTrialNote": "{days}일 무료 체험, 신용카드 불필요. 체험 종료 시 자동 청구가 없습니다.",
+    "summaryFreeNote": "신용카드가 필요 없으며 언제든지 플랜을 변경할 수 있습니다."
   },
   "ForgotPasswordPage": {
     "checkEmailTitle": "이메일을 확인하세요",
@@ -3621,7 +3626,7 @@
       "plansTitle": "플랜",
       "plansDesc": "콜롬비아 페소 기준 가격입니다. 플랜은 언제든지 변경할 수 있습니다.",
       "perMonth": "/월",
-      "yearlyNote": "또는 연 {price} · 1개월 절약",
+      "yearlyNote": "또는 연 {price} (1개월 무료)",
       "trialDaysNote": "{days}일 무료 체험",
       "maxAgentsValue": "팀 사용자 {max}명 포함",
       "maxAgentsUnlimited": "팀 사용자 무제한",
@@ -3635,13 +3640,11 @@
       "freePlanPrice": "무료",
       "freeForever": "영원히 무료",
       "businessSeatsNote": "{included}명 사용자 포함 · 추가 사용자 {extra}/월",
-      "businessYearlyNote": "{price}/년 {included}명 사용자 포함 · 추가 {extra}/년 · 1개월 절약",
-      "businessSeatsIncluded": "{included}명 사용자 포함",
       "maxAiConversationsValue": "월 {max}회 AI 대화",
       "maxAiConversationsUnlimited": "무제한 AI 대화(공정 사용)",
-      "aiRepliesValue": "대화당 {max}개 답변",
-      "aiRepliesConfigurable": "대화당 답변 수 구성 가능(기본 {default}개)",
-      "byokIncluded": "자체 AI 키(BYOK) 사용 가능",
+      "aiRepliesValue": "채팅당 최대 AI 응답 {max}개",
+      "aiRepliesConfigurable": "채팅당 AI 응답 수 설정 가능(기본 {default}개)",
+      "byokIncluded": "자체 AI 키 사용(선택)",
       "aiPlatformIncluded": "요금제에 Chatteo AI 포함",
       "freePlanNoCheckout": "영원히 무료이며 결제가 필요 없습니다.",
       "maxAgentsValueOne": "팀 사용자 1명 포함",
@@ -3680,7 +3683,10 @@
       "billingIntervalYearly": "연간 결제",
       "nextRenewal": "다음 갱신: {date}",
       "businessSeatsNoteYearly": "{included}명 사용자 포함 · 추가 사용자 {extra}/년",
-      "usageBillingInterval": "결제 주기: {interval}"
+      "usageBillingInterval": "결제 주기: {interval}",
+      "yearlyEquivalent": "월 {monthly} 상당 · 연간 {savings} 절약",
+      "businessSeatBlock": "{included}명 사용자 포함 · 추가 사용자 {monthly}/월 또는 {yearly}/년 (연간 {savings} 절약)",
+      "taxNote": "가격은 COP 기준 · 부가세 미적용(부가세 제외 서비스)"
     },
     "checkoutErrors": {
       "planNotFound": "선택한 플랜이 존재하지 않거나 사용할 수 없습니다.",
@@ -3749,7 +3755,9 @@
       "intervalLabel": "결제 주기",
       "intervalMonthly": "월간",
       "intervalYearly": "연간 · 1개월 무료",
-      "successInterval": "결제 주기: {interval}"
+      "successInterval": "결제 주기: {interval}",
+      "chargeDisclosureMonthly": "오늘 {total}이 1개월분으로 청구됩니다. 취소할 때까지 매월 자동 갱신됩니다.",
+      "chargeDisclosureYearly": "오늘 {total}이 12개월분으로 청구됩니다. 취소할 때까지 매년 자동 갱신됩니다."
     },
     "notifications": {
       "trialReminder": {

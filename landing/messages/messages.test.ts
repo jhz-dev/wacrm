@@ -114,13 +114,27 @@ describe('subconjunto de mensajes del landing', () => {
       ...['assuranceNoCard', 'assuranceCancel', 'assuranceCop'].map(
         (key) => `Marketing.cta.${key}`,
       ),
-      ...['seats', 'whatsappConversations', 'aiConversations', 'aiReplies', 'trial'].map(
-        (row) => `Marketing.pricing.rows.${row}`,
-      ),
-      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].flatMap((n) => [
+      ...[
+        'monthlyPrice',
+        'annualPrice',
+        'annualSavings',
+        'extraSeat',
+        'seats',
+        'whatsappConversations',
+        'aiConversations',
+        'aiReplies',
+        'trial',
+      ].map((row) => `Marketing.pricing.rows.${row}`),
+      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].flatMap((n) => [
         `Marketing.pricing.faq.${n}`,
         `Marketing.pricing.faq.a${n.slice(1)}`,
       ]),
+      ...['free', 'starter', 'pro', 'business'].map(
+        (id) => `Marketing.pricing.audience.${id}`,
+      ),
+      ...['title', 'step1', 'step2', 'step3', 'step4'].map(
+        (key) => `Marketing.pricing.flow.${key}`,
+      ),
     ];
     for (const locale of LOCALES) {
       const keys = new Set(loadLeaves(locale).keys());
@@ -143,11 +157,21 @@ describe('subconjunto de mensajes del landing', () => {
       'Marketing.pricing.fairUseNote',
       'Marketing.pricing.freePrice',
       'Marketing.pricing.freeForever',
-      'Marketing.pricing.businessMonthlyNote',
-      'Marketing.pricing.businessYearlyNote',
       'Marketing.pricing.yearlyNote',
-      'Marketing.pricing.seatsIncludedWithExtra',
+      'Marketing.pricing.yearlyEquivalent',
+      'Marketing.pricing.yearlyCta',
+      'Marketing.pricing.businessSeatNote',
+      'Marketing.pricing.freeCta',
+      'Marketing.pricing.trialCta',
+      'Marketing.pricing.ctaAria',
+      'Marketing.pricing.includesTitle',
+      'Marketing.pricing.comparisonModulesTitle',
+      'Marketing.pricing.seatsIncluded',
+      'Marketing.pricing.byokIncluded',
       'Marketing.pricing.byokBusinessOnly',
+      'Marketing.pricing.taxNote',
+      'Marketing.pricing.reassurance',
+      'Marketing.pricing.aiConversationHelp',
       'Marketing.pricing.seeAllDetails',
       'Marketing.pricing.comparisonTitle',
       'Marketing.pricing.faq.title',

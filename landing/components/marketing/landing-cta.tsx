@@ -30,7 +30,7 @@ export async function LandingCta() {
           {t('cta.subtitle')}
         </p>
         <a
-          href={appUrl('/signup')}
+          href={appUrl('/signup?plan=free')}
           className="mt-8 rounded-lg bg-[#FFFBEB] px-8 py-3 text-base font-bold text-[#065F46] shadow-sm transition-colors hover:bg-[#FFFBEB]/90"
         >
           {t('cta.button')}

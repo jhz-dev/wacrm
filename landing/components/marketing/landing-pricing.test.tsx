@@ -46,10 +46,20 @@ describe('LandingPricing (sección de precios de la home)', () => {
     expect(html).toContain(pricing.fairUseNote);
   });
 
-  it('enlaza a /pricing con "Ver todos los detalles"', async () => {
+  it('enlaza a /pricing con "Ver todos los detalles" y ancla la ayuda al FAQ de /pricing', async () => {
     const html = await renderHomePricing();
     expect(html).toContain('href="/pricing"');
     expect(html).toContain(pricing.seeAllDetails);
+    expect(html).toContain('href="/pricing#faq-q3"');
+    expect(html).toContain(pricing.taxNote);
+    expect(html).toContain(pricing.reassurance);
+  });
+
+  it('anuncia la opción anual y el ahorro en el subtítulo', async () => {
+    const html = await renderHomePricing();
+    expect(html).toContain(pricing.subtitle);
+    expect(pricing.subtitle.toLowerCase()).toContain('annual');
+    expect(html).toContain(pricing.yearlyEquivalent.replace('{monthly}', '$82.500').replace('{savings}', '$90.000'));
   });
 
   it('respeta la jerarquía h2 de sección y h3 por card', async () => {

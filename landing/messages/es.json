@@ -4,12 +4,12 @@
       "landingTitle": "Chatteo — Del primer mensaje al dinero en tu bolsillo",
       "landingDescription": "Chatteo es el CRM y la plataforma de cobranza por WhatsApp para negocios en Colombia: IA que responde, links de pago en el chat y todo en pesos colombianos.",
       "pricingTitle": "Precios en COP — Chatteo",
-      "pricingDescription": "Precios mensuales claros en pesos colombianos. Empieza tu prueba gratis, sin tarjeta de crédito."
+      "pricingDescription": "Precios claros en COP, mensuales o anuales con 1 mes gratis. IVA no aplica. Empieza tu prueba gratis, sin tarjeta de crédito."
     },
     "nav": {
       "pricing": "Precios",
       "login": "Iniciar sesión",
-      "cta": "Prueba gratis"
+      "cta": "Empezar gratis"
     },
     "a11y": {
       "skipToContent": "Saltar al contenido principal",
@@ -60,20 +60,19 @@
     },
     "pricing": {
       "title": "Precios claros, en pesos",
-      "subtitle": "Elige tu plan: gratis para siempre o prueba gratis de 15 a 20 días. Puedes cambiar de plan cuando quieras.",
+      "subtitle": "Elige tu plan: gratis para siempre o prueba gratis de 15 a 20 días. Ahorra 1 mes pagando anual y puedes cambiar de plan cuando quieras.",
       "perMonth": "/mes",
       "yearlyNote": "o {price} al año (1 mes gratis)",
       "trialNote": "{days} días de prueba gratis",
       "trialDaysValue": "{days} días",
-      "modulesTitle": "Incluye",
       "seatsValue": "{max} usuarios del equipo",
       "seatsUnlimited": "Usuarios ilimitados",
       "conversationsValue": "{max} conversaciones de WhatsApp al mes",
       "conversationsUnlimited": "Conversaciones de WhatsApp ilimitadas",
       "aiConversationsValue": "{max} conversaciones con IA al mes",
       "aiConversationsUnlimited": "Conversaciones con IA ilimitadas (uso razonable)",
-      "aiRepliesValue": "{max} respuestas por conversación",
-      "aiRepliesConfigurable": "Respuestas por conversación configurables ({default} por defecto)",
+      "aiRepliesValue": "Hasta {max} respuestas de IA por chat",
+      "aiRepliesConfigurable": "Respuestas de IA por chat configurables ({default} por defecto)",
       "fairUseNote": "En Business, las conversaciones con IA son ilimitadas bajo una política de uso razonable.",
       "seeAllDetails": "Ver todos los detalles",
       "comparisonTitle": "Compara los planes",
@@ -85,14 +84,18 @@
         "whatsappConversations": "Conversaciones de WhatsApp al mes",
         "aiConversations": "Conversaciones con IA al mes",
         "aiReplies": "Respuestas por conversación",
-        "trial": "Días de prueba gratis"
+        "trial": "Prueba gratis",
+        "monthlyPrice": "Precio mensual",
+        "annualPrice": "Precio anual",
+        "annualSavings": "Ahorro anual",
+        "extraSeat": "Asiento adicional"
       },
       "faq": {
         "title": "Preguntas frecuentes",
         "q1": "¿Qué planes ofrece Chatteo y puedo cambiar cuando quiera?",
         "a1": "Chatteo tiene 4 planes: Free (gratis para siempre), Starter, Pro y Business. Puedes cambiar de plan cuando lo necesites; los módulos y límites incluidos se ajustan al plan que elijas.",
         "q2": "¿La prueba gratis pide tarjeta de crédito?",
-        "a2": "No. El plan Free es gratis para siempre y no requiere tarjeta ni prueba. Los planes pagos tienen prueba gratis de 15 días en Starter y 20 días en Pro y Business, sin tarjeta de crédito, y puedes cancelar cuando quieras.",
+        "a2": "No. El plan Free es gratis para siempre y no requiere tarjeta ni prueba. Los planes pagos tienen prueba gratis de 15 días en Starter y 20 días en Pro y Business, sin tarjeta de crédito. Al terminar la prueba no se hace ningún cobro automático: para seguir tienes que activar un plan pago. Puedes cancelar cuando quieras.",
         "q3": "¿Qué es una conversación con IA?",
         "a3": "Es una conversación distinta en la que la IA envía al menos una respuesta a tu cliente durante el mes. Se cuenta aparte de las conversaciones de WhatsApp incluidas en tu plan.",
         "q4": "¿Qué significa uso razonable en Business?",
@@ -100,18 +103,52 @@
         "q5": "¿Puedo usar mi propia clave de IA (BYOK)?",
         "a5": "BYOK está disponible solo en el plan Business. En Free, Starter y Pro la IA de Chatteo está incluida en el plan, sin necesidad de configurar claves propias.",
         "q6": "¿Cómo funciona el pago anual?",
-        "a6": "Al pagar anual pagas 11 meses y el 12.º mes es gratis: Starter $990.000/año, Pro $1.650.000/año y Business $2.739.000/año (incluye 2 usuarios; usuario adicional $759.000/año). Puedes elegir mensual o anual al pagar."
+        "a6": "Al pagar anual pagas 11 meses y el 12.º mes es gratis. Se cobra hoy el total anual por 12 meses y se renueva cada año hasta que canceles. Starter $990.000 al año, Pro $1.650.000 al año y Business $2.739.000 al año (incluye 2 usuarios; usuario adicional $69.000/mes o $759.000 al año, también 11 meses + 1 mes gratis, ahorras $69.000 al año). El (1 mes gratis) aplica al precio base del plan y al asiento adicional anual de Business. Puedes elegir mensual o anual al pagar.",
+        "footerNote": "¿Dudas sobre cobros o facturación?",
+        "contactEmail": "jonathan.udem@gmail.com",
+        "q7": "¿Los precios incluyen IVA?",
+        "a7": "No. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano, por lo que los precios en COP no incluyen ni cobran IVA. Si la normativa cambia, actualizaremos esta información y los términos del servicio."
       },
-      "cta": "Empezar prueba gratis",
       "featured": "Más popular",
       "freePrice": "Gratis",
       "freeForever": "Gratis para siempre",
-      "businessMonthlyNote": "incluye {included} usuarios · usuario adicional {extra}/mes",
-      "businessYearlyNote": "{price}/año incluye {included} usuarios · adicional {extra}/año (1 mes gratis)",
-      "seatsIncludedWithExtra": "{included} usuarios incluidos · adicional {extra}/mes",
-      "byokIncluded": "Tu propia clave de IA (BYOK)",
-      "byokBusinessOnly": "BYOK (tu propia clave de IA) está disponible solo en el plan Business.",
-      "seatsValueOne": "1 usuario del equipo"
+      "byokIncluded": "Usa tu propia clave de IA (opcional)",
+      "byokBusinessOnly": "Puedes usar tu propia clave de IA (opcional) solo en el plan Business; en los demás planes la IA de Chatteo está incluida.",
+      "seatsValueOne": "1 usuario del equipo",
+      "yearlyEquivalent": "equivale a {monthly}/mes · ahorras {savings} al año",
+      "yearlyCta": "Elegir plan anual",
+      "businessSeatNote": "Incluye {included} usuarios · usuario adicional {monthly}/mes o {yearly}/año (ahorras {savings} al año)",
+      "freeCta": "Crear cuenta gratis",
+      "trialCta": "Empezar prueba de {days} días",
+      "ctaAria": "{action} — plan {plan}",
+      "includesTitle": "Qué incluye",
+      "comparisonModulesTitle": "Módulos",
+      "comparisonRegionLabel": "Comparación de planes",
+      "planColumnLabel": "Plan",
+      "scrollHint": "Desliza para comparar →",
+      "reassurance": "Sin tarjeta de crédito en la prueba · Cancela cuando quieras · Pagos seguros con Wompi en COP",
+      "taxNote": "Precios en COP · IVA no aplica (servicio excluido de IVA)",
+      "aiConversationHelp": "¿Qué es una conversación con IA?",
+      "seatsIncluded": "{included} usuarios incluidos",
+      "notApplicable": "No aplica",
+      "trialNotApplicable": "No aplica (gratis para siempre)",
+      "monthlyPriceValue": "{price}/mes",
+      "annualPriceValue": "{price} al año (1 mes gratis)",
+      "annualSavingsValue": "Ahorras {savings} al año",
+      "extraSeatValue": "{monthly}/mes o {yearly}/año",
+      "audience": {
+        "free": "Para probar el inbox y la IA",
+        "starter": "Para 1–2 personas que cobran por WhatsApp",
+        "pro": "Para equipos de hasta 5 que agendan y cobran",
+        "business": "Para negocios con DIAN, documentos y equipo amplio"
+      },
+      "flow": {
+        "title": "Así funciona en tu WhatsApp",
+        "step1": "Mensaje de WhatsApp",
+        "step2": "La IA responde con tu información",
+        "step3": "Link de pago en el chat",
+        "step4": "Wompi confirma el pago"
+      }
     },
     "modules": {
       "crm_ai": "CRM con IA conversacional",
@@ -125,7 +162,7 @@
       "rights": "© {year} Chatteo. Todos los derechos reservados.",
       "pricing": "Precios",
       "login": "Iniciar sesión",
-      "signup": "Crear cuenta"
+      "signup": "Empezar gratis"
     },
     "howItWorks": {
       "title": "De la conversación al pago en tres pasos",
@@ -250,7 +287,7 @@
         },
         "payments": {
           "title": "Pagos, suscripciones y trial",
-          "body": "Los planes y precios se publican en /pricing y se cobran en pesos colombianos (COP) mediante Wompi. El registro incluye un periodo de prueba gratuito de 15 días, salvo que se indique otra cosa en la página de precios. La suscripción se renueva según el plan elegido hasta que la canceles. Los cobros que el negocio haga a sus propios clientes usan la cuenta de Wompi que el negocio conecte y son responsabilidad del negocio."
+          "body": "Los planes y precios se publican en /pricing y se cobran en pesos colombianos (COP) mediante Wompi. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano; los precios están en COP y el IVA no aplica. Si la normativa cambia, actualizaremos esta información y los términos aplicables. El plan Free es gratis para siempre. Los planes pagos incluyen una prueba gratuita sin tarjeta de crédito de 15 días en Starter y 20 días en Pro y Business; al terminar la prueba no se hace ningún cobro automático y debes activar un plan pago para continuar. Los planes mensuales se renuevan cada mes. Los planes anuales cobran hoy el total anual por 12 meses (11 meses y el 12.º mes gratis) y se renuevan cada año hasta que canceles; en Business, el asiento adicional tiene su propio precio mensual o anual (también con 1 mes gratis en la opción anual). Puedes cancelar cuando quieras: la cancelación evita las renovaciones siguientes y el acceso se mantiene hasta el final del periodo ya pagado. Los cobros que el negocio haga a sus propios clientes usan la cuenta de Wompi que el negocio conecte y son responsabilidad del negocio."
         },
         "cancellation": {
           "title": "Cancelación",

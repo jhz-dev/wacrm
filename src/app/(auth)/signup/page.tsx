@@ -19,9 +19,13 @@ import {
 import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PLANS } from "@/lib/billing/plans";
-import type { PlanId } from "@/lib/billing/types";
+import type { BillingInterval, PlanId } from "@/lib/billing/types";
 import { formatCop } from "@/lib/currency";
-import { buildSignupOptions } from "./signup-options";
+import {
+  buildSignupOptions,
+  parseSignupInterval,
+  parseSignupPlan,
+} from "./signup-options";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
@@ -41,6 +45,10 @@ function SignupPageInner() {
   // sends the verified user to /join/<token> so they land on the
   // redeem step instead of being dropped on /dashboard.
   const inviteToken = searchParams.get("invite");
+  // Deep-link desde /pricing: ?plan=<id>&interval=yearly|monthly.
+  // Con invitación se ignora el plan (el invitado hereda el del dueño).
+  const requestedPlan = parseSignupPlan(searchParams.get("plan"));
+  const requestedInterval = parseSignupInterval(searchParams.get("interval"));
   const locale = useLocale();
   const t = useTranslations("SignupPage");
   const tb = useTranslations("Billing");
@@ -52,12 +60,26 @@ function SignupPageInner() {
   // Tier elegido: viaja en la metadata del signUp y el trigger
   // `on_auth_user_created_trial` (074) llama a start_trial — Free crea
   // una suscripción active rodante sin trial; pagos abren su trial
-  // (15 Starter, 20 Pro/Business). Free es el default sugerido.
-  const [plan, setPlan] = useState<PlanId>("free");
+  // (15 Starter, 20 Pro/Business). Sin query, Free es el default.
+  const [plan, setPlan] = useState<PlanId>(() =>
+    inviteToken ? "free" : requestedPlan,
+  );
+  const requestedCycle: BillingInterval = inviteToken ? "monthly" : requestedInterval;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const supabase = createClient();
+
+  const selectedPlan = PLANS.find((p) => p.id === plan) ?? PLANS[0];
+  const selectedIsFree = selectedPlan.isFree || selectedPlan.id === "free";
+  const summaryTitle = selectedIsFree
+    ? t("summaryFree")
+    : requestedCycle === "yearly"
+      ? t("summaryYearly", { plan: selectedPlan.name })
+      : t("summaryMonthly", { plan: selectedPlan.name });
+  const summaryNote = selectedIsFree
+    ? t("summaryFreeNote")
+    : t("summaryTrialNote", { days: selectedPlan.trialDays });
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,6 +105,7 @@ function SignupPageInner() {
       fullName,
       inviteToken,
       plan,
+      interval: requestedCycle,
       origin: window.location.origin,
       locale,
     });
@@ -278,6 +301,12 @@ function SignupPageInner() {
                             ? t("freePrice")
                             : `${formatCop(p.priceCopMonthly)}${tb("settings.perMonth")}`}
                         </span>
+                        {!p.isFree && p.priceCopYearly != null ? (
+                          <span className="text-xs text-muted-foreground">
+                            {formatCop(p.priceCopYearly)}
+                            {tb("settings.perYear")}
+                          </span>
+                        ) : null}
                         <span className="text-xs text-muted-foreground">
                           {p.isFree || p.trialDays <= 0
                             ? t("freeForever")
@@ -288,6 +317,23 @@ function SignupPageInner() {
                   })}
                 </div>
               </fieldset>
+            )}
+
+            {!inviteToken && (
+              <div
+                aria-live="polite"
+                className="rounded-lg border border-border bg-muted/40 px-3 py-2"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  {summaryTitle}
+                </p>
+                <p className="text-xs text-muted-foreground">{summaryNote}</p>
+                {!selectedIsFree ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {tb("settings.taxNote")}
+                  </p>
+                ) : null}
+              </div>
             )}
 
             <Button

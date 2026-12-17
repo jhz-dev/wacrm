@@ -14,15 +14,19 @@ import type { PricingTier } from '@/lib/marketing/pricing';
 
 export async function LandingPricing({ tiers }: { tiers: PricingTier[] }) {
   const t = await getTranslations('Marketing');
-  const cards = await PricingTiers({ tiers, headingLevel: 'h3' });
+  const cards = await PricingTiers({
+    tiers,
+    headingLevel: 'h3',
+    faqHref: '/pricing#faq-q3',
+  });
 
   return (
     <section className="border-t border-[#065F46]/10 bg-[#FFFBEB] px-4 py-14 sm:px-6 sm:py-20">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <h2 className="text-balance text-center text-2xl font-bold tracking-tight text-[#065F46] sm:text-3xl">
           {t('pricing.title')}
         </h2>
-        <p className="mx-auto mt-4 max-w-xl text-center text-base leading-relaxed text-[#92400E]">
+        <p className="mx-auto mt-4 max-w-2xl text-center text-base leading-relaxed text-[#92400E]">
           {t('pricing.subtitle')}
         </p>
         <div className="mt-12">{cards}</div>

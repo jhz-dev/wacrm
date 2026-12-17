@@ -4,7 +4,7 @@
 // testeable sin DOM ni Supabase.
 // ============================================================
 
-import type { PlanId } from "@/lib/billing/types";
+import { isPlanId, type BillingInterval, type PlanId } from "@/lib/billing/types";
 
 export interface SignupOptionsInput {
   fullName: string;
@@ -12,10 +12,24 @@ export interface SignupOptionsInput {
   inviteToken: string | null;
   /** Tier elegido (D3). Solo viaja en signups SIN invitación. */
   plan: PlanId;
+  /** Ciclo de facturación elegido en /pricing (?interval=). */
+  interval?: BillingInterval;
   /** window.location.origin — el redirect siempre vuelve a nuestro dominio. */
   origin: string;
   /** Locale actual de next-intl — el Send Email Hook lo lee de user_metadata. */
   locale?: string;
+}
+
+/** Query `?plan=` → PlanId válido; default Free para ausentes/inválidos. */
+export function parseSignupPlan(raw: string | null | undefined): PlanId {
+  return isPlanId(raw) ? raw : "free";
+}
+
+/** Query `?interval=` → solo 'yearly' activa anual; default monthly. */
+export function parseSignupInterval(
+  raw: string | null | undefined,
+): BillingInterval {
+  return raw === "yearly" ? "yearly" : "monthly";
 }
 
 export function buildSignupOptions(input: SignupOptionsInput): {
@@ -50,7 +64,16 @@ export function buildSignupOptions(input: SignupOptionsInput): {
       // `subscriptions`) bloquearía el canje para siempre. El invitado
       // hereda el plan del invitador. La metadata inválida cae seguro:
       // valida el trigger `on_auth_user_created_trial` (062) en la DB.
-      ...(input.inviteToken ? {} : { plan: input.plan }),
+      ...(input.inviteToken
+        ? {}
+        : {
+            plan: input.plan,
+            // billing_interval es metadata informativa para planes pagos;
+            // el trigger actual la ignora y el checkout elige el ciclo.
+            ...(input.plan !== "free"
+              ? { billing_interval: input.interval ?? "monthly" }
+              : {}),
+          }),
     },
     emailRedirectTo: `${input.origin}/auth/callback?next=${encodeURIComponent(next)}`,
   };

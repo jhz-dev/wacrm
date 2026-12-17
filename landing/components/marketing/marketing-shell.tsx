@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { appUrl } from '@/lib/app-url';
+import { PricingNavLink } from '@/components/marketing/pricing-nav-link';
 
 // ============================================================
 // Shell público de marketing — header + footer propios, sin nada
@@ -12,7 +13,7 @@ import { appUrl } from '@/lib/app-url';
 // Paleta fija de marca (no usa los tokens de tema del dashboard,
 // que el usuario puede cambiar): #065F46 esmeralda, #92400E ámbar
 // oscuro, #FFFBEB crema, #D97706 ámbar. Móvil-first: el nav se
-// colapsa a lo esencial en pantallas chicas.
+// mantiene en una sola línea, con targets de 44 px y nowrap.
 //
 // Links cruzados al app (login/signup) salen ABSOLUTOS vía
 // appUrl() — el landing y el app viven en dominios distintos;
@@ -50,32 +51,27 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
         {t('a11y.skipToContent')}
       </a>
       <header className="sticky top-0 z-40 border-b border-[#065F46]/10 bg-[#FFFBEB]/95 backdrop-blur">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-1.5 px-2 sm:gap-4 sm:px-6">
           <Link
             href="/"
-            className="text-xl font-bold tracking-tight text-[#065F46]"
+            className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-lg font-bold tracking-tight text-[#065F46] sm:text-xl"
           >
             Chatteo
           </Link>
           <nav
             aria-label={t('a11y.mainNav')}
-            className="flex items-center gap-2 sm:gap-4"
+            className="flex flex-nowrap items-center gap-1 sm:gap-3"
           >
-            <Link
-              href="/pricing"
-              className="rounded-md px-2 py-1.5 text-sm font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3"
-            >
-              {t('nav.pricing')}
-            </Link>
+            <PricingNavLink label={t('nav.pricing')} />
             <a
               href={appUrl('/login')}
-              className="rounded-md px-1.5 py-1.5 text-xs font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3 sm:text-sm"
+              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-1.5 text-xs font-medium text-[#92400E] transition-colors hover:text-[#065F46] sm:px-3 sm:text-sm"
             >
               {t('nav.login')}
             </a>
             <a
-              href={appUrl('/signup')}
-              className="rounded-lg bg-[#065F46] px-3 py-2 text-sm font-semibold text-[#FFFBEB] transition-colors hover:bg-[#065F46]/90 sm:px-4"
+              href={appUrl('/signup?plan=free')}
+              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-[#065F46] px-2 text-xs font-semibold text-[#FFFBEB] transition-colors hover:bg-[#065F46]/90 sm:px-4 sm:text-sm"
             >
               {t('nav.cta')}
             </a>
@@ -88,7 +84,7 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
       </main>
 
       <footer className="bg-[#065F46] text-[#FFFBEB]">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
           <div className="max-w-sm">
             <p className="text-lg font-bold tracking-tight">Chatteo</p>
             <p className="mt-2 text-sm text-[#FFFBEB]/80">
@@ -97,30 +93,30 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
           </div>
           <nav
             aria-label={t('a11y.footerNav')}
-            className="flex flex-col gap-2 text-sm"
+            className="flex flex-col gap-1 text-sm"
           >
             <Link
               href="/pricing"
-              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
             >
               {t('footer.pricing')}
             </Link>
             <a
               href={appUrl('/login')}
-              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
             >
               {t('footer.login')}
             </a>
             <a
-              href={appUrl('/signup')}
-              className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+              href={appUrl('/signup?plan=free')}
+              className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
             >
               {t('footer.signup')}
             </a>
           </nav>
         </div>
         <div className="border-t border-[#FFFBEB]/15">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+          <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
             <p className="text-xs text-[#FFFBEB]/80">
               {t('footer.rights', { year })}
             </p>
@@ -130,19 +126,19 @@ export async function MarketingShell({ children }: { children: ReactNode }) {
             >
               <Link
                 href="/privacidad"
-                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+                className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
               >
                 {legal('common.privacy')}
               </Link>
               <Link
                 href="/terminos"
-                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+                className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
               >
                 {legal('common.terms')}
               </Link>
               <Link
                 href="/eliminacion-datos"
-                className="text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
+                className="inline-flex min-h-11 items-center text-[#FFFBEB]/80 transition-colors hover:text-[#FFFBEB]"
               >
                 {legal('common.deletion')}
               </Link>

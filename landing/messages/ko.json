@@ -4,12 +4,12 @@
       "landingTitle": "Chatteo — 첫 메시지부터 주머니 속 돈까지",
       "landingDescription": "chatteo는 콜롬비아 비즈니스를 위한 WhatsApp CRM·채권 추심 플랫폼입니다. AI가 응답하고, 채팅에서 결제 링크를 보내며, 모든 금액은 콜롬비아 페소로 표시됩니다.",
       "pricingTitle": "COP 가격 — Chatteo",
-      "pricingDescription": "콜롬비아 페소 기준의 명확한 월 요금. 신용카드 없이 무료 체험을 시작하세요."
+      "pricingDescription": "COP 기준의 명확한 월/연간 요금, 연간 결제 시 1개월 무료. 부가세 미적용. 신용카드 없이 무료 체험을 시작하세요."
     },
     "nav": {
       "pricing": "가격",
       "login": "로그인",
-      "cta": "무료 체험"
+      "cta": "무료로 시작"
     },
     "a11y": {
       "skipToContent": "본문으로 건너뛰기",
@@ -60,20 +60,19 @@
     },
     "pricing": {
       "title": "명확한 페소 가격",
-      "subtitle": "영원히 무료 또는 15~20일 무료 체험 중 선택하세요. 언제든지 요금제를 변경할 수 있습니다.",
+      "subtitle": "영원히 무료 또는 15~20일 무료 체험 중 선택하세요. 연간 결제로 1개월을 절약하고 언제든지 요금제를 변경할 수 있습니다.",
       "perMonth": "/월",
       "yearlyNote": "또는 연 {price} (1개월 무료)",
       "trialNote": "{days}일 무료 체험",
       "trialDaysValue": "{days}일",
-      "modulesTitle": "포함 항목",
       "seatsValue": "팀 사용자 {max}명",
       "seatsUnlimited": "무제한 사용자",
       "conversationsValue": "월 WhatsApp 대화 {max}건",
       "conversationsUnlimited": "무제한 WhatsApp 대화",
       "aiConversationsValue": "월 AI 대화 {max}건",
       "aiConversationsUnlimited": "무제한 AI 대화 (공정 사용)",
-      "aiRepliesValue": "대화당 응답 {max}건",
-      "aiRepliesConfigurable": "대화당 응답 수 설정 가능 (기본 {default}건)",
+      "aiRepliesValue": "채팅당 최대 AI 응답 {max}개",
+      "aiRepliesConfigurable": "채팅당 AI 응답 수 설정 가능(기본 {default}개)",
       "fairUseNote": "Business에서는 공정 사용 정책에 따라 AI 대화가 무제한입니다.",
       "seeAllDetails": "모든 세부 정보 보기",
       "comparisonTitle": "플랜 비교",
@@ -85,14 +84,18 @@
         "whatsappConversations": "월 WhatsApp 대화",
         "aiConversations": "월 AI 대화",
         "aiReplies": "대화당 응답 수",
-        "trial": "무료 체험 일수"
+        "trial": "무료 체험",
+        "monthlyPrice": "월 요금",
+        "annualPrice": "연간 요금",
+        "annualSavings": "연간 절약",
+        "extraSeat": "추가 좌석"
       },
       "faq": {
         "title": "자주 묻는 질문",
         "q1": "Chatteo는 어떤 요금제를 제공하며 언제든 변경할 수 있나요?",
         "a1": "Chatteo는 Free(영원히 무료), Starter, Pro, Business 4가지 요금제를 제공합니다. 필요할 때 언제든 변경할 수 있으며 포함된 모듈과 한도가 선택한 요금제에 맞게 조정됩니다.",
         "q2": "무료 체험에 신용카드가 필요한가요?",
-        "a2": "아니요. Free 요금제는 영원히 무료이며 카드나 체험이 필요 없습니다. 유료 요금제는 Starter 15일, Pro 및 Business 20일 무료 체험이 제공되며 신용카드 없이 언제든 취소할 수 있습니다.",
+        "a2": "아니요. Free 요금제는 영원히 무료이며 카드나 체험이 필요 없습니다. 유료 요금제는 Starter 15일, Pro 및 Business 20일 무료 체험이 제공되며 신용카드가 필요 없습니다. 체험 종료 시 자동 청구는 없으며 계속 사용하려면 유료 요금제를 활성화해야 합니다. 언제든지 취소할 수 있습니다.",
         "q3": "AI 대화란 무엇인가요?",
         "a3": "해당 월 동안 AI가 고객에게 최소 한 번 응답한 서로 다른 대화입니다. 플랜에 포함된 WhatsApp 대화와는 별도로 계산됩니다.",
         "q4": "Business의 공정 사용은 무슨 뜻인가요?",
@@ -100,18 +103,52 @@
         "q5": "자체 AI 키(BYOK)를 사용할 수 있나요?",
         "a5": "BYOK는 Business 요금제에서만 사용할 수 있습니다. Free, Starter, Pro에서는 자체 키를 설정할 필요 없이 Chatteo AI가 요금제에 포함됩니다.",
         "q6": "연간 결제는 어떻게 하나요?",
-        "a6": "연간 결제 시 11개월분을 결제하고 12번째 달은 무료입니다: Starter $990.000/년, Pro $1.650.000/년, Business $2.739.000/년(사용자 2명 포함, 추가 사용자 $759.000/년). 결제 시 월간 또는 연간을 선택할 수 있습니다."
+        "a6": "연간 결제 시 11개월분을 결제하고 12번째 달은 무료입니다. 오늘 12개월분 연간 총액이 청구되며 취소할 때까지 매년 갱신됩니다. Starter $990.000/년, Pro $1.650.000/년, Business $2.739.000/년(사용자 2명 포함, 추가 사용자 $69.000/월 또는 $759.000/년, 11개월+1개월 무료, 연간 $69.000 절약). (1개월 무료) 혜택은 플랜 기본 가격과 Business 연간 추가 좌석에 적용됩니다. 결제 시 월간 또는 연간을 선택할 수 있습니다.",
+        "footerNote": "결제나 청구에 대해 궁금한 점이 있나요?",
+        "contactEmail": "jonathan.udem@gmail.com",
+        "q7": "가격에 부가세가 포함되나요?",
+        "a7": "아니요. Chatteo는 콜롬비아 조세법 제476조 제21호에 따라 부가가치세가 면제되는 클라우드 컴퓨팅(SaaS) 서비스이므로 COP 가격에는 부가세가 포함되지 않으며 청구되지 않습니다. 관련 법규가 변경되면 이 정보와 서비스 약관을 업데이트합니다."
       },
-      "cta": "무료 체험 시작",
       "featured": "가장 인기",
       "freePrice": "무료",
       "freeForever": "영원히 무료",
-      "businessMonthlyNote": "{included}명 사용자 포함 · 추가 사용자 {extra}/월",
-      "businessYearlyNote": "{price}/년 {included}명 사용자 포함 · 추가 {extra}/년 (1개월 무료)",
-      "seatsIncludedWithExtra": "{included}명 사용자 포함 · 추가 {extra}/월",
-      "byokIncluded": "자체 AI 키(BYOK)",
-      "byokBusinessOnly": "BYOK(자체 AI 키)는 Business 요금제에서만 사용할 수 있습니다.",
-      "seatsValueOne": "팀 사용자 1명"
+      "byokIncluded": "자체 AI 키 사용(선택)",
+      "byokBusinessOnly": "자체 AI 키(선택)는 Business 플랜에서만 사용할 수 있으며, 다른 플랜에는 Chatteo AI가 포함됩니다.",
+      "seatsValueOne": "팀 사용자 1명",
+      "yearlyEquivalent": "월 {monthly} 상당 · 연간 {savings} 절약",
+      "yearlyCta": "연간 플랜 선택",
+      "businessSeatNote": "{included}명 사용자 포함 · 추가 사용자 {monthly}/월 또는 {yearly}/년 (연간 {savings} 절약)",
+      "freeCta": "무료 계정 만들기",
+      "trialCta": "{days}일 무료 체험 시작",
+      "ctaAria": "{action} — {plan} 플랜",
+      "includesTitle": "포함 항목",
+      "comparisonModulesTitle": "모듈",
+      "comparisonRegionLabel": "플랜 비교",
+      "planColumnLabel": "플랜",
+      "scrollHint": "옆으로 밀어 비교하세요 →",
+      "reassurance": "체험 기간 신용카드 불필요 · 언제든 해지 가능 · COP 결제는 Wompi로 안전하게",
+      "taxNote": "가격은 COP 기준 · 부가세 미적용(부가세 제외 서비스)",
+      "aiConversationHelp": "AI 대화란 무엇인가요?",
+      "seatsIncluded": "{included}명 사용자 포함",
+      "notApplicable": "해당 없음",
+      "trialNotApplicable": "해당 없음(영원히 무료)",
+      "monthlyPriceValue": "{price}/월",
+      "annualPriceValue": "연 {price} (1개월 무료)",
+      "annualSavingsValue": "연간 {savings} 절약",
+      "extraSeatValue": "{monthly}/월 또는 {yearly}/년",
+      "audience": {
+        "free": "받은편지함과 AI를 써보는 분",
+        "starter": "WhatsApp으로 결제를 받는 1~2명",
+        "pro": "예약과 결제를 처리하는 최대 5명 팀",
+        "business": "DIAN, 문서, 큰 팀이 필요한 비즈니스"
+      },
+      "flow": {
+        "title": "WhatsApp에서 이렇게 작동합니다",
+        "step1": "WhatsApp 메시지",
+        "step2": "AI가 비즈니스 정보로 응답",
+        "step3": "채팅에서 결제 링크 전송",
+        "step4": "Wompi가 결제를 확인"
+      }
     },
     "modules": {
       "crm_ai": "대화형 AI CRM",
@@ -125,7 +162,7 @@
       "rights": "© {year} Chatteo. 모든 권리 보유.",
       "pricing": "가격",
       "login": "로그인",
-      "signup": "계정 만들기"
+      "signup": "무료로 시작"
     },
     "howItWorks": {
       "title": "대화부터 결제까지 세 단계",
@@ -250,7 +287,7 @@
         },
         "payments": {
           "title": "결제, 구독 및 체험",
-          "body": "플랜과 가격은 /pricing에 게시되며 Wompi를 통해 콜롬비아 페소(COP)로 청구됩니다. 가격 페이지에 다른 안내가 없는 한 가입 시 15일 무료 체험이 포함됩니다. 구독은 취소할 때까지 선택한 플랜에 따라 갱신됩니다. 비즈니스가 자체 고객에게 하는 결제는 비즈니스가 연결한 Wompi 계정을 사용하며 그 책임은 비즈니스에 있습니다."
+          "body": "플랜과 가격은 /pricing에 게시되며 Wompi를 통해 콜롬비아 페소(COP)로 청구됩니다. Chatteo는 콜롬비아 조세법 제476조 제21호에 따라 부가가치세가 면제되는 클라우드 컴퓨팅(SaaS) 서비스이므로 가격은 COP 기준이며 부가세가 적용되지 않습니다. 관련 법규가 변경되면 이 정보와 적용 약관을 업데이트합니다. Free 플랜은 영원히 무료입니다. 유료 플랜은 신용카드 없이 Starter 15일, Pro 및 Business 20일 무료 체험이 포함됩니다. 체험 종료 시 자동 청구는 없으며 계속 사용하려면 유료 플랜을 활성화해야 합니다. 월간 플랜은 매월 갱신됩니다. 연간 플랜은 오늘 12개월분 연간 총액을 청구하고(11개월 결제 + 12번째 달 무료) 취소할 때까지 매년 갱신됩니다. Business의 추가 좌석은 별도의 월간 또는 연간 가격이 있으며(연간 옵션 시 1개월 무료 포함), 언제든 취소할 수 있고 취소 시 다음 갱신이 중단되며 이미 결제한 기간이 끝날 때까지 이용할 수 있습니다. 비즈니스가 자체 고객에게 하는 결제는 비즈니스가 연결한 Wompi 계정을 사용하며 그 책임은 비즈니스에 있습니다."
         },
         "cancellation": {
           "title": "취소",

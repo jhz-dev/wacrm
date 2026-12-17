@@ -235,19 +235,20 @@ export function BillingSubscriptionCard({
                 {t("settings.seatsPurchased", { seats: purchasedSeats })}
               </p>
               <p className="text-xs text-muted-foreground">
-                {t("settings.seatsIncludedNote", { included: includedSeats })}
                 {billingInterval === "yearly" &&
                 hybridPlan?.extraSeatPriceCopYearly != null
-                  ? ` · ${t("settings.businessSeatsNoteYearly", {
+                  ? t("settings.businessSeatsNoteYearly", {
                       included: includedSeats,
                       extra: formatCop(hybridPlan.extraSeatPriceCopYearly),
-                    })}`
+                    })
                   : hybridPlan?.extraSeatPriceCopMonthly != null
-                    ? ` · ${t("settings.businessSeatsNote", {
+                    ? t("settings.businessSeatsNote", {
                         included: includedSeats,
                         extra: formatCop(hybridPlan.extraSeatPriceCopMonthly),
-                      })}`
-                    : ""}
+                      })
+                    : t("settings.seatsIncludedNote", {
+                        included: includedSeats,
+                      })}
               </p>
               {canChangeSeats ? (
                 <Button
