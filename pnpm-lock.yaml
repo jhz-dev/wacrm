@@ -297,6 +297,9 @@ importers:
       '@chatteo/emails':
         specifier: workspace:*
         version: link:../../packages/emails
+      '@chatteo/feature-flags':
+        specifier: workspace:*
+        version: link:../../libs/feature-flags
       '@dagrejs/dagre':
         specifier: ^3.1.3
         version: 3.1.3
@@ -417,6 +420,15 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
 
   libs/billing-catalog: {}
+
+  libs/feature-flags:
+    devDependencies:
+      typescript:
+        specifier: ^6
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
 
   packages/emails:
     dependencies:

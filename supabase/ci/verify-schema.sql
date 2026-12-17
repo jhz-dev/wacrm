@@ -2312,6 +2312,273 @@ BEGIN
     END IF;
   END;
 
+  -- 112: feature flags + entitlements (six private tables, RPCs, seed).
+  DECLARE
+    v_ff_tbl text;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.features',
+        'public.plan_features',
+        'public.account_feature_overrides',
+        'public.feature_flags',
+        'public.feature_flag_rules',
+        'public.feature_flag_audit'
+      ]) AS t(name)
+      WHERE to_regclass(t.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a feature-flags table is missing — migration 112 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'features'
+        AND column_name IN ('key', 'name', 'description', 'kind', 'created_at', 'updated_at')
+    ) <> 6 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'plan_features'
+        AND column_name IN ('plan_id', 'feature_key', 'enabled', 'limit_value', 'created_at', 'updated_at')
+    ) <> 6 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'account_feature_overrides'
+        AND column_name IN (
+          'id', 'account_id', 'feature_key', 'enabled', 'limit_value',
+          'reason', 'expires_at', 'granted_by', 'created_at', 'updated_at'
+        )
+    ) <> 10 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'feature_flags'
+        AND column_name IN (
+          'key', 'name', 'description', 'default_enabled', 'status',
+          'created_at', 'updated_at', 'updated_by'
+        )
+    ) <> 8 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'feature_flag_rules'
+        AND column_name IN (
+          'id', 'flag_key', 'priority', 'subject_type', 'subject_id',
+          'enabled', 'rollout_percentage', 'starts_at', 'ends_at',
+          'created_at', 'updated_at'
+        )
+    ) <> 11 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'feature_flag_audit'
+        AND column_name IN (
+          'id', 'entity', 'entity_key', 'action', 'actor_user_id',
+          'before', 'after', 'created_at'
+        )
+    ) <> 8 THEN
+      RAISE EXCEPTION 'feature-flags columns are missing — migration 112 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM pg_constraint
+      WHERE conname IN (
+        'features_kind_check',
+        'feature_flags_status_check',
+        'feature_flag_rules_subject_type_check',
+        'feature_flag_rules_rollout_percentage_check',
+        'feature_flag_rules_subject_coherence_check',
+        'feature_flag_audit_entity_check',
+        'feature_flag_audit_action_check',
+        'account_feature_overrides_account_feature_key'
+      )
+    ) <> 8 THEN
+      RAISE EXCEPTION 'feature-flags constraints are missing — migration 112 did not apply';
+    END IF;
+
+    IF to_regclass('public.idx_account_feature_overrides_account') IS NULL
+       OR to_regclass('public.idx_feature_flag_rules_flag_key') IS NULL THEN
+      RAISE EXCEPTION 'feature-flags indexes are missing — migration 112 did not apply';
+    END IF;
+
+    FOREACH v_ff_tbl IN ARRAY ARRAY[
+      'features', 'plan_features', 'account_feature_overrides',
+      'feature_flags', 'feature_flag_rules', 'feature_flag_audit'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_ff_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 112 did not apply', v_ff_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_ff_tbl
+      ) THEN
+        RAISE EXCEPTION '% has client policies — migration 112 must keep it server-only', v_ff_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_ff_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_ff_tbl), 'INSERT')
+         OR has_table_privilege('anon', format('public.%I', v_ff_tbl), 'UPDATE')
+         OR has_table_privilege('anon', format('public.%I', v_ff_tbl), 'DELETE')
+         OR has_table_privilege('authenticated', format('public.%I', v_ff_tbl), 'SELECT')
+         OR has_table_privilege('authenticated', format('public.%I', v_ff_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_ff_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_ff_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'anon/authenticated have privileges on % — migration 112 grants are wrong', v_ff_tbl;
+      END IF;
+      IF NOT has_table_privilege('service_role', format('public.%I', v_ff_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_ff_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_ff_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_ff_tbl), 'DELETE') THEN
+        RAISE EXCEPTION 'service_role lacks privileges on % — migration 112 grants are wrong', v_ff_tbl;
+      END IF;
+    END LOOP;
+
+    FOREACH v_ff_tbl IN ARRAY ARRAY[
+      'features', 'plan_features', 'account_feature_overrides',
+      'feature_flags', 'feature_flag_rules'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'set_updated_at'
+          AND tgrelid = format('public.%I', v_ff_tbl)::regclass
+      ) THEN
+        RAISE EXCEPTION 'updated_at trigger is missing on % — migration 112 did not apply', v_ff_tbl;
+      END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc
+      WHERE oid = 'public.feature_flag_audit_trigger()'::regprocedure
+        AND prosecdef
+        AND EXISTS (
+          SELECT 1 FROM unnest(coalesce(proconfig, ARRAY[]::text[])) s
+          WHERE s ILIKE 'search_path=%public%'
+        )
+    ) THEN
+      RAISE EXCEPTION 'feature_flag_audit_trigger is missing or not hardened — migration 112 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(DISTINCT tgrelid) FROM pg_trigger
+      WHERE tgname = 'feature_flag_audit'
+        AND tgrelid IN (
+          'public.feature_flags'::regclass,
+          'public.feature_flag_rules'::regclass,
+          'public.plan_features'::regclass,
+          'public.account_feature_overrides'::regclass
+        )
+    ) <> 4 THEN
+      RAISE EXCEPTION 'feature-flag audit triggers are missing — migration 112 did not apply';
+    END IF;
+
+    IF to_regprocedure('public.account_has_feature(uuid,text)') IS NULL
+       OR to_regprocedure('public.account_has_module(uuid,text)') IS NULL THEN
+      RAISE EXCEPTION 'feature-flags RPCs are missing — migration 112 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc
+      WHERE oid = 'public.account_has_feature(uuid,text)'::regprocedure
+        AND prosecdef AND provolatile = 's'
+        AND EXISTS (
+          SELECT 1 FROM unnest(coalesce(proconfig, ARRAY[]::text[])) s
+          WHERE s ILIKE 'search_path=%public%'
+        )
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_proc
+      WHERE oid = 'public.account_has_module(uuid,text)'::regprocedure
+        AND prosecdef AND provolatile = 's'
+        AND EXISTS (
+          SELECT 1 FROM unnest(coalesce(proconfig, ARRAY[]::text[])) s
+          WHERE s ILIKE 'search_path=%public%'
+        )
+    ) THEN
+      RAISE EXCEPTION 'feature-flags RPCs are not STABLE SECURITY DEFINER with search_path — migration 112 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.account_has_feature(uuid,text)'::regprocedure)
+         NOT ILIKE '%account_feature_overrides%'
+       OR pg_get_functiondef('public.account_has_feature(uuid,text)'::regprocedure)
+         NOT ILIKE '%plan_features%'
+       OR pg_get_functiondef('public.account_has_feature(uuid,text)'::regprocedure)
+         NOT ILIKE '%expires_at%'
+       OR pg_get_functiondef('public.account_has_feature(uuid,text)'::regprocedure)
+         NOT ILIKE '%trial_ends_at%'
+       OR pg_get_functiondef('public.account_has_module(uuid,text)'::regprocedure)
+         NOT ILIKE '%account_has_feature%' THEN
+      RAISE EXCEPTION 'feature-flags RPC bodies are incomplete — migration 112 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.account_has_feature(uuid,text)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.account_has_feature(uuid,text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.account_has_feature(uuid,text)', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.account_has_module(uuid,text)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.account_has_module(uuid,text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.account_has_module(uuid,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'feature-flags RPC grants are wrong — migration 112 did not apply';
+    END IF;
+
+    IF pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%account_feature_overrides%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%seat_limit_reached%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%lead_qualifications%' THEN
+      RAISE EXCEPTION 'redeem_invitation guard is missing account_feature_overrides or prior guards — migration 112 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM (VALUES
+        ('crm_ai', 'module'),
+        ('collections', 'module'),
+        ('scheduling', 'module'),
+        ('dian', 'module'),
+        ('parser', 'module'),
+        ('payments.wompi_byoa', 'capability'),
+        ('payments.bank_transfer', 'capability'),
+        ('payments.receipt_review', 'capability')
+      ) AS expected(key, kind)
+      LEFT JOIN public.features f ON f.key = expected.key
+      WHERE f.key IS NULL OR f.kind IS DISTINCT FROM expected.kind
+    ) THEN
+      RAISE EXCEPTION 'feature seed is incomplete — migration 112 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM public.plans p
+      CROSS JOIN public.features f
+      LEFT JOIN public.plan_features pf
+        ON pf.plan_id = p.id AND pf.feature_key = f.key
+      WHERE pf.plan_id IS NULL
+         OR (f.kind = 'module' AND pf.enabled IS DISTINCT FROM (f.key = ANY (p.modules)))
+         OR (
+           f.kind = 'capability' AND f.key LIKE 'payments.%'
+           AND pf.enabled IS DISTINCT FROM (p.id IN ('starter', 'pro', 'business'))
+         )
+    ) THEN
+      RAISE EXCEPTION 'plan_features seed matrix is incomplete — migration 112 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM (VALUES
+        ('scheduling_enabled', true),
+        ('scheduling_google_sync_enabled', false),
+        ('scheduling_deposits_enabled', true),
+        ('parser_enabled', true),
+        ('dian_enabled', true),
+        ('dian_email_enabled', false),
+        ('single_session_enforced', true),
+        ('conversation_send_enforcement', true),
+        ('ai_quota_enforcement', true),
+        ('ai_breaker_enabled', true),
+        ('ai_addon_packs_enabled', true)
+      ) AS expected(key, default_enabled)
+      LEFT JOIN public.feature_flags f ON f.key = expected.key
+      WHERE f.key IS NULL
+         OR f.status <> 'active'
+         OR f.default_enabled IS DISTINCT FROM expected.default_enabled
+    ) THEN
+      RAISE EXCEPTION 'feature_flags seed values are wrong — migration 112 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

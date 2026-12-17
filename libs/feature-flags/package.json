@@ -1,0 +1,19 @@
+{
+  "name": "@chatteo/feature-flags",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure feature-flag registry and deterministic evaluator shared by Chatteo apps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^6",
+    "vitest": "^5.1.2"
+  }
+}
