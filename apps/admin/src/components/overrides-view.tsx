@@ -2,10 +2,10 @@ import Link from 'next/link';
 import type { OverridesData } from '@/lib/admin/queries';
 import type { OverrideRow } from '@/lib/admin/types';
 import {
-  ROLE_LABELS,
   canManageAccountOverrides,
   type PlatformAdminRole,
 } from '@/lib/auth/roles';
+import { ConfirmButton } from './confirm-button';
 import { PageAlerts } from './page-alerts';
 import {
   badgeClass,
@@ -75,9 +75,12 @@ function OverrideRowView({
         <td className={tdClass}>
           <form method="post" action="/api/overrides/delete">
             <input type="hidden" name="override_id" value={override.id} />
-            <button type="submit" className={dangerButtonClass}>
+            <ConfirmButton
+              className={dangerButtonClass}
+              message="Delete this account feature override? The account falls back to its plan entitlement."
+            >
               Delete override
-            </button>
+            </ConfirmButton>
           </form>
         </td>
       ) : null}
@@ -95,7 +98,6 @@ export interface OverridesViewProps {
 
 export function OverridesView({
   role,
-  email,
   data,
   notice,
   error,
@@ -109,8 +111,8 @@ export function OverridesView({
           <div>
             <h1 className={pageTitleClass}>Account feature overrides</h1>
             <p className={pageLeadClass}>
-              {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Override plan
-              entitlements for a single account. Every change is audited.
+              Override plan entitlements for a single account. Every change is
+              audited.
             </p>
           </div>
           <Link href="/flags" className={secondaryButtonClass}>

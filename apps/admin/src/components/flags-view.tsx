@@ -1,11 +1,7 @@
 import Link from 'next/link';
 import type { FlagsListData } from '@/lib/admin/queries';
 import type { FeatureFlagRow } from '@/lib/admin/types';
-import {
-  ROLE_LABELS,
-  canEditFlags,
-  type PlatformAdminRole,
-} from '@/lib/auth/roles';
+import { canEditFlags, type PlatformAdminRole } from '@/lib/auth/roles';
 import { PageAlerts } from './page-alerts';
 import {
   badgeClass,
@@ -73,7 +69,6 @@ export interface FlagsViewProps {
 
 export function FlagsView({
   role,
-  email,
   data,
   statusFilter,
   query,
@@ -95,9 +90,8 @@ export function FlagsView({
           <div>
             <h1 className={pageTitleClass}>Feature flags</h1>
             <p className={pageLeadClass}>
-              {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Review flag
-              defaults and status, then open a flag to manage its targeting
-              rules. Every change is audited.
+              Review flag defaults and status, then open a flag to manage its
+              targeting rules. Every change is audited.
             </p>
           </div>
           <Link href="/overrides" className={secondaryButtonClass}>

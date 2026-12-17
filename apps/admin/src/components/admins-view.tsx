@@ -7,6 +7,7 @@ import {
 } from '@/lib/auth/roles';
 import { isLastSuperadmin } from '@/lib/admin/last-superadmin';
 import type { PlatformAdminWithEmail } from '@/lib/admin/types';
+import { ConfirmButton } from './confirm-button';
 import { PageAlerts } from './page-alerts';
 import {
   badgeClass,
@@ -45,7 +46,6 @@ export interface AdminsViewProps {
 
 export function AdminsView({
   role,
-  email,
   admins,
   superadminCount,
   notice,
@@ -58,8 +58,7 @@ export function AdminsView({
       <header>
         <h1 className={pageTitleClass}>Platform admins</h1>
         <p className={pageLeadClass}>
-          {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Platform admins are
-          Supabase Auth users allow-listed in{' '}
+          Platform admins are Supabase Auth users allow-listed in{' '}
           <code className={inlineCodeClass}>platform_admins</code>. Tenant roles
           never grant admin access.
         </p>
@@ -198,12 +197,12 @@ export function AdminsView({
                                   name="user_id"
                                   value={admin.user_id}
                                 />
-                                <button
-                                  type="submit"
+                                <ConfirmButton
                                   className={dangerButtonClass}
+                                  message="Remove this platform admin? They will lose access to the admin console."
                                 >
                                   Remove admin
-                                </button>
+                                </ConfirmButton>
                               </form>
                             </div>
                           )}

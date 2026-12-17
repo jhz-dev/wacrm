@@ -9,7 +9,7 @@ import {
   formatAuditJson,
   shortId,
 } from '@/lib/admin/audit-format';
-import { ROLE_LABELS, type PlatformAdminRole } from '@/lib/auth/roles';
+import type { PlatformAdminRole } from '@/lib/auth/roles';
 import {
   badgeClass,
   codePanelClass,
@@ -110,8 +110,6 @@ export interface AuditViewProps {
 }
 
 export function AuditView({
-  role,
-  email,
   adminAudit,
   featureFlagAudit,
   source = 'admin',
@@ -121,8 +119,8 @@ export function AuditView({
       <header>
         <h1 className={pageTitleClass}>Audit</h1>
         <p className={pageLeadClass}>
-          {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Read-only audit
-          trail, newest first. No secrets are stored or displayed here.
+          Read-only audit trail, newest first. No secrets are stored or
+          displayed here.
         </p>
       </header>
 

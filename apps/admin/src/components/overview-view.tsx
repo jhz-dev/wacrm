@@ -6,11 +6,7 @@ import {
   formatAuditEntity,
   shortId,
 } from '@/lib/admin/audit-format';
-import {
-  ROLE_DESCRIPTIONS,
-  ROLE_LABELS,
-  type PlatformAdminRole,
-} from '@/lib/auth/roles';
+import type { PlatformAdminRole } from '@/lib/auth/roles';
 import {
   badgeClass,
   cardClass,
@@ -62,8 +58,6 @@ function CountValue({ value, suffix }: { value: number; suffix?: string }) {
 }
 
 export function OverviewView({
-  email,
-  role,
   data,
 }: {
   email: string | null;
@@ -77,8 +71,8 @@ export function OverviewView({
       <header>
         <h1 className={pageTitleClass}>Overview</h1>
         <p className={pageLeadClass}>
-          {email ?? 'Unknown user'} · {ROLE_LABELS[role]} —{' '}
-          {ROLE_DESCRIPTIONS[role]}
+          Operational snapshot of feature flags, overrides, admins and the
+          latest changes.
         </p>
       </header>
 

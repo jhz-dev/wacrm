@@ -3,11 +3,11 @@ import type { FlagDetailData } from '@/lib/admin/queries';
 import type { RuleRow } from '@/lib/admin/types';
 import {
   RULE_SUBJECT_TYPES,
-  ROLE_LABELS,
   canEditFlags,
   canManageRuleSubject,
   type PlatformAdminRole,
 } from '@/lib/auth/roles';
+import { ConfirmButton } from './confirm-button';
 import { PageAlerts } from './page-alerts';
 import {
   backLinkClass,
@@ -70,9 +70,12 @@ function RuleItem({ rule, canDelete }: { rule: RuleRow; canDelete: boolean }) {
         <form method="post" action="/api/flags/rules/delete">
           <input type="hidden" name="rule_id" value={rule.id} />
           <input type="hidden" name="flag_key" value={rule.flag_key} />
-          <button type="submit" className={dangerButtonClass}>
+          <ConfirmButton
+            className={dangerButtonClass}
+            message="Delete this targeting rule? This cannot be undone."
+          >
             Delete rule
-          </button>
+          </ConfirmButton>
         </form>
       ) : null}
     </li>
@@ -89,7 +92,6 @@ export interface FlagDetailViewProps {
 
 export function FlagDetailView({
   role,
-  email,
   data,
   notice,
   error,
@@ -142,8 +144,7 @@ export function FlagDetailView({
           </div>
         </div>
         <p className="text-muted-foreground mt-2 text-xs">
-          Updated <span className="font-mono">{flag.updated_at}</span> ·{' '}
-          {email ?? 'Unknown user'} · {ROLE_LABELS[role]}
+          Updated <span className="font-mono">{flag.updated_at}</span>
         </p>
       </header>
 
