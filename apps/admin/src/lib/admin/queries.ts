@@ -31,57 +31,129 @@ function rows<T>(data: unknown): T[] {
 }
 
 // ============================================================
-// Flags page
+// Flags list page
 // ============================================================
-export interface FlagsData {
+export interface FlagsListData {
   flags: FeatureFlagRow[];
-  rules: RuleRow[];
-  overrides: OverrideRow[];
-  features: FeatureRow[];
-  plans: PlanRow[];
+  ruleCounts: Record<string, number>;
 }
 
-export async function loadFlagsData(): Promise<QueryResult<FlagsData>> {
+export async function loadFlagsListData(): Promise<QueryResult<FlagsListData>> {
   try {
     const admin = supabaseAdmin();
-    const [flagsRes, rulesRes, overridesRes, featuresRes, plansRes] =
-      await Promise.all([
-        admin
-          .from('feature_flags')
-          .select('*')
-          .order('key', { ascending: true }),
-        admin
-          .from('feature_flag_rules')
-          .select('*')
-          .order('flag_key', { ascending: true })
-          .order('priority', { ascending: false })
-          .order('created_at', { ascending: false }),
-        admin
-          .from('account_feature_overrides')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(200),
-        admin
-          .from('features')
-          .select('key, name, description, kind')
-          .order('key', { ascending: true }),
-        admin.from('plans').select('id, name').order('id', { ascending: true }),
-      ]);
-    const error =
-      flagsRes.error ??
-      rulesRes.error ??
-      overridesRes.error ??
-      featuresRes.error ??
-      plansRes.error;
+    const [flagsRes, rulesRes] = await Promise.all([
+      admin.from('feature_flags').select('*').order('key', { ascending: true }),
+      admin.from('feature_flag_rules').select('flag_key'),
+    ]);
+    const error = flagsRes.error ?? rulesRes.error;
     if (error) {
-      logQueryFailure('flags', errorCode(error));
+      logQueryFailure('flags-list', errorCode(error));
       return { ok: false, code: errorCode(error) };
+    }
+    const ruleCounts: Record<string, number> = {};
+    for (const row of rows<{ flag_key: string }>(rulesRes.data)) {
+      if (typeof row.flag_key !== 'string') continue;
+      ruleCounts[row.flag_key] = (ruleCounts[row.flag_key] ?? 0) + 1;
     }
     return {
       ok: true,
       data: {
         flags: rows<FeatureFlagRow>(flagsRes.data),
+        ruleCounts,
+      },
+    };
+  } catch (err) {
+    const code = err instanceof Error ? err.name : 'exception';
+    logQueryFailure('flags-list', code);
+    return { ok: false, code };
+  }
+}
+
+// ============================================================
+// Flag detail page
+// ============================================================
+export interface FlagDetailData {
+  flag: FeatureFlagRow;
+  rules: RuleRow[];
+  plans: PlanRow[];
+}
+
+export async function loadFlagDetailData(
+  key: string
+): Promise<QueryResult<FlagDetailData | null>> {
+  try {
+    const normalized = key.trim();
+    if (!normalized || normalized.length > 200) {
+      return { ok: true, data: null };
+    }
+    const admin = supabaseAdmin();
+    const [flagRes, rulesRes, plansRes] = await Promise.all([
+      admin
+        .from('feature_flags')
+        .select('*')
+        .eq('key', normalized)
+        .maybeSingle(),
+      admin
+        .from('feature_flag_rules')
+        .select('*')
+        .eq('flag_key', normalized)
+        .order('priority', { ascending: false })
+        .order('created_at', { ascending: false }),
+      admin.from('plans').select('id, name').order('id', { ascending: true }),
+    ]);
+    const error = flagRes.error ?? rulesRes.error ?? plansRes.error;
+    if (error) {
+      logQueryFailure('flag-detail', errorCode(error));
+      return { ok: false, code: errorCode(error) };
+    }
+    if (!flagRes.data) return { ok: true, data: null };
+    return {
+      ok: true,
+      data: {
+        flag: flagRes.data as FeatureFlagRow,
         rules: rows<RuleRow>(rulesRes.data),
+        plans: rows<PlanRow>(plansRes.data),
+      },
+    };
+  } catch (err) {
+    const code = err instanceof Error ? err.name : 'exception';
+    logQueryFailure('flag-detail', code);
+    return { ok: false, code };
+  }
+}
+
+// ============================================================
+// Account overrides page
+// ============================================================
+export interface OverridesData {
+  overrides: OverrideRow[];
+  features: FeatureRow[];
+  plans: PlanRow[];
+}
+
+export async function loadOverridesData(): Promise<QueryResult<OverridesData>> {
+  try {
+    const admin = supabaseAdmin();
+    const [overridesRes, featuresRes, plansRes] = await Promise.all([
+      admin
+        .from('account_feature_overrides')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200),
+      admin
+        .from('features')
+        .select('key, name, description, kind')
+        .order('key', { ascending: true }),
+      admin.from('plans').select('id, name').order('id', { ascending: true }),
+    ]);
+    const error = overridesRes.error ?? featuresRes.error ?? plansRes.error;
+    if (error) {
+      logQueryFailure('overrides', errorCode(error));
+      return { ok: false, code: errorCode(error) };
+    }
+    return {
+      ok: true,
+      data: {
         overrides: rows<OverrideRow>(overridesRes.data),
         features: rows<FeatureRow>(featuresRes.data),
         plans: rows<PlanRow>(plansRes.data),
@@ -89,7 +161,7 @@ export async function loadFlagsData(): Promise<QueryResult<FlagsData>> {
     };
   } catch (err) {
     const code = err instanceof Error ? err.name : 'exception';
-    logQueryFailure('flags', code);
+    logQueryFailure('overrides', code);
     return { ok: false, code };
   }
 }

@@ -4,10 +4,12 @@ import { useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/browser';
 import {
   buttonClass,
-  cardClass,
+  cardPaddedClass,
+  errorClass,
   inputClass,
   labelClass,
   secondaryButtonClass,
+  warningPanelClass,
 } from './styles';
 
 export type LoginReason = 'not_admin' | 'unavailable' | null;
@@ -43,26 +45,26 @@ export function LoginForm({ reason }: { reason: LoginReason }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+    <main className="bg-background flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <p className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
-            Chatteo
+          <p className="text-foreground inline-flex items-baseline gap-2 text-base font-semibold tracking-tight">
+            <span>Chatteo</span>
+            <span className="border-border bg-card-2 text-muted-foreground rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase">
+              Admin
+            </span>
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight">
             Admin sign in
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="text-muted-foreground mt-2 text-sm leading-6">
             Sign in with your Chatteo email and password. Tenant roles do not
             grant admin access.
           </p>
         </div>
 
         {reason === 'not_admin' ? (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
-          >
+          <div role="alert" className={`mb-4 ${warningPanelClass}`}>
             <p>
               This account is signed in, but it is not a platform admin. Only
               platform admins can access this app.
@@ -76,16 +78,13 @@ export function LoginForm({ reason }: { reason: LoginReason }) {
         ) : null}
 
         {reason === 'unavailable' ? (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900"
-          >
+          <div role="alert" className={`mb-4 ${errorClass}`}>
             Admin authorization is temporarily unavailable. Try again in a
             moment.
           </div>
         ) : null}
 
-        <div className={cardClass}>
+        <div className={cardPaddedClass}>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div>
               <label htmlFor="admin-email" className={labelClass}>
@@ -118,11 +117,19 @@ export function LoginForm({ reason }: { reason: LoginReason }) {
               />
             </div>
             {error ? (
-              <p role="alert" className="text-sm text-red-700">
+              <p
+                role="alert"
+                className="text-status-critical text-sm font-medium"
+              >
                 {error}
               </p>
             ) : null}
-            <button type="submit" className={buttonClass} disabled={loading}>
+            <button
+              type="submit"
+              className={buttonClass}
+              disabled={loading}
+              aria-busy={loading}
+            >
               {loading ? 'Signing in…' : 'Sign in'}
             </button>
           </form>

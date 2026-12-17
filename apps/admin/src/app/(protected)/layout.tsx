@@ -9,9 +9,13 @@ export default async function ProtectedLayout({
 }) {
   const admin = await requireAdminPage();
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="bg-background text-foreground min-h-screen lg:flex">
       <AdminNavClient email={admin.email} role={admin.role} />
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">{children}</main>
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+          {children}
+        </div>
+      </main>
     </div>
   );
 }

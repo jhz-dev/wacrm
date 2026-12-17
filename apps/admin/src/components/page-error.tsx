@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import {
   buttonClass,
-  cardClass,
+  cardPaddedClass,
   pageLeadClass,
   pageTitleClass,
 } from './styles';
@@ -9,18 +9,22 @@ import {
 export function PageError({
   title,
   message,
+  backHref = '/',
+  backLabel = 'Back to overview',
 }: {
   title: string;
   message: string;
+  backHref?: string;
+  backLabel?: string;
 }) {
   return (
     <div className="mx-auto max-w-xl">
-      <div className={cardClass} role="alert">
+      <div className={cardPaddedClass} role="alert">
         <h1 className={pageTitleClass}>{title}</h1>
         <p className={pageLeadClass}>{message}</p>
-        <p className="mt-4">
-          <Link href="/" className={buttonClass}>
-            Back to overview
+        <p className="mt-5">
+          <Link href={backHref} className={buttonClass}>
+            {backLabel}
           </Link>
         </p>
       </div>

@@ -5,7 +5,7 @@ import { runAdminFormAction } from '@/lib/http/admin-route';
 
 export async function POST(request: Request): Promise<NextResponse> {
   return runAdminFormAction(request, {
-    path: '/flags',
+    path: '/overrides',
     authorize: (actor) => canManageAccountOverrides(actor.role),
     execute: (actor, form) => upsertOverrideAction(actor, form),
   });
