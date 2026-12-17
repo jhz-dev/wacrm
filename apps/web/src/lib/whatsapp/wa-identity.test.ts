@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildWhatsAppContactUrl,
   contactHandle,
   hasUsableIdentity,
   identityDisplayName,
@@ -234,6 +235,29 @@ describe('resolveContactSendTarget', () => {
     expect(
       resolveContactSendTarget({ phone: '', wa_user_id: 'garbage' })
     ).toBeNull()
+  })
+})
+
+describe('buildWhatsAppContactUrl', () => {
+  it('builds a wa.me link from E.164 and formatted phones', () => {
+    expect(buildWhatsAppContactUrl({ phone: '+573001234567' })).toBe(
+      'https://wa.me/573001234567'
+    )
+    expect(buildWhatsAppContactUrl({ phone: '+1 (555) 123-0000' })).toBe(
+      'https://wa.me/15551230000'
+    )
+    expect(buildWhatsAppContactUrl({ phone: '15551230000' })).toBe(
+      'https://wa.me/15551230000'
+    )
+  })
+
+  it('returns null for contacts without a usable phone', () => {
+    expect(buildWhatsAppContactUrl({ phone: '' })).toBeNull()
+    expect(buildWhatsAppContactUrl({ phone: '   ' })).toBeNull()
+    expect(buildWhatsAppContactUrl({ phone: '123' })).toBeNull()
+    expect(buildWhatsAppContactUrl({})).toBeNull()
+    expect(buildWhatsAppContactUrl(null)).toBeNull()
+    expect(buildWhatsAppContactUrl(undefined)).toBeNull()
   })
 })
 

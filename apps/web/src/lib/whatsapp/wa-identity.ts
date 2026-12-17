@@ -33,6 +33,22 @@ import {
   sanitizePhoneForMeta,
 } from './phone-utils'
 
+/**
+ * External wa.me link for a contact with a phone number.
+ *
+ * Returns null for contacts Meta identified only by BSUID / username
+ * (empty phone) or with a phone too short/malformed to be usable.
+ * Opening this link leaves Chatteo: the conversation is not logged in
+ * the CRM and does not count toward quota or AI usage.
+ */
+export function buildWhatsAppContactUrl(contact: {
+  phone?: string | null
+} | null | undefined): string | null {
+  const digits = sanitizePhoneForMeta(contact?.phone?.trim() ?? '')
+  if (!isValidE164(digits)) return null
+  return `https://wa.me/${digits}`
+}
+
 /** The `contacts[]` entry Meta pairs with an inbound message. */
 export interface WaContactPayload {
   profile?: { name?: string; username?: string }
