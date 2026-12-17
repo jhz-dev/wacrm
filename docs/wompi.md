@@ -44,7 +44,7 @@ WOMPI_BASE_URL=
 ```
 
 Dos overrides opcionales que **no** están en la plantilla (solo existen en el
-código, `src/lib/wompi/client.ts`):
+código, `apps/web/src/lib/wompi/client.ts`):
 
 | Variable | Default | Efecto |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ arranca igual y la pasarela figura como **no configurada**: `GET
 con mensaje en español y el cron corre con `gatewayConfigured:false` (no cobra
 nada). BYOA resuelve la base por el prefijo de la llave pública **de cada
 cuenta** (`pub_prod_` → producción), no por nuestro env — ver `byoaBaseUrl()`
-en `src/app/api/wompi/config/test/route.ts`.
+en `apps/web/src/app/api/wompi/config/test/route.ts`.
 
 ### Reglas duras de la API
 
@@ -87,7 +87,7 @@ Wompi es críptico:
 sha256("<reference><amount_in_cents><currency>[<expiration_time>]<integrity_secret>")
 ```
 
-La calcula `integritySignature()` (`src/lib/wompi/signature.ts`) y viaja en el
+La calcula `integritySignature()` (`apps/web/src/lib/wompi/signature.ts`) y viaja en el
 body de `POST /v1/transactions`. Vector oficial de docs.wompi.co, recomputado
 en local:
 
@@ -112,7 +112,7 @@ resuelve (evento malformado → rechazo). El checksum llega en el body
 tiempo constante y case-insensitive.
 
 Vector oficial (docs "eventos-pagos-a-terceros"), fijado en
-`src/lib/wompi/signature.test.ts`:
+`apps/web/src/lib/wompi/signature.test.ts`:
 
 ```
 properties: transaction.id=04a6e53d-a244-4140-ab9e-48fa541f9fe5,
@@ -145,7 +145,7 @@ browser                            server                          Wompi
    `END_USER_POLICY`, y `PERSONAL_DATA_AUTH`). Sin alguno, `splitAcceptanceTokens()`
    lanza: sin habeas data no se puede cobrar.
 2. **Tokenización**: el browser hace `POST {baseUrl}/tokens/cards` con la llave
-   pública (`src/app/(dashboard)/settings/billing/checkout/page.tsx`). **La
+   pública (`apps/web/src/app/(dashboard)/settings/billing/checkout/page.tsx`). **La
    tarjeta nunca toca nuestro server**; acá llega solo `tok_…`.
 3. **Fuente**: `runCheckout` crea el `payment_source` (`type: 'CARD'`). Estados
    normalizados: `AVAILABLE` → disponible; `CREATED`/`PENDING`/`PROCESSING` →
@@ -165,7 +165,7 @@ Defensa en profundidad: la fuente debe pertenecer al email del perfil que paga
 (`source.customerEmail` vs email del admin), y el monto **siempre** sale de la
 tabla `plans`, nunca del body.
 
-Estados del gateway normalizados por `src/lib/billing/gateway.ts`
+Estados del gateway normalizados por `apps/web/src/lib/billing/gateway.ts`
 (fail-closed: un estado desconocido **nunca** mapea a aprobado):
 
 | Wompi | transacción (`GatewayChargeStatus`) | fuente (`GatewaySourceStatus`) |
@@ -200,8 +200,8 @@ Reglas duras:
 - RLS opera por filas, no por columnas: como el ciphertext no se puede ocultar
   con una política, 066 endureció el SELECT a **admin+** y el invariante vive
   en la capa de API. `getWompiSecrets()` (los secretos descifrados) es
-  server-only — el test estático `src/lib/wompi/byoa-boundary.test.ts` prohíbe
-  importarlo desde `src/app` (salvo route handlers) y `src/components`.
+  server-only — el test estático `apps/web/src/lib/wompi/byoa-boundary.test.ts` prohíbe
+  importarlo desde `apps/web/src/app` (salvo route handlers) y `apps/web/src/components`.
 - Rotar `ENCRYPTION_KEY` huérfana estas filas: el decrypt lanza y el fallo **se
   propaga** (500) antes que cobrar con una clave corrupta.
 
@@ -256,7 +256,7 @@ Detalles que importan al operar:
   07:00–19:00 / sáb 08:00–15:00 `America/Bogota`). Se materializan como
   `automations` + `automation_pending_executions` que drena
   `/api/automations/cron`. Es best-effort: nunca rompe la creación del link
-  (`src/lib/collections/reminders.ts`).
+  (`apps/web/src/lib/collections/reminders.ts`).
 - Los links se crean **sin expiración** y no hay cancelación local (decisión de
   producto pendiente).
 
@@ -283,7 +283,7 @@ aislados (ninguno revierte el pago ya acreditado):
 POST /api/wompi/webhook          maxDuration: 60s
 ```
 
-Orden exacto del handler (`src/app/api/wompi/webhook/route.ts`):
+Orden exacto del handler (`apps/web/src/app/api/wompi/webhook/route.ts`):
 
 1. **Body capped** a 4 MB → `413`.
 2. **JSON** → `400` si no parsea.
@@ -499,8 +499,8 @@ Tener `200` **no** garantiza que el evento se procesó: mirá `processed_at` en
 
 - [docs/billing.md](./billing.md) — modelo de datos, cron y dunning.
 - [docs/runbook-billing.md](./runbook-billing.md) — re-proceso de eventos, links huérfanos, reembolsos.
-- `src/lib/wompi/client.ts` — wrapper REST (endpoints, timeouts, reglas duras).
-- `src/lib/wompi/signature.ts` — las dos firmas, con vectores oficiales en `signature.test.ts`.
-- `src/lib/wompi/reconcile.ts` — rama BYOA del webhook.
-- `src/lib/wompi/byoa-config.ts` — vista segura / secretos server-only.
-- `src/lib/collections/payment-links.ts` — core de creación de links.
+- `apps/web/src/lib/wompi/client.ts` — wrapper REST (endpoints, timeouts, reglas duras).
+- `apps/web/src/lib/wompi/signature.ts` — las dos firmas, con vectores oficiales en `signature.test.ts`.
+- `apps/web/src/lib/wompi/reconcile.ts` — rama BYOA del webhook.
+- `apps/web/src/lib/wompi/byoa-config.ts` — vista segura / secretos server-only.
+- `apps/web/src/lib/collections/payment-links.ts` — core de creación de links.

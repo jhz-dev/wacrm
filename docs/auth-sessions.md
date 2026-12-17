@@ -41,7 +41,7 @@ revoked.
 
 ## Middleware enforcement
 
-`src/middleware.ts` runs after the existing `getUser()` refresh (issue #288).
+`apps/web/src/middleware.ts` runs after the existing `getUser()` refresh (issue #288).
 
 - Only active when `SINGLE_SESSION_ENFORCED=true`. Default is **OFF**.
 - If the user is signed in, the flag is on, and the path is not exempt
@@ -111,11 +111,11 @@ over it; `release_user_session` is available for optional cleanup.
 
 ## Verification
 
-- Static migration checks: `src/lib/auth/single-session-migration.test.ts`.
-- Unit/route tests: `src/lib/auth/single-session.test.ts`,
-  `src/app/api/auth/session/activate/route.test.ts`,
-  `src/app/auth/callback/route.test.ts`, `src/middleware.test.ts`,
-  `src/app/(auth)/login/page.test.tsx`.
+- Static migration checks: `apps/web/src/lib/auth/single-session-migration.test.ts`.
+- Unit/route tests: `apps/web/src/lib/auth/single-session.test.ts`,
+  `apps/web/src/app/api/auth/session/activate/route.test.ts`,
+  `apps/web/src/app/auth/callback/route.test.ts`, `apps/web/src/middleware.test.ts`,
+  `apps/web/src/app/(auth)/login/page.test.tsx`.
 - Local SQL: `supabase db reset --local --no-seed`, then
   `supabase db query --local --file supabase/ci/verify-schema.sql`,
   `supabase/ci/tenant-write-checks.sql` and

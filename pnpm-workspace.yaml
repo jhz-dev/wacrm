@@ -1,6 +1,6 @@
 packages:
-  - mcp-server
-  - landing
+  - apps/*
+  - libs/*
   - packages/*
 
 allowBuilds:
@@ -23,6 +23,15 @@ allowBuilds:
 # Keep the floors at or above the patched version for each advisory.
 # Each `@<range>` key only overrides edges whose declared range
 # satisfies it, so a major bump elsewhere is not dragged along.
+minimumReleaseAgeExclude:
+  - '@turbo/darwin-64@2.11.17'
+  - '@turbo/darwin-arm64@2.11.17'
+  - '@turbo/linux-64@2.11.17'
+  - '@turbo/linux-arm64@2.11.17'
+  - '@turbo/windows-64@2.11.17'
+  - '@turbo/windows-arm64@2.11.17'
+  - turbo@2.11.17
+
 overrides:
   postcss: ^8.5.10
   ip-address: ^10.7.4

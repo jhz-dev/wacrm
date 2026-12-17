@@ -81,7 +81,7 @@ the better pick: [wacrm vs Kommo](https://wacrm.tech/blog/wacrm-vs-kommo?utm_sou
 - **MCP server** — drive your CRM from Claude, Cursor, and other AI
   assistants over the [Model Context Protocol](https://modelcontextprotocol.io).
   Read-only by default, opt-in writes. See [docs/mcp.md](./docs/mcp.md)
-  (server in [`mcp-server/`](./mcp-server)).
+  (server in [`apps/mcp-server/`](./apps/mcp-server)).
 
 ## Why fork this?
 
@@ -110,9 +110,9 @@ in an afternoon and make yours.
 # Fork on GitHub first: https://github.com/ArnasDon/wacrm → Fork
 git clone https://github.com/<your-username>/wacrm.git
 cd wacrm
-npm install
-cp .env.example .env.local   # fill in Supabase + Meta creds (see [Local Development](./docs/local-development.md))
-npm run dev
+pnpm install
+cp .env.example apps/web/.env.local   # fill in Supabase + Meta creds (see [Local Development](./docs/local-development.md))
+pnpm --filter @chatteo/web dev
 ```
 
 Open <http://localhost:3000>. You'll be redirected to `/login` (or
@@ -120,10 +120,11 @@ Open <http://localhost:3000>. You'll be redirected to `/login` (or
 
 The UI ships in English, Korean, Brazilian Portuguese and Spanish — set
 `NEXT_PUBLIC_APP_LOCALE` to `en`, `ko`, `pt` or `es` in `.env.local`
-(catalogues live in `messages/`).
+(catalogues live in `apps/web/messages/`).
 
 For the full local stack (Supabase CLI + Docker, landing, QA mocks) see
-[docs/local-development.md](./docs/local-development.md). Prefer containers?
+[docs/local-development.md](./docs/local-development.md). Monorepo layout and commands:
+[docs/monorepo.md](./docs/monorepo.md). Prefer containers?
 See [docs/docker.md](./docs/docker.md) for the Dockerfile + Docker Compose setup.
 
 ## 🚀 Deploy on Hostinger (recommended)

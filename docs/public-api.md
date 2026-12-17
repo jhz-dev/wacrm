@@ -95,7 +95,7 @@ Requests are limited **per key**: **120 requests per minute**. On a
 > deploy (the common case for a self-hosted fork) is fine as-is. If
 > you scale to multiple instances, swap the limiter for a shared
 > store (Redis/Upstash) — see the note at the top of
-> `src/lib/rate-limit.ts`. The limit is otherwise unenforced across
+> `apps/web/src/lib/rate-limit.ts`. The limit is otherwise unenforced across
 > instances.
 
 ## Endpoints

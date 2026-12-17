@@ -49,3 +49,6 @@ supabase/.branches/
 # demos de QA (videos/casts binarios, nunca al repo)
 demos/
 
+
+# turborepo
+.turbo/

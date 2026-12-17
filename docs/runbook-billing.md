@@ -529,9 +529,9 @@ pasó (probablemente se pagó).
 ### Cambios de precio globales
 
 El precio de runtime vive en la tabla `plans`, pero hay un espejo TypeScript
-(`src/lib/billing/plans.ts`) que `src/lib/billing/plans.test.ts` valida
+(`apps/web/src/lib/billing/plans.ts`) que `apps/web/src/lib/billing/plans.test.ts` valida
 **contra el texto de las migraciones 106 + 111** (la landing tiene su propio
-espejo en `landing/lib/billing/plans.ts`). Un cambio de precios requiere las
+espejo en `apps/landing/lib/billing/plans.ts`). Un cambio de precios requiere las
 tres cosas: migración nueva, `plans.ts` actualizado (app y landing) y el origen
 que parsea el test. No es un arreglo de soporte: es un cambio de código con PR.
 
@@ -903,8 +903,8 @@ migraciones (borra **todo** el stack local).
 - **Catálogo**: anual = 11× mensual (pagás 11 meses, el 12.º gratis):
   Starter $990.000/año, Pro $1.650.000/año, Business $2.739.000/año + asiento
   extra $759.000/año. Mensuales sin cambios. Un cambio de precio requiere
-  migración nueva + espejos `src/lib/billing/plans.ts` y
-  `landing/lib/billing/plans.ts` (no se toca a mano en soporte).
+  migración nueva + espejos `apps/web/src/lib/billing/plans.ts` y
+  `apps/landing/lib/billing/plans.ts` (no se toca a mano en soporte).
 - **Estado del tenant**: `subscriptions.billing_interval` (`monthly` |
   `yearly`) es la autoridad de la próxima renovación. `billing_invoices.
   billing_interval` es el snapshot del ciclo facturado; `checkout_sessions.
@@ -952,6 +952,6 @@ migraciones (borra **todo** el stack local).
 
 - [docs/billing.md](./billing.md) — modelo de datos, estados, cron, dunning.
 - [docs/wompi.md](./wompi.md) — firmas, webhook, BYOA, simulación de eventos.
-- `src/lib/billing/renewals.ts` — la corrida diaria con sus fixes A1/M2/M3/MED-3 comentados.
-- `src/lib/wompi/reconcile.ts` — rama BYOA, efectos post-pago y marcas del runbook.
-- `src/app/api/wompi/webhook/route.ts` — orden real del handler y `TODO(T3B.4)`.
+- `apps/web/src/lib/billing/renewals.ts` — la corrida diaria con sus fixes A1/M2/M3/MED-3 comentados.
+- `apps/web/src/lib/wompi/reconcile.ts` — rama BYOA, efectos post-pago y marcas del runbook.
+- `apps/web/src/app/api/wompi/webhook/route.ts` — orden real del handler y `TODO(T3B.4)`.

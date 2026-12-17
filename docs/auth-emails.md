@@ -133,7 +133,7 @@ Supabase Auth ──POST (signed)──▶ /api/auth/send-email ──▶ @chatt
 ```
 
 - **`packages/emails` (`@chatteo/emails`)**: the 7 templates as React Email components — `signup`, `recovery`, `invite`, `magiclink`, `email_change`, `email_change_current`, `reauthentication` — with `es`/`en` copy. API: `renderAuthEmail({ type, locale, name, url, code })` → `{ subject, html, text }`. Preview locally: `pnpm --filter @chatteo/emails preview` → http://localhost:3100.
-- **`src/app/api/auth/send-email/route.ts`**: verifies the Standard Webhooks signature (`SEND_EMAIL_HOOK_SECRET`) — fail-closed 401 — allowlists `email_action_type`, builds the callback link `/auth/callback?token_hash=&type=&next=`, renders and sends from `Chatteo <auth@chatteo.co>` with `RESEND_API_KEY`.
+- **`apps/web/src/app/api/auth/send-email/route.ts`**: verifies the Standard Webhooks signature (`SEND_EMAIL_HOOK_SECRET`) — fail-closed 401 — allowlists `email_action_type`, builds the callback link `/auth/callback?token_hash=&type=&next=`, renders and sends from `Chatteo <auth@chatteo.co>` with `RESEND_API_KEY`.
 - **Origin of the links**: `NEXT_PUBLIC_SITE_URL`. On Render it must be `https://app.chatteo.co` (not the marketing domain, which has no `/auth/callback`).
 - **Secure Email Change ON**: `email_change` sends **two** emails — `email_change_current` to the current address (`token_hash`) and `email_change` to the new one (`token_hash_new`).
 - **Locale and name** come from `user_metadata.locale` and `user_metadata.full_name`: the signup sends `locale` (and `full_name`), and the profile form syncs `full_name` on save.

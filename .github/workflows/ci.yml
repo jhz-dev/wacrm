@@ -31,6 +31,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
       ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
       META_APP_SECRET: ${{ github.run_id }}-${{ github.run_attempt }}-meta-stub
+      TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -51,21 +52,8 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
-      - name: Typecheck MCP server
-        # `npm ci` here needs a package-lock.json that this package does
-        # not have: mcp-server is a pnpm workspace member and shares the
-        # root lockfile. It never failed before because the job died in
-        # Lint first, which hid this behind the other failure.
-        run: pnpm --filter wacrm-mcp typecheck
-
-      - name: Typecheck landing
-        run: pnpm --filter chatteo-landing typecheck
-
       - name: Test
-        run: pnpm test
-
-      - name: Test landing
-        run: pnpm --filter chatteo-landing test
+        run: pnpm run test
 
       - name: Build
         run: pnpm run build

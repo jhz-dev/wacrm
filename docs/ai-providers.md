@@ -1,7 +1,7 @@
 # AI providers: platform, BYOK and operations
 
 Chatteo supports two credential sources, resolved per account by
-`loadAiConfig` (`src/lib/ai/config.ts`):
+`loadAiConfig` (`apps/web/src/lib/ai/config.ts`):
 
 - **Platform AI (`source: 'platform'`)**: enabled when
   `AI_PLATFORM_ENABLED=true`. Uses the deployment's server-only keys
@@ -90,7 +90,7 @@ settings) and accepting legal exceptions such as CSAM screening. See
 
 ### Circuit breaker and failover
 
-`src/lib/ai/resilience.ts` keeps an in-memory breaker per process
+`apps/web/src/lib/ai/resilience.ts` keeps an in-memory breaker per process
 (provider + host + model + primary/fallback):
 
 - `AI_BREAKER_ENABLED` (default true), `AI_BREAKER_THRESHOLD` (3),
@@ -121,7 +121,7 @@ qualification) with:
 - `cost_usd`, `cost_cop`, `usd_cop_rate` (nullable estimates; null for
   unknown models and legacy rows)
 
-Estimation lives in `src/lib/ai/pricing.ts`:
+Estimation lives in `apps/web/src/lib/ai/pricing.ts`:
 
 - Default rates are USD per 1M tokens: `deepseek/deepseek-v4-flash`
   0.07/0.14, `mistral-small-latest` 0.15/0.60,
@@ -195,7 +195,7 @@ Optional params (query string or JSON body): `limit` default 20 max 50,
 (`{account_id, reason}`), `remaining` and `next_cursor`. Logs contain
 only doc/account ids and error codes — never content or keys. No
 permanent cron is required; repeat manually until `remaining` is 0.
-Existing routes/lookup tests: `src/app/api/ai/knowledge/reindex-all/route.test.ts`.
+Existing routes/lookup tests: `apps/web/src/app/api/ai/knowledge/reindex-all/route.test.ts`.
 
 Rollback: columns are additive and old code ignores them. If rolling
 back to NAN/qwen3-embedding 4096, reindex again with that config after
@@ -255,14 +255,14 @@ an allow-list). On OpenRouter any `author/model` slug works.
 
 | Concern | File |
 | --- | --- |
-| Platform config, host-aware keys, ZDR routing | `src/lib/ai/platform.ts` |
-| Provider adapters + base-URL normalization | `src/lib/ai/providers/` |
-| Circuit breaker | `src/lib/ai/resilience.ts` |
-| Pricing/cost estimation | `src/lib/ai/pricing.ts` |
-| Usage logging | `src/lib/ai/usage.ts` |
-| Load/decrypt account config + embeddings resolution | `src/lib/ai/config.ts` |
-| KB ingest/retrieval + stale detection | `src/lib/ai/knowledge.ts` |
-| Per-account/global reindex routes | `src/app/api/ai/knowledge/{reindex,reindex-all}/route.ts` |
-| Usage API/UI | `src/app/api/ai/usage/route.ts`, `src/components/agents/ai-usage.tsx` |
-| Chatteo preset / defaults | `src/lib/ai/presets.ts`, `src/lib/ai/defaults.ts` |
+| Platform config, host-aware keys, ZDR routing | `apps/web/src/lib/ai/platform.ts` |
+| Provider adapters + base-URL normalization | `apps/web/src/lib/ai/providers/` |
+| Circuit breaker | `apps/web/src/lib/ai/resilience.ts` |
+| Pricing/cost estimation | `apps/web/src/lib/ai/pricing.ts` |
+| Usage logging | `apps/web/src/lib/ai/usage.ts` |
+| Load/decrypt account config + embeddings resolution | `apps/web/src/lib/ai/config.ts` |
+| KB ingest/retrieval + stale detection | `apps/web/src/lib/ai/knowledge.ts` |
+| Per-account/global reindex routes | `apps/web/src/app/api/ai/knowledge/{reindex,reindex-all}/route.ts` |
+| Usage API/UI | `apps/web/src/app/api/ai/usage/route.ts`, `apps/web/src/components/agents/ai-usage.tsx` |
+| Chatteo preset / defaults | `apps/web/src/lib/ai/presets.ts`, `apps/web/src/lib/ai/defaults.ts` |
 | Subprocessor inventory | `docs/ai-subprocessors.md` |
