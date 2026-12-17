@@ -1,10 +1,12 @@
 # WhatsApp template catalog and onboarding submission
 
 Chatteo ships a platform-curated catalog of starter WhatsApp templates
-(`115_template_catalog.sql`) and an optional onboarding step that lets an
-account admin submit the selected templates to Meta through the existing
-template pipeline. This document covers the catalog, the Meta limits,
-the API contract, the shared submit engine and the v1 multi-WABA caveat.
+(`115_template_catalog.sql`), an optional onboarding step, and a
+**Suggested templates** section in Settings → Templates that lets an
+account admin submit selected starter templates to Meta through the
+existing template pipeline. This document covers the catalog, the Meta
+limits, the API contract, the shared submit engine and the v1
+multi-WABA caveat.
 
 ## Catalog (`public.template_catalog`)
 
@@ -169,7 +171,12 @@ its existing HTTP behavior: `200`, `400`, `409`, `429`, `502`, `500`.
 includes WABA credentials or tokens. `account_template` is `null` when
 the account does not have a matching row.
 
-### `POST /api/onboarding/templates`
+### `POST /api/whatsapp/templates/catalog/submit`
+
+This is the canonical submit endpoint used by **Settings → Templates →
+Suggested templates**. `POST /api/onboarding/templates` is kept as an
+alias for the onboarding step; both call the same shared handler
+(`lib/whatsapp/template-catalog-submit.ts`).
 
 - Auth: `requireRole('admin')` plus the `whatsapp-admin:<userId>` rate
   limit (`RATE_LIMITS.whatsappAdmin`); `accountId` always comes from the
@@ -244,6 +251,32 @@ behavior is unchanged; vertical validation still takes precedence in the
 body order. The marker is idempotent (a second call keeps the original
 timestamp).
 
+## Settings → Templates: Suggested templates
+
+`apps/web/src/components/settings/suggested-templates.tsx` renders the
+**Plantillas sugeridas / Suggested templates** card inside
+`TemplateManager` (`/settings?tab=templates`). It:
+
+- Loads `GET /api/whatsapp/templates/catalog?locale=<current locale>`
+  and lists the active starter templates with preview, category and, when
+  the account already has a matching `(name, language)` row, its status
+  badge and disabled checkbox.
+- Lets an admin/owner select up to 10 missing templates and submits them
+  with `POST /api/whatsapp/templates/catalog/submit`.
+- Shows per-item results (`submitted`, `already_exists`, `failed`,
+  `skipped`) and refreshes both the catalog and the existing templates
+  list (silently, without unmounting the section).
+- Shows an admin-only note for non-admin roles or a `403` from the
+  catalog endpoint.
+
+The legacy onboarding submit route remains available:
+
+### `POST /api/onboarding/templates` (legacy alias)
+
+Both this route and `POST /api/whatsapp/templates/catalog/submit` call
+the same shared handler (`lib/whatsapp/template-catalog-submit.ts`).
+Its request/response contract is the same as the canonical route above.
+
 ## Onboarding state and UI
 
 `ONBOARDING_STEPS` is now:
@@ -299,8 +332,9 @@ need a per-account app id or another upload strategy.
 - `supabase/ci/verify-schema.sql`: minimal existence/RLS/grant/seed
   assertions for migration 115.
 - TS tests cover the pure catalog helpers, shared submit engine, single
-  submit route, catalog GET route, onboarding bulk POST route, onboarding
-  state/API extension, `WizardBody` integration and `TemplatesStep`
+  submit route, catalog GET route, canonical catalog submit route (plus
+  legacy onboarding alias), onboarding state/API extension, `WizardBody`
+  integration, `TemplatesStep` SSR output and `SuggestedTemplatesBody`
   SSR output.
 - Live Meta template creation is not exercised by unit tests; use
   `WHATSAPP_TEMPLATES_DRY_RUN=true` for local QA and a real Meta sandbox
