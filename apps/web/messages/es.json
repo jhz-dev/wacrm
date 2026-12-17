@@ -8,7 +8,7 @@
       "pastDueCta": "Pagar ahora"
     },
     "pageTitle": "Configura tu cuenta",
-    "pageSubtitle": "Tres pasos recomendados para que la IA empiece a atender a tus clientes. Puedes omitirlos y completarlos después.",
+    "pageSubtitle": "Pasos recomendados para que la IA empiece a atender a tus clientes. Puedes omitirlos y completarlos después.",
     "stepOf": "Paso {current} de {total}",
     "skip": "Omitir por ahora",
     "skipping": "Omitiendo…",
@@ -104,6 +104,12 @@
         "aiMaxPerConversationLabel": "Máximo de respuestas de IA por conversación",
         "aiMaxPerConversationHint": "Puedes configurar entre 1 y 50 respuestas por conversación; por defecto 10.",
         "aiMaxPerConversationPlaceholder": "10"
+      },
+      "templates": {
+        "title": "Plantillas de WhatsApp",
+        "description": "Crea en Meta las plantillas que quieras usar para escribir a tus clientes fuera de la ventana de 24 h. Puedes omitir este paso y hacerlo después desde Configuración → Plantillas.",
+        "done": "Plantillas configuradas",
+        "pending": "Sin configurar todavía"
       }
     },
     "verticals": {
@@ -128,6 +134,66 @@
       "title": "¡Todo listo!",
       "description": "Tu cuenta quedó configurada. Cuando un cliente escriba por WhatsApp, la IA responderá con la información de tu negocio.",
       "action": "Ir al dashboard"
+    },
+    "templates": {
+      "loading": "Cargando plantillas…",
+      "loadFailed": "No pudimos cargar el catálogo de plantillas. Inténtalo de nuevo.",
+      "retry": "Reintentar",
+      "empty": "Todavía no hay plantillas iniciales disponibles para tu idioma.",
+      "whatsappNotConnected": "Conecta primero tu WhatsApp para crear plantillas en Meta.",
+      "openWhatsappSettings": "Abrir ajustes de WhatsApp",
+      "needsAdmin": "Solo los administradores de la cuenta pueden crear plantillas en Meta. Puedes continuar y dejar esto para después.",
+      "previewLabel": "Vista previa",
+      "categories": {
+        "Utility": "Utilidad",
+        "Marketing": "Marketing"
+      },
+      "statuses": {
+        "DRAFT": "Borrador",
+        "PENDING": "Pendiente",
+        "APPROVED": "Aprobada",
+        "REJECTED": "Rechazada",
+        "PAUSED": "Pausada",
+        "DISABLED": "Desactivada",
+        "IN_APPEAL": "En apelación",
+        "PENDING_DELETION": "Eliminación pendiente"
+      },
+      "items": {
+        "appointment_reminder": {
+          "title": "Recordatorio de cita",
+          "description": "Recuerda a tus clientes su próxima cita y facilita reprogramarla."
+        },
+        "payment_reminder": {
+          "title": "Recordatorio de pago",
+          "description": "Avisa a tus clientes que tienen un pago pendiente y permite que respondan al pagarlo."
+        },
+        "quote_followup": {
+          "title": "Seguimiento de cotización",
+          "description": "Comparte una cotización y da a tus clientes la opción de agendar o resolver dudas."
+        },
+        "order_ready": {
+          "title": "Pedido listo",
+          "description": "Avisa que un pedido está listo y coordina la entrega por WhatsApp."
+        }
+      },
+      "alreadyExists": "Ya existe en esta cuenta",
+      "selectedCount": "{count, plural, =0 {Ninguna seleccionada} one {# seleccionada} other {# seleccionadas}}",
+      "limitHint": "Puedes seleccionar hasta {max} plantillas.",
+      "submit": "Crear en Meta",
+      "submitting": "Creando…",
+      "submitFailed": "No pudimos crear las plantillas seleccionadas. Inténtalo de nuevo.",
+      "invalidResponse": "Respuesta inesperada del servidor.",
+      "resultsTitle": "Resultados",
+      "results": {
+        "submitted": "Enviada a Meta",
+        "already_exists": "Ya existía",
+        "failed": "Falló",
+        "skipped": "Omitida"
+      },
+      "continuing": "Guardando…",
+      "continue": "Continuar",
+      "skipStep": "Omitir este paso",
+      "completeFailed": "No pudimos guardar este paso. Inténtalo de nuevo."
     }
   },
   "LoginPage": {
@@ -669,7 +735,7 @@
       "fillPlaceholders": "Completa las variables para renderizar esta plantilla. Meta exige que todas las variables estén definidas.",
       "pickTemplate": "Elige una plantilla aprobada de WhatsApp para enviar a este contacto.",
       "noApprovedTemplates": "No hay plantillas aprobadas",
-      "noApprovedTemplatesHint": "Aprueba una plantilla en el Administrador de WhatsApp de Meta y luego sincronízala desde Configuración → Plantillas.",
+      "noApprovedTemplatesHint": "Crea una plantilla desde Configuración → Plantillas para enviarla a aprobación de Meta, o créala en el Administrador de WhatsApp de Meta y luego sincronízala.",
       "preview": "Vista previa",
       "headerValuePlaceholder": "Valor para la variable del encabezado",
       "bodyValuePlaceholder": "Valor para {val}",
@@ -3143,7 +3209,7 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "El body debe incluir un 'vertical' válido o 'skipped': true",
+      "invalidBody": "El body debe incluir un 'vertical' válido, 'skipped': true o 'templatesCompleted': true",
       "businessInvalid": "Información del negocio inválida",
       "businessDescriptionTooLong": "La descripción del negocio debe tener {max} caracteres o menos",
       "businessAnswerTooLong": "Cada respuesta debe tener {max} caracteres o menos",
@@ -3152,7 +3218,10 @@
       "businessEmpty": "Agrega una descripción del negocio, la URL de tu sitio web o al menos una respuesta",
       "businessSaveFailed": "No se pudieron guardar los documentos de conocimiento del negocio",
       "businessAiMaxInvalid": "El máximo de respuestas por conversación debe ser un entero entre 1 y 50.",
-      "businessAiMaxNotAllowed": "Este plan o configuración no permite configurar respuestas por conversación."
+      "businessAiMaxNotAllowed": "Este plan o configuración no permite configurar respuestas por conversación.",
+      "templatesInvalidBody": "El body debe incluir un arreglo 'slugs' de plantillas.",
+      "templatesInvalidSelection": "Selecciona entre 1 y {max} plantillas válidas.",
+      "templatesNotFound": "Una o más plantillas seleccionadas no están disponibles para este idioma."
     },
     "common": {
       "notFound": "No encontrado",
@@ -3378,7 +3447,8 @@
       "alreadyExists": "Ya existe una plantilla llamada {name} ({language}) en esta cuenta. Edita o vuelve a enviar esa plantilla en lugar de crear una nueva.",
       "submitFailed": "Error al enviar la plantilla.",
       "metaApiStatus": "Error de la API de Meta: {status}",
-      "syncFailed": "Error al sincronizar las plantillas"
+      "syncFailed": "Error al sincronizar las plantillas",
+      "catalogLoadFailed": "No pudimos cargar el catálogo de plantillas."
     },
     "billing": {
       "loadFailed": "Error al cargar la información de facturación",

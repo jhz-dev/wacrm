@@ -8,7 +8,7 @@
       "pastDueCta": "Pagar agora"
     },
     "pageTitle": "Configure sua conta",
-    "pageSubtitle": "Três passos recomendados para a IA começar a atender seus clientes. Você pode pular e concluir depois.",
+    "pageSubtitle": "Passos recomendados para a IA começar a atender seus clientes. Você pode pular e concluir depois.",
     "stepOf": "Passo {current} de {total}",
     "skip": "Pular por enquanto",
     "skipping": "Pulando…",
@@ -104,6 +104,12 @@
         "aiMaxPerConversationLabel": "Máximo de respostas de IA por conversa",
         "aiMaxPerConversationHint": "Você pode configurar entre 1 e 50 respostas por conversa; o padrão é 10.",
         "aiMaxPerConversationPlaceholder": "10"
+      },
+      "templates": {
+        "title": "Modelos do WhatsApp",
+        "description": "Crie na Meta os modelos que deseja usar para falar com seus clientes fora da janela de 24 h. Você pode pular esta etapa e fazer isso depois em Configurações → Modelos.",
+        "done": "Modelos configurados",
+        "pending": "Ainda não configurado"
       }
     },
     "verticals": {
@@ -128,6 +134,66 @@
       "title": "Tudo pronto!",
       "description": "Sua conta está configurada. Quando um cliente escrever no WhatsApp, a IA responderá com as informações do seu negócio.",
       "action": "Ir para o painel"
+    },
+    "templates": {
+      "loading": "Carregando modelos…",
+      "loadFailed": "Não foi possível carregar o catálogo de modelos. Tente novamente.",
+      "retry": "Tentar novamente",
+      "empty": "Ainda não há modelos iniciais disponíveis para o seu idioma.",
+      "whatsappNotConnected": "Conecte primeiro o seu WhatsApp para criar modelos na Meta.",
+      "openWhatsappSettings": "Abrir ajustes do WhatsApp",
+      "needsAdmin": "Somente administradores da conta podem criar modelos na Meta. Você pode continuar e deixar isso para depois.",
+      "previewLabel": "Pré-visualização",
+      "categories": {
+        "Utility": "Utilidade",
+        "Marketing": "Marketing"
+      },
+      "statuses": {
+        "DRAFT": "Rascunho",
+        "PENDING": "Pendente",
+        "APPROVED": "Aprovado",
+        "REJECTED": "Rejeitado",
+        "PAUSED": "Pausado",
+        "DISABLED": "Desativado",
+        "IN_APPEAL": "Em recurso",
+        "PENDING_DELETION": "Exclusão pendente"
+      },
+      "items": {
+        "appointment_reminder": {
+          "title": "Lembrete de agendamento",
+          "description": "Lembre seus clientes do próximo horário e facilite o reagendamento."
+        },
+        "payment_reminder": {
+          "title": "Lembrete de pagamento",
+          "description": "Avise seus clientes sobre um pagamento pendente e permita que respondam após pagar."
+        },
+        "quote_followup": {
+          "title": "Acompanhamento de orçamento",
+          "description": "Compartilhe um orçamento e dê aos clientes a opção de agendar ou tirar dúvidas."
+        },
+        "order_ready": {
+          "title": "Pedido pronto",
+          "description": "Avise que um pedido está pronto e combine a entrega pelo WhatsApp."
+        }
+      },
+      "alreadyExists": "Já existe nesta conta",
+      "selectedCount": "{count, plural, =0 {Nenhum selecionado} one {# selecionado} other {# selecionados}}",
+      "limitHint": "Você pode selecionar até {max} modelos.",
+      "submit": "Criar na Meta",
+      "submitting": "Criando…",
+      "submitFailed": "Não foi possível criar os modelos selecionados. Tente novamente.",
+      "invalidResponse": "Resposta inesperada do servidor.",
+      "resultsTitle": "Resultados",
+      "results": {
+        "submitted": "Enviado à Meta",
+        "already_exists": "Já existia",
+        "failed": "Falhou",
+        "skipped": "Ignorado"
+      },
+      "continuing": "Salvando…",
+      "continue": "Continuar",
+      "skipStep": "Pular esta etapa",
+      "completeFailed": "Não foi possível salvar esta etapa. Tente novamente."
     }
   },
   "LoginPage": {
@@ -669,7 +735,7 @@
       "fillPlaceholders": "Preencha as variáveis para visualizar este modelo. A Meta exige um valor para cada variável.",
       "pickTemplate": "Escolha um modelo aprovado do WhatsApp para enviar a este contato.",
       "noApprovedTemplates": "Nenhum modelo aprovado",
-      "noApprovedTemplatesHint": "Crie um modelo no Gerenciador do WhatsApp da Meta, aguarde a aprovação e depois sincronize-o em Configurações → Modelos.",
+      "noApprovedTemplatesHint": "Crie um modelo em Configurações → Modelos para enviá-lo à aprovação da Meta, ou crie-o no Gerenciador do WhatsApp da Meta e depois sincronize.",
       "preview": "Pré-visualização",
       "headerValuePlaceholder": "Valor para a variável do cabeçalho",
       "bodyValuePlaceholder": "Valor para {val}",
@@ -3143,7 +3209,7 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "O corpo deve incluir um 'vertical' válido ou 'skipped': true",
+      "invalidBody": "O corpo deve incluir um 'vertical' válido, 'skipped': true ou 'templatesCompleted': true",
       "businessInvalid": "Informações do negócio inválidas",
       "businessDescriptionTooLong": "A descrição do negócio deve ter {max} caracteres ou menos",
       "businessAnswerTooLong": "Cada resposta deve ter {max} caracteres ou menos",
@@ -3152,7 +3218,10 @@
       "businessEmpty": "Adicione uma descrição do negócio, a URL do site ou pelo menos uma resposta",
       "businessSaveFailed": "Não foi possível salvar os documentos de conhecimento do negócio",
       "businessAiMaxInvalid": "O máximo de respostas por conversa deve ser um número inteiro entre 1 e 50.",
-      "businessAiMaxNotAllowed": "Este plano ou configuração não permite definir respostas por conversa."
+      "businessAiMaxNotAllowed": "Este plano ou configuração não permite definir respostas por conversa.",
+      "templatesInvalidBody": "O corpo deve incluir um array 'slugs' de modelos.",
+      "templatesInvalidSelection": "Selecione entre 1 e {max} modelos válidos.",
+      "templatesNotFound": "Um ou mais modelos selecionados não estão disponíveis para este idioma."
     },
     "common": {
       "notFound": "Não encontrado",
@@ -3378,7 +3447,8 @@
       "alreadyExists": "Já existe um modelo chamado {name} ({language}) nesta conta. Edite ou reenvie esse modelo em vez de criar um novo.",
       "submitFailed": "Falha ao enviar o modelo.",
       "metaApiStatus": "Erro da API da Meta: {status}",
-      "syncFailed": "Falha ao sincronizar os modelos"
+      "syncFailed": "Falha ao sincronizar os modelos",
+      "catalogLoadFailed": "Não foi possível carregar o catálogo de modelos."
     },
     "billing": {
       "loadFailed": "Falha ao carregar as informações de faturamento",

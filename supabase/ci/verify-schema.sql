@@ -2814,6 +2814,40 @@ BEGIN
     END LOOP;
   END;
 
+  -- 115: starter template catalog (global, service-role only).
+  DECLARE
+    v_tc_priv text;
+  BEGIN
+    IF to_regclass('public.template_catalog') IS NULL THEN
+      RAISE EXCEPTION 'public.template_catalog is missing — migration 115 did not apply';
+    END IF;
+    IF (SELECT COUNT(*) FROM public.template_catalog WHERE is_active) < 16 THEN
+      RAISE EXCEPTION 'template_catalog starter seed is incomplete — migration 115 did not apply';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = 'template_catalog' AND c.relrowsecurity
+    ) THEN
+      RAISE EXCEPTION 'RLS is not enabled on template_catalog — migration 115 did not apply';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'template_catalog'
+    ) THEN
+      RAISE EXCEPTION 'template_catalog must have zero RLS policies — migration 115 grants are wrong';
+    END IF;
+    FOREACH v_tc_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
+      IF has_table_privilege('anon', 'public.template_catalog', v_tc_priv)
+         OR has_table_privilege('authenticated', 'public.template_catalog', v_tc_priv) THEN
+        RAISE EXCEPTION 'template_catalog grants % to anon/authenticated — migration 115 is wrong', v_tc_priv;
+      END IF;
+      IF NOT has_table_privilege('service_role', 'public.template_catalog', v_tc_priv) THEN
+        RAISE EXCEPTION 'service_role lacks % on template_catalog — migration 115 grants are wrong', v_tc_priv;
+      END IF;
+    END LOOP;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

@@ -8,7 +8,7 @@
       "pastDueCta": "Pay now"
     },
     "pageTitle": "Set up your account",
-    "pageSubtitle": "Three recommended steps so the AI can start serving your customers. You can skip them and finish later.",
+    "pageSubtitle": "Recommended steps so the AI can start serving your customers. You can skip them and finish later.",
     "stepOf": "Step {current} of {total}",
     "skip": "Skip for now",
     "skipping": "Skipping…",
@@ -104,6 +104,12 @@
         "aiMaxPerConversationLabel": "Max AI replies per conversation",
         "aiMaxPerConversationHint": "You can configure between 1 and 50 replies per conversation; default is 10.",
         "aiMaxPerConversationPlaceholder": "10"
+      },
+      "templates": {
+        "title": "WhatsApp templates",
+        "description": "Create the templates you want to use to message customers outside the 24-hour window. You can skip this step and do it later from Settings → Templates.",
+        "done": "Templates set up",
+        "pending": "Not set up yet"
       }
     },
     "verticals": {
@@ -128,6 +134,66 @@
       "title": "All set!",
       "description": "Your account is configured. When a customer writes on WhatsApp, the AI will answer with your business info.",
       "action": "Go to dashboard"
+    },
+    "templates": {
+      "loading": "Loading templates…",
+      "loadFailed": "We couldn't load the template catalog. Please try again.",
+      "retry": "Retry",
+      "empty": "There are no starter templates available for your language yet.",
+      "whatsappNotConnected": "Connect your WhatsApp first to create templates in Meta.",
+      "openWhatsappSettings": "Open WhatsApp settings",
+      "needsAdmin": "Only account admins can create templates in Meta. You can continue and leave this for later.",
+      "previewLabel": "Preview",
+      "categories": {
+        "Utility": "Utility",
+        "Marketing": "Marketing"
+      },
+      "statuses": {
+        "DRAFT": "Draft",
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "PAUSED": "Paused",
+        "DISABLED": "Disabled",
+        "IN_APPEAL": "In Appeal",
+        "PENDING_DELETION": "Pending Deletion"
+      },
+      "items": {
+        "appointment_reminder": {
+          "title": "Appointment reminder",
+          "description": "Remind customers about their upcoming appointment and make rescheduling easy."
+        },
+        "payment_reminder": {
+          "title": "Payment reminder",
+          "description": "Let customers know a payment is pending and invite them to reply once it is done."
+        },
+        "quote_followup": {
+          "title": "Quote follow-up",
+          "description": "Share a quote and give customers an easy way to schedule or ask questions."
+        },
+        "order_ready": {
+          "title": "Order ready",
+          "description": "Let customers know their order is ready and coordinate delivery over WhatsApp."
+        }
+      },
+      "alreadyExists": "Already exists in this account",
+      "selectedCount": "{count, plural, =0 {No templates selected} one {# selected} other {# selected}}",
+      "limitHint": "You can select up to {max} templates.",
+      "submit": "Create in Meta",
+      "submitting": "Creating…",
+      "submitFailed": "We couldn't create the selected templates. Please try again.",
+      "invalidResponse": "Unexpected response from the server.",
+      "resultsTitle": "Results",
+      "results": {
+        "submitted": "Submitted to Meta",
+        "already_exists": "Already existed",
+        "failed": "Failed",
+        "skipped": "Skipped"
+      },
+      "continuing": "Saving…",
+      "continue": "Continue",
+      "skipStep": "Skip this step",
+      "completeFailed": "We couldn't save this step. Please try again."
     }
   },
   "LoginPage": {
@@ -669,7 +735,7 @@
       "fillPlaceholders": "Fill in the placeholders to render this template. Meta requires every variable to be set.",
       "pickTemplate": "Pick an approved WhatsApp template to send to this contact.",
       "noApprovedTemplates": "No approved templates",
-      "noApprovedTemplatesHint": "Approve a template in Meta WhatsApp Manager, then sync it from Settings → Templates.",
+      "noApprovedTemplatesHint": "Create a template from Settings → Templates to submit it for Meta approval, or create it in Meta WhatsApp Manager and then sync it.",
       "preview": "Preview",
       "headerValuePlaceholder": "Value for the header variable",
       "bodyValuePlaceholder": "Value for {val}",
@@ -3143,7 +3209,7 @@
   },
   "Api": {
     "onboarding": {
-      "invalidBody": "Body must include a valid 'vertical' or 'skipped': true",
+      "invalidBody": "Body must include a valid 'vertical', 'skipped': true or 'templatesCompleted': true",
       "businessInvalid": "Invalid business information",
       "businessDescriptionTooLong": "Business description must be {max} characters or fewer",
       "businessAnswerTooLong": "Each answer must be {max} characters or fewer",
@@ -3152,7 +3218,10 @@
       "businessEmpty": "Add a business description, a website URL or at least one answer",
       "businessSaveFailed": "Could not save the business knowledge documents",
       "businessAiMaxInvalid": "Max replies per conversation must be a whole number between 1 and 50.",
-      "businessAiMaxNotAllowed": "This plan or configuration does not allow setting replies per conversation."
+      "businessAiMaxNotAllowed": "This plan or configuration does not allow setting replies per conversation.",
+      "templatesInvalidBody": "Body must include a 'slugs' array of templates.",
+      "templatesInvalidSelection": "Select between 1 and {max} valid templates.",
+      "templatesNotFound": "One or more selected templates are not available for this language."
     },
     "common": {
       "notFound": "Not found",
@@ -3378,7 +3447,8 @@
       "alreadyExists": "A template named {name} ({language}) already exists in this account. Edit or resubmit that template instead of creating a new one.",
       "submitFailed": "Failed to submit template.",
       "metaApiStatus": "Meta API error: {status}",
-      "syncFailed": "Failed to sync templates"
+      "syncFailed": "Failed to sync templates",
+      "catalogLoadFailed": "Could not load the template catalog."
     },
     "billing": {
       "loadFailed": "Failed to load billing information",

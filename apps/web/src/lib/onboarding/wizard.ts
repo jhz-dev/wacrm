@@ -140,6 +140,17 @@ export async function skipOnboarding(
   if (!res.ok) await readError(res);
 }
 
+export async function completeTemplatesStep(
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const res = await fetchImpl("/api/onboarding", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ templatesCompleted: true }),
+  });
+  if (!res.ok) await readError(res);
+}
+
 /** Acciones inyectables de confirmVertical sobre las APIs existentes. */
 export function makeVerticalConfirmActions(fetchImpl: typeof fetch = fetch): {
   cloneFlowTemplate: (slug: string) => Promise<unknown>;
