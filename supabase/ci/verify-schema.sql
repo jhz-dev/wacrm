@@ -2727,6 +2727,93 @@ BEGIN
     END IF;
   END;
 
+  -- 114: admin app foundation (platform_admins + admin_audit_log).
+  DECLARE
+    v_admin_tbl text;
+    v_admin_priv text;
+  BEGIN
+    IF to_regclass('public.platform_admins') IS NULL
+       OR to_regclass('public.admin_audit_log') IS NULL THEN
+      RAISE EXCEPTION 'an admin-app table is missing — migration 114 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'platform_admins'
+        AND column_name IN (
+          'user_id', 'role', 'notes', 'created_by', 'created_at', 'updated_at'
+        )
+    ) <> 6 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'admin_audit_log'
+        AND column_name IN (
+          'id', 'actor_user_id', 'action', 'entity', 'entity_key',
+          'before', 'after', 'created_at'
+        )
+    ) <> 8 THEN
+      RAISE EXCEPTION 'admin-app columns are missing — migration 114 did not apply';
+    END IF;
+
+    IF pg_get_constraintdef(
+         (SELECT oid FROM pg_constraint
+          WHERE conname = 'platform_admins_role_check'
+            AND conrelid = 'public.platform_admins'::regclass)
+       ) NOT LIKE '%superadmin%'
+       OR pg_get_constraintdef(
+            (SELECT oid FROM pg_constraint
+             WHERE conname = 'platform_admins_role_check'
+               AND conrelid = 'public.platform_admins'::regclass)
+          ) NOT LIKE '%support%'
+       OR pg_get_constraintdef(
+            (SELECT oid FROM pg_constraint
+             WHERE conname = 'platform_admins_role_check'
+               AND conrelid = 'public.platform_admins'::regclass)
+          ) NOT LIKE '%viewer%' THEN
+      RAISE EXCEPTION 'platform_admins_role_check is wrong — migration 114 did not apply';
+    END IF;
+
+    IF to_regclass('public.idx_admin_audit_log_created_at') IS NULL THEN
+      RAISE EXCEPTION 'idx_admin_audit_log_created_at is missing — migration 114 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'set_updated_at'
+        AND tgrelid = 'public.platform_admins'::regclass
+    ) THEN
+      RAISE EXCEPTION 'updated_at trigger is missing on platform_admins — migration 114 did not apply';
+    END IF;
+
+    FOREACH v_admin_tbl IN ARRAY ARRAY['platform_admins', 'admin_audit_log'] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_admin_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 114 did not apply', v_admin_tbl;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_admin_tbl
+      ) THEN
+        RAISE EXCEPTION '% must have zero RLS policies — migration 114 grants are wrong', v_admin_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_admin_tbl), 'SELECT')
+         OR has_table_privilege('authenticated', format('public.%I', v_admin_tbl), 'SELECT') THEN
+        RAISE EXCEPTION '% is readable by anon/authenticated — migration 114 grants are wrong', v_admin_tbl;
+      END IF;
+      FOREACH v_admin_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
+        IF has_table_privilege('anon', format('public.%I', v_admin_tbl), v_admin_priv)
+           OR has_table_privilege('authenticated', format('public.%I', v_admin_tbl), v_admin_priv) THEN
+          RAISE EXCEPTION '% grants % to anon/authenticated — migration 114 is wrong', v_admin_tbl, v_admin_priv;
+        END IF;
+        IF NOT has_table_privilege('service_role', format('public.%I', v_admin_tbl), v_admin_priv) THEN
+          RAISE EXCEPTION 'service_role lacks % on % — migration 114 grants are wrong', v_admin_priv, v_admin_tbl;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
