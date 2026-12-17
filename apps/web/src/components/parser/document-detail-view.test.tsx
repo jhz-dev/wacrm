@@ -138,6 +138,8 @@ function detailRow(overrides: Partial<ParserDocumentRow> = {}): ParserDocumentRo
     input_kind: "xml",
     doc_type: "invoice",
     status: "needs_review",
+    purpose: "parser",
+    payment_request_id: null,
     contact_id: null,
     conversation_id: null,
     message_id: null,

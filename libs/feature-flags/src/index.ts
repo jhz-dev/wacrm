@@ -94,6 +94,20 @@ export const FLAG_REGISTRY = {
       "Allows purchasing one-time AI conversation add-on packs on Starter and Pro.",
     defaultEnabled: true,
   },
+  payments_bank_transfer_enabled: {
+    key: "payments_bank_transfer_enabled",
+    name: "Bank transfer payments enabled",
+    description:
+      "Enables manual bank transfer / Bre-B payment instructions and requests.",
+    defaultEnabled: false,
+  },
+  payments_receipt_review_enabled: {
+    key: "payments_receipt_review_enabled",
+    name: "Payment receipt review enabled",
+    description:
+      "Enables payment receipt capture and human review for manual transfers.",
+    defaultEnabled: false,
+  },
 } as const satisfies Record<string, FlagDefinition>;
 
 export type FlagKey = keyof typeof FLAG_REGISTRY;

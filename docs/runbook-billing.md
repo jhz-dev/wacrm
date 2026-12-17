@@ -102,6 +102,31 @@ En lo que sigue, `<ACCOUNT_ID>` es ese uuid.
 
 ## (a) Verificar el estado de un tenant
 
+### Manual payments (transferencia / Bre-B, migración 113)
+
+Both manual-payment flags are seeded OFF. Enabling is explicit and
+per-flag: a global `UPDATE feature_flags SET default_enabled = true` or a
+targeted `feature_flag_rules` row (account/user/plan/rollout) — keep the
+`payments.bank_transfer` entitlement (Starter/Pro/Business) as the second
+gate. Receipt review stays in Slice 2; see
+[docs/manual-payments.md](./manual-payments.md) for SQL and checks.
+
+```sql
+-- Inspect effective state (both must be true for the UI/API/AI tool).
+select f.key,
+       f.default_enabled,
+       public.account_has_feature('<ACCOUNT_ID>', f.key) as entitled
+from feature_flags f
+where f.key in ('payments_bank_transfer_enabled', 'payments_receipt_review_enabled');
+
+-- Canary: enable bank transfer for one account only.
+insert into feature_flag_rules (flag_key, subject_type, subject_id, enabled)
+values ('payments_bank_transfer_enabled', 'account', '<ACCOUNT_ID>', true);
+```
+
+Do not log account numbers, ID numbers, holder names or receipt contents
+when investigating a tenant; use request/bank-account/receipt IDs only.
+
 ### Suscripción viva + plan contratado
 
 ```sql

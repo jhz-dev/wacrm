@@ -1,7 +1,8 @@
 # Feature flags and plan entitlements
 
 Chatteo has two related but distinct DB-backed systems introduced by
-migration `112_feature_flags.sql`:
+migration `112_feature_flags.sql` (migration `113_manual_payments.sql`
+adds the two manual-payments flags, both seeded default `false`):
 
 1. **Entitlements** (what a plan/account is allowed to use)
    - `features` — catalog of modules (`kind = 'module'`) and capabilities
@@ -115,6 +116,8 @@ without changing behavior.
 | `ai_quota_enforcement` | `false` | `true` |
 | `ai_breaker_enabled` | `true` | `true` |
 | `ai_addon_packs_enabled` | `true` | `true` |
+| `payments_bank_transfer_enabled` | `false` | `false` |
+| `payments_receipt_review_enabled` | `false` | `false` |
 
 The `feature_flags` seed uses `ON CONFLICT (key) DO NOTHING`, so
 re-applying migration 112 never clobbers admin-edited flag defaults.
@@ -256,7 +259,10 @@ The runtime wiring lives in:
 These 11 keys are now DB flags only; production code no longer reads
 their former env variables (`process.env.*ENABLED` / `*ENFORCEMENT`).
 Behavior in production is preserved by the DB seed values while registry
-defaults remain fail-safe on DB outages.
+defaults remain fail-safe on DB outages. Migration 113 adds two more
+DB-only flags (`payments_bank_transfer_enabled`,
+`payments_receipt_review_enabled`, both default `false`) for manual
+transfers; see [manual-payments.md](./manual-payments.md).
 
 | Flag key | Runtime gate / where enforced |
 | --- | --- |
@@ -271,6 +277,8 @@ defaults remain fail-safe on DB outages.
 | `ai_quota_enforcement` | `isQuotaEnforcementEnabled` in `lib/ai/quota.ts` + auto-reply, resume route, AI config/onboarding routes/UI snapshot. |
 | `ai_breaker_enabled` | `breakerEnabled` in `lib/ai/resilience.ts`, resolved asynchronously once per generate/embeddings call chain and passed to the sync circuit state helpers. |
 | `ai_addon_packs_enabled` | `lib/billing/addons.ts` status/checkout sale gate (already-paid packs stay honored). |
+| `payments_bank_transfer_enabled` | `lib/payments/gate.ts` (+ routes, AI tool pipeline): manual transfer/Bre-B accounts, requests, UI and `create_bank_transfer_request`, also requires `payments.bank_transfer`. |
+| `payments_receipt_review_enabled` | Reserved for manual-payments Slice 2 receipt capture/review (also requires `payments.receipt_review`); seeded OFF. |
 
 Provider/secret/timeout/cron env vars (`AI_PLATFORM_ENABLED`, provider
 keys/URLs/models, `DIAN_EMAIL_FROM`, `*_CRON_SECRET`,
@@ -289,6 +297,12 @@ entitlement helpers in `apps/web/src/lib/feature-flags/server.ts`,
 product flag gates from env reads to DB flags, and removal of those env
 variables from `.env.example`/docs.
 
+**Manual payments (migration 113):** adds
+`payments_bank_transfer_enabled` and `payments_receipt_review_enabled`
+(13 registry flags total), both seeded `false`. Runtime gating lives in
+`apps/web/src/lib/payments/gate.ts`; enabling SQL and feature behavior
+are documented in [manual-payments.md](./manual-payments.md).
+
 **Pending:** admin UI for managing flags, rules, plan features and
 account overrides (until then administration is SQL/service-role as
-shown above).
+shown above); receipt capture/review pipeline (manual-payments Slice 2).

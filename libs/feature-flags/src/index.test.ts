@@ -44,7 +44,7 @@ function flagRow(
 }
 
 describe("FLAG_REGISTRY", () => {
-  it("contains the 11 product flags with fail-safe code defaults", () => {
+  it("contains the 13 product flags with fail-safe code defaults", () => {
     expect([...FLAG_KEYS].sort()).toEqual(
       [
         "ai_addon_packs_enabled",
@@ -54,6 +54,8 @@ describe("FLAG_REGISTRY", () => {
         "dian_email_enabled",
         "dian_enabled",
         "parser_enabled",
+        "payments_bank_transfer_enabled",
+        "payments_receipt_review_enabled",
         "scheduling_deposits_enabled",
         "scheduling_enabled",
         "scheduling_google_sync_enabled",
@@ -71,6 +73,8 @@ describe("FLAG_REGISTRY", () => {
     expect(FLAG_REGISTRY.ai_quota_enforcement.defaultEnabled).toBe(false);
     expect(FLAG_REGISTRY.ai_breaker_enabled.defaultEnabled).toBe(true);
     expect(FLAG_REGISTRY.ai_addon_packs_enabled.defaultEnabled).toBe(true);
+    expect(FLAG_REGISTRY.payments_bank_transfer_enabled.defaultEnabled).toBe(false);
+    expect(FLAG_REGISTRY.payments_receipt_review_enabled.defaultEnabled).toBe(false);
   });
 
   it("recognizes only known flag keys", () => {

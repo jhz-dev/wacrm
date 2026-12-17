@@ -10,6 +10,7 @@ import {
   estimateTokens,
 } from './defaults'
 import { PAYMENT_LINK_TOOL } from './tools/payment-link'
+import { BANK_TRANSFER_REQUEST_TOOL } from './tools/bank-transfer-request'
 import {
   SCHEDULING_TOOLS,
   SCHEDULING_TOOL_NAMES,
@@ -85,6 +86,17 @@ function makeDeps(overrides: Partial<AgentPipelineDeps> = {}) {
     >(async () => ({
       ok: true,
       url: 'https://pay.example/abc',
+      monto: '$ 50.000',
+      enviado_al_chat: true,
+    })),
+    bankTransferEnabled: vi.fn<AgentPipelineDeps['bankTransferEnabled']>(
+      async () => false,
+    ),
+    executeCreateBankTransferRequest: vi.fn<
+      AgentPipelineDeps['executeCreateBankTransferRequest']
+    >(async () => ({
+      ok: true,
+      request_id: 'req-1',
       monto: '$ 50.000',
       enviado_al_chat: true,
     })),
@@ -1473,4 +1485,117 @@ describe('runAgentTurn — scheduling tool gating + prompt (S2)', () => {
     expect(result.guardrail.triggered).toBe(false)
     expect(result.reason).toBe('completed')
   })
+})
+
+describe('runAgentTurn — bank transfer tool gating', () => {
+  it('offers create_bank_transfer_request in auto_reply when collections + feature/flag are on', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      bankTransferEnabled: vi.fn<
+        AgentPipelineDeps['bankTransferEnabled']
+      >(async () => true),
+      generateReply: vi.fn<AgentPipelineDeps['generateReply']>(async () => ({
+        text: 'Listo',
+        handoff: false,
+        usage: USAGE_1,
+        modelUsed: 'gpt-x',
+      })),
+    })
+    const hasNewerInbound = vi.fn(async () => false)
+
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      inboundMessageId: 'wamid.1',
+      hasNewerInbound,
+      deps,
+    })
+
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(deps.bankTransferEnabled).toHaveBeenCalledWith('acct-1', {
+      userId: 'user-1',
+    })
+    expect(genArgs.tools).toEqual([BANK_TRANSFER_REQUEST_TOOL])
+    expect(genArgs.systemPrompt).toContain(
+      'create_bank_transfer_request',
+    )
+    expect(result.toolsEnabled).toBe(true)
+
+    const toolResult = await genArgs.executeTool!(
+      'create_bank_transfer_request',
+      { amount_cents: 5000 },
+    )
+    expect(deps.executeCreateBankTransferRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: DB,
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        senderUserId: 'user-1',
+        inboundMessageId: 'wamid.1',
+        hasNewerInbound,
+      }),
+      'create_bank_transfer_request',
+      { amount_cents: 5000 },
+    )
+    expect(toolResult).toEqual({
+      ok: true,
+      request_id: 'req-1',
+      monto: '$ 50.000',
+      enviado_al_chat: true,
+    })
+  })
+
+  it('does not offer the tool when feature/flag gate is off', async () => {
+    const deps = makeDeps({
+      hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+      bankTransferEnabled: vi.fn<
+        AgentPipelineDeps['bankTransferEnabled']
+      >(async () => false),
+    })
+    const result = await runAgentTurn({
+      db: DB,
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+      mode: 'auto_reply',
+      config: makeConfig(),
+      configOwnerUserId: 'user-1',
+      deps,
+    })
+    const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+    expect(genArgs.tools).toBeUndefined()
+    expect(result.toolsEnabled).toBe(false)
+  })
+
+  it.each(['draft', 'playground'] as const)(
+    '%s never offers create_bank_transfer_request',
+    async (mode) => {
+      const deps = makeDeps({
+        hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
+        bankTransferEnabled: vi.fn<
+          AgentPipelineDeps['bankTransferEnabled']
+        >(async () => true),
+      })
+      const result = await runAgentTurn({
+        db: DB,
+        accountId: 'acct-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        mode,
+        config: makeConfig(),
+        messagesOverride: [{ role: 'user', content: 'Hola' }],
+        configOwnerUserId: 'user-1',
+        deps,
+      })
+      const genArgs = vi.mocked(deps.generateReply).mock.calls[0][0]
+      expect(genArgs.tools).toBeUndefined()
+      expect(result.toolsEnabled).toBe(false)
+    },
+  )
 })

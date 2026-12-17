@@ -42,6 +42,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import type { Contact, Deal } from "@/types";
 
+import { ManualPaymentPanel } from "./manual-payment-panel";
+
 interface CollectionsPanelProps {
   contact: Contact | null;
   /** Deals del contacto ya cargados por el sidebar (evita refetch). */
@@ -439,6 +441,12 @@ function CollectionsPanelInner({ contact, deals, conversationId }: CollectionsPa
         links={links.slice(0, 5)}
         onCancel={handleCancelLink}
         cancellingId={cancellingId}
+      />
+
+      <ManualPaymentPanel
+        contact={contact}
+        deals={deals}
+        conversationId={conversationId}
       />
     </div>
   );

@@ -31,6 +31,7 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | Asientos + downgrade Free (107) | `supabase/migrations/107_seat_management.sql` | `seats` en subscriptions/checkout_sessions/billing_invoices, `pending_plan_id/at`, RPCs atómicas de invitación/canje/asientos/estado y downgrade |
 | Facturación anual 11× (111) | `supabase/migrations/111_annual_billing.sql` | precios anuales (11× mensual), `billing_interval` en subscriptions/checkout_sessions/billing_invoices, reset a monthly en downgrade a Free |
 | Entitlements + feature flags (112) | `supabase/migrations/112_feature_flags.sql` | `features`, `plan_features`, `account_feature_overrides`, `feature_flags`, `feature_flag_rules`, `feature_flag_audit`; RPCs `account_has_feature` (y `account_has_module` delegando); ver [docs/feature-flags.md](./feature-flags.md) |
+| Manual payments — Slice 1 (113) | `supabase/migrations/113_manual_payments.sql` | `account_bank_accounts`, `manual_payment_requests`, `manual_payment_receipts` (schema), `parser_documents.purpose`/`payment_request_id`, flags `payments_bank_transfer_enabled`/`payments_receipt_review_enabled` (default `false`); ver [docs/manual-payments.md](./manual-payments.md) |
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
@@ -93,6 +94,13 @@ producto (incluidos `conversation_send_enforcement`, `ai_quota_enforcement`
 y `ai_addon_packs_enabled`) viven en `feature_flags` / `feature_flag_rules`;
 detalles, runtime y SQL de administración en
 [docs/feature-flags.md](./feature-flags.md).
+
+Manual payments Slice 1 (migration 113) adds manual transfer / Bre-B
+collections gated by `payments.bank_transfer` (already on Starter/Pro/
+Business) AND the new DB flag `payments_bank_transfer_enabled` (default
+`false`). Receipt review tables/columns and `payments.receipt_review` +
+`payments_receipt_review_enabled` are also prepared, but receipt ingestion
+and review ship in Slice 2. See [docs/manual-payments.md](./manual-payments.md).
 
 Business es híbrido: el precio base ($249.000/mes · $2.739.000/año) incluye
 `included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($759.000/año).

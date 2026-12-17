@@ -18,6 +18,8 @@ function makeDoc(overrides: Partial<ParserDocumentRow> = {}): ParserDocumentRow 
     input_kind: "xml",
     doc_type: null,
     status: "processing",
+    purpose: "parser",
+    payment_request_id: null,
     contact_id: null,
     conversation_id: null,
     message_id: null,
