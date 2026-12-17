@@ -8,9 +8,14 @@ WORKDIR /app
 # corepack ships with Node 22; `corepack enable` activates the pnpm
 # version pinned in package.json's "packageManager" field.
 RUN corepack enable
-# Workspace layout: the lockfile covers both the root app and mcp-server.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY mcp-server/package.json ./mcp-server/
+# Workspace layout: copy every workspace manifest so pnpm can resolve
+# the frozen lockfile before source is copied.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/landing/package.json ./apps/landing/package.json
+COPY apps/mcp-server/package.json ./apps/mcp-server/package.json
+COPY packages/emails/package.json ./packages/emails/package.json
+COPY libs/billing-catalog/package.json ./libs/billing-catalog/package.json
 RUN pnpm install --frozen-lockfile
 
 # ---------------------------------------------------------------
@@ -26,6 +31,8 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 RUN corepack enable
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=deps /app/packages/emails/node_modules ./packages/emails/node_modules
 COPY . .
 
 ARG NEXT_PUBLIC_SUPABASE_URL
@@ -38,7 +45,7 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_APP_LOCALE=$NEXT_PUBLIC_APP_LOCALE \
     NEXT_TELEMETRY_DISABLED=1
 
-RUN pnpm run build
+RUN pnpm --filter @chatteo/web build
 
 # ---------------------------------------------------------------
 # Stage 3 — minimal runtime (standalone output)
@@ -52,10 +59,12 @@ ENV NODE_ENV=production \
 
 RUN addgroup -S nextjs && adduser -S nextjs -G nextjs
 
-COPY --from=builder --chown=nextjs:nextjs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nextjs /app/.next/static ./.next/static
-COPY --from=builder --chown=nextjs:nextjs /app/public ./public
+# Monorepo standalone mirrors the tracing root (repo root), so the
+# server entry lives at apps/web/server.js inside the bundle.
+COPY --from=builder --chown=nextjs:nextjs /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=nextjs:nextjs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=nextjs:nextjs /app/apps/web/public ./apps/web/public
 
 USER nextjs
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "apps/web/server.js"]

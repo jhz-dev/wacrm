@@ -198,7 +198,7 @@ secretos, ciphertext ni certificado.
   `rejected` no retroceden; `draft/cancelled` ignoradas; CUFE
   obligatorio para `accepted`; evento interno sólo en transición).
 - Jobs de entrega (`send_whatsapp`/`send_email`) delegados a
-  `src/lib/dian/delivery.ts`:
+  `apps/web/src/lib/dian/delivery.ts`:
   - **WhatsApp**: verifica que la factura siga `accepted`, documentos
     almacenados, conversación del contacto en la cuenta y ventana de
     24 h (`conversations.last_inbound_at`). Fuera de ventana falla

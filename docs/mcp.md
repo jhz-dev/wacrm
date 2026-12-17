@@ -8,7 +8,7 @@ Claude Code, Cursor, and any other MCP client — in natural language:
 > "Show the last five messages with +1 415 555 0123."
 > "Send the `order_update` template to that contact."
 
-It lives in [`mcp-server/`](../mcp-server) and is published to npm as
+It lives in [`apps/mcp-server/`](../apps/mcp-server) and is published to npm as
 [`wacrm-mcp`](https://www.npmjs.com/package/wacrm-mcp). Under the hood
 it's a thin wrapper over the [public API](./public-api.md), so every
 request is authenticated and scoped by your instance exactly like any
@@ -54,5 +54,5 @@ Because sending WhatsApp messages is a real side effect, the server is
 **read-only until you opt in**, layered on top of the API key's own
 scopes. Give an assistant a read-only key and read-only config and it
 physically cannot send anything. See the
-[server README](../mcp-server/README.md) for the full tool list and
+[server README](../apps/mcp-server/README.md) for the full tool list and
 safety model.

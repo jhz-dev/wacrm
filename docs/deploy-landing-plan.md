@@ -5,17 +5,17 @@
 ## Task 1: Convert landing from static export to ISR web service
 
 - **id**: L-1
-- **title**: Convert `landing/` from `output: "export"` to ISR web service
+- **title**: Convert `apps/landing/` from `output: "export"` to ISR web service
 - **depends_on**: none
 - **files to touch**:
-  - `landing/next.config.ts` — remove `output: "export"`; keep `images.unoptimized`; add `poweredByHeader: false`; add security headers from root (HSTS, nosniff, X-Frame-DENY, Referrer-Policy, Permissions-Policy); DO NOT port the `Cache-Control: private, no-store` rule (kills ISR `s-maxage`); add `headers()` for `/_next/static/*` to emit `Cache-Control: public, immutable, max-age=31536000`
-  - `landing/package.json` — add `"start": "next start"` to scripts
-  - `landing/app/layout.tsx` — add `export const revalidate = 300;` (so `/` and `/gracias` emit `s-maxage=300` instead of `s-maxage=31536000`)
-  - `landing/app/pricing/page.tsx` — add `export const revalidate = 300;`; replace BUILD TIME comment with ISR explanation
-  - `landing/lib/supabase/anon.ts` — wrap `fetch` with `signal: AbortSignal.timeout(8000)` in `createAnonClient()` options to prevent a paused Supabase from stalling regeneration
-  - `landing/README.md` — rewrite §Pricing to describe ISR 300s instead of build-time bake; update dev/build descriptions
-  - `landing/.env.example` — add `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL`; note ISR behavior
-- **verify**: `pnpm --filter chatteo-landing build` succeeds; `landing/.next/` contains server files (not just `out/`); `pnpm --filter chatteo-landing start` starts a Next.js server on port 3000 (or `$PORT`); `curl http://localhost:3000/pricing` returns HTML with `cache-control: s-maxage=300`; `curl http://localhost:3000/` returns HTML with `cache-control: s-maxage=300`
+  - `apps/landing/next.config.ts` — remove `output: "export"`; keep `images.unoptimized`; add `poweredByHeader: false`; add security headers from root (HSTS, nosniff, X-Frame-DENY, Referrer-Policy, Permissions-Policy); DO NOT port the `Cache-Control: private, no-store` rule (kills ISR `s-maxage`); add `headers()` for `/_next/static/*` to emit `Cache-Control: public, immutable, max-age=31536000`
+  - `apps/landing/package.json` — add `"start": "next start"` to scripts
+  - `apps/landing/app/layout.tsx` — add `export const revalidate = 300;` (so `/` and `/gracias` emit `s-maxage=300` instead of `s-maxage=31536000`)
+  - `apps/landing/app/pricing/page.tsx` — add `export const revalidate = 300;`; replace BUILD TIME comment with ISR explanation
+  - `apps/landing/lib/supabase/anon.ts` — wrap `fetch` with `signal: AbortSignal.timeout(8000)` in `createAnonClient()` options to prevent a paused Supabase from stalling regeneration
+  - `apps/landing/README.md` — rewrite §Pricing to describe ISR 300s instead of build-time bake; update dev/build descriptions
+  - `apps/landing/.env.example` — add `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL`; note ISR behavior
+- **verify**: `pnpm --filter @chatteo/landing build` succeeds; `apps/landing/.next/` contains server files (not just `out/`); `pnpm --filter @chatteo/landing start` starts a Next.js server on port 3000 (or `$PORT`); `curl http://localhost:3000/pricing` returns HTML with `cache-control: s-maxage=300`; `curl http://localhost:3000/` returns HTML with `cache-control: s-maxage=300`
 - **rollback**: revert all file changes (single git revert or restore from branch)
 - **est. changed lines**: ~60
 
@@ -38,8 +38,8 @@
 - **files to touch**:
   - Render dashboard: Web Service `chatteo-marketing`
   - Render env vars: `NODE_VERSION=22.12.0`, `NEXT_TELEMETRY_DISABLED=1`, `NEXT_PUBLIC_SUPABASE_URL` (optional — fallback catalogue works), `NEXT_PUBLIC_SUPABASE_ANON_KEY` (optional), `NEXT_PUBLIC_APP_URL=https://app.chatteo.co`, `NEXT_PUBLIC_SITE_URL=https://chatteo.co`
-  - Render build command: `pnpm install --frozen-lockfile --filter chatteo-landing... && pnpm --filter chatteo-landing build`
-  - Render start command: `pnpm --filter chatteo-landing start`
+  - Render build command: `pnpm install --frozen-lockfile --filter @chatteo/landing... && pnpm --filter @chatteo/landing build`
+  - Render start command: `pnpm --filter @chatteo/landing start`
   - Render root directory: leave empty (repo root)
   - Render branch: `chore/deps-cve-lockfile`
   - Render auto-deploy: on
@@ -140,9 +140,9 @@
   - Render dashboard — `chatteo-marketing` service: switch branch from `chore/deps-cve-lockfile` to `main`
   - Render dashboard — existing `Chatteo` service: disable auto-deploy (pin to `dc2e1c1` — pre-split state)
 - **verify**:
-  1. `main` has the split monorepo (landing/ directory with ISR config)
+  1. `main` has the split monorepo (apps/landing/ directory with ISR config)
   2. CI on `main` passes (typecheck + test both landing and app)
-  3. `pnpm --filter chatteo-landing build` on `main` succeeds (isolated build, no CRM impact)
+  3. `pnpm --filter @chatteo/landing build` on `main` succeeds (isolated build, no CRM impact)
   4. `pnpm build` (root, CRM) on `main` succeeds (no landing workspace dependency)
   5. `chatteo-marketing` service deploys from `main`
   6. `Chatteo` service auto-deploy disabled (prevents unwanted rebuilds)
@@ -157,11 +157,11 @@
 - **title**: Update READMEs and deployment docs to reflect ISR architecture
 - **depends_on**: L-8
 - **files to touch**:
-  - `landing/README.md` — fully rewrite to describe ISR web service, Render config, Cloudflare setup, deployment process
+  - `apps/landing/README.md` — fully rewrite to describe ISR web service, Render config, Cloudflare setup, deployment process
   - `README.md` (root) — update to document monorepo structure with landing workspace
-  - `landing/.env.example` — finalize with all required env vars and descriptions
+  - `apps/landing/.env.example` — finalize with all required env vars and descriptions
 - **verify**:
-  1. `landing/README.md` describes ISR 300s, `pnpm --filter chatteo-landing build` and `start`
+  1. `apps/landing/README.md` describes ISR 300s, `pnpm --filter @chatteo/landing build` and `start`
   2. Root `README.md` documents the split monorepo structure
   3. No references to `output: "export"` remain in documentation
 - **rollback**: revert README changes (single revert or restore from branch)

@@ -1,0 +1,11 @@
+{
+  "name": "@chatteo/billing-catalog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared plan catalog (ids, prices, limits, modules) for Chatteo web and landing.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts"
+}

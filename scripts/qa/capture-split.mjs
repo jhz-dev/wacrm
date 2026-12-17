@@ -4,7 +4,7 @@
  * desktop 1440x900 y mobile 390x844, full-page, canal chrome.
  *
  * Uso: node capture-split.mjs [baseUrl] [outDir]
- * Requiere `npx serve landing/out` corriendo.
+ * Requiere `npx serve apps/landing/out` corriendo.
  */
 import { mkdirSync } from "node:fs";
 import { chromium, devices } from "playwright";

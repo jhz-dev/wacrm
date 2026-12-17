@@ -41,7 +41,7 @@ docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/
   literal `true` (trim/case-insensitive) lo habilita. Cualquier otro
   valor o ausencia lo deja apagado.
 - Además se exige `hasModule(accountId, 'parser')` (plan Business),
-  fail-closed ante error/throw. El gate vive en `src/lib/parser/gate.ts`.
+  fail-closed ante error/throw. El gate vive en `apps/web/src/lib/parser/gate.ts`.
 
 ## Cron y cola
 
@@ -104,7 +104,7 @@ Topes mensuales por cuenta (mes UTC, conteo derivado de
 `parser_documents`): `PARSER_AI_MONTHLY_CAP` (default 300) para
 PDF/imagen y `PARSER_XML_MONTHLY_CAP` (default 2000) para XML/ZIP.
 `isWithinParserMonthlyCap` / `parserMonthlyCap` viven en
-`src/lib/parser/limits.ts`. Se aplican tanto en upload web como en el
+`apps/web/src/lib/parser/limits.ts`. Se aplican tanto en upload web como en el
 hook WhatsApp; al exceder, el upload devuelve `429 parser_cap_reached`
 sin escribir storage/fila y el hook WhatsApp es no-op.
 
@@ -137,7 +137,7 @@ remueve el objeto subido best-effort.
 
 ## Hook WhatsApp inbound
 
-`src/lib/parser/inbound.ts` (`maybeEnqueueParserFromWhatsApp`) se
+`apps/web/src/lib/parser/inbound.ts` (`maybeEnqueueParserFromWhatsApp`) se
 invoca en el webhook tras persistir un mensaje `image`/`document` no
 replay. Es best-effort y nunca lanza ni bloquea el webhook:
 

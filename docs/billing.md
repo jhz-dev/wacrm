@@ -1,6 +1,6 @@
 # Billing: planes, suscripciones, uso y cobros
 
-La capa comercial (Fase 1) vive en la base de datos y en `src/lib/billing/`.
+La capa comercial (Fase 1) vive en la base de datos y en `apps/web/src/lib/billing/`.
 Este documento describe el modelo de datos, las máquinas de estado, las RPCs,
 el cron de renovaciones y el dunning, y cierra con una receta completa para
 probar todo en local. Todo lo que aparece acá está verificado contra las
@@ -33,14 +33,14 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
-| Tipos y constantes | `src/lib/billing/types.ts` | enums espejo, `DUNNING_OFFSET_DAYS`, `MAX_CHARGE_ATTEMPTS` |
-| Catálogo TS | `src/lib/billing/plans.ts` | espejo del seed 106 (validado por `plans.test.ts`) |
-| Lectura de suscripción / gating | `src/lib/billing/subscription.ts`, `require-module.ts` | `getCurrentSubscription`, `hasModule`, `requireModule` |
-| Metering | `src/lib/billing/usage.ts` | `incrementUsage`, `getMonthlyUsage` |
-| Primer cobro | `src/lib/billing/checkout.ts` | `runCheckout`, numeración, activación |
-| Renovaciones / dunning | `src/lib/billing/renewals.ts` | `runDailyBilling` |
-| Abstracción de pasarela | `src/lib/billing/gateway.ts` | interfaz `PaymentGateway` + adapter Wompi |
-| Rutas HTTP | `src/app/api/billing/{plans,subscription,usage,invoices,checkout,cron}/route.ts` | superficie del panel y del cron |
+| Tipos y constantes | `apps/web/src/lib/billing/types.ts` | enums espejo, `DUNNING_OFFSET_DAYS`, `MAX_CHARGE_ATTEMPTS` |
+| Catálogo TS | `apps/web/src/lib/billing/plans.ts` | espejo del seed 106 (validado por `plans.test.ts`) |
+| Lectura de suscripción / gating | `apps/web/src/lib/billing/subscription.ts`, `require-module.ts` | `getCurrentSubscription`, `hasModule`, `requireModule` |
+| Metering | `apps/web/src/lib/billing/usage.ts` | `incrementUsage`, `getMonthlyUsage` |
+| Primer cobro | `apps/web/src/lib/billing/checkout.ts` | `runCheckout`, numeración, activación |
+| Renovaciones / dunning | `apps/web/src/lib/billing/renewals.ts` | `runDailyBilling` |
+| Abstracción de pasarela | `apps/web/src/lib/billing/gateway.ts` | interfaz `PaymentGateway` + adapter Wompi |
+| Rutas HTTP | `apps/web/src/app/api/billing/{plans,subscription,usage,invoices,checkout,cron}/route.ts` | superficie del panel y del cron |
 
 ## Modelo de datos
 
@@ -149,8 +149,8 @@ próxima renovación — comunicar antes de desplegar y revisar cuentas con
 ocupación > 2.
 
 Los días de trial salen de `plans.trial_days` (usado por `start_trial()` en
-106) y están espejados en `TRIAL_DAYS` (`src/lib/billing/plans.ts`,
-`landing/lib/billing/plans.ts`). Los valores históricos de 073/089/092/096
+106) y están espejados en `TRIAL_DAYS` (`apps/web/src/lib/billing/plans.ts`,
+`apps/landing/lib/billing/plans.ts`). Los valores históricos de 073/089/092/096
 quedan como historia: 106 es la fuente vigente.
 
 ### `subscriptions` (061)
@@ -187,9 +187,9 @@ Quién suma cada métrica (verificado en el código):
 
 | Métrica | Dónde se incrementa |
 | --- | --- |
-| `conversations` | RPC `record_inbound_conversation_usage` (093, copy update 109) invoked from `src/app/api/whatsapp/webhook/route.ts` on persisted customer inbound |
-| `ai_messages` | `src/lib/ai/auto-reply.ts` (respuesta del bot) |
-| `payment_links` | `src/lib/wompi/reconcile.ts` (link BYOA pagado) |
+| `conversations` | RPC `record_inbound_conversation_usage` (093, copy update 109) invoked from `apps/web/src/app/api/whatsapp/webhook/route.ts` on persisted customer inbound |
+| `ai_messages` | `apps/web/src/lib/ai/auto-reply.ts` (respuesta del bot) |
+| `payment_links` | `apps/web/src/lib/wompi/reconcile.ts` (link BYOA pagado) |
 | `invoices_dian`, `appointments` | sin uso todavía (Módulos M2/M5, Fase 2) |
 
 ### Monthly conversation quota and over-limit send block (migration 109)
@@ -221,8 +221,8 @@ When the account is over the monthly limit:
 - **Exempt allowlist** (server-side `bypassConversationQuota: true`
   only, never accepted from an HTTP body): scheduling
   confirmations/reminders (system/portal paths),
-  `src/lib/wompi/reconcile.ts` post-payment confirmation and
-  `src/lib/dian/delivery.ts` invoice delivery. Collections/payment-link
+  `apps/web/src/lib/wompi/reconcile.ts` post-payment confirmation and
+  `apps/web/src/lib/dian/delivery.ts` invoice delivery. Collections/payment-link
   sends and AI tools (including AI scheduling confirmations) are **not**
   exempt.
 - **Broadcasts are unchanged**: proactive template campaigns are not
@@ -235,7 +235,7 @@ When the account is over the monthly limit:
   promotion. DB/plan lookup errors fail closed (deny).
 - Internal flows: helper `getConversationSendEntitlement` /
   `assertConversationSendAllowed` in
-  `src/lib/billing/conversation-quota.ts`; enforcement in
+  `apps/web/src/lib/billing/conversation-quota.ts`; enforcement in
   `sendMessageToConversation` and `engine-send.ts` (both engines).
   Flow runs end failed with `conversation_quota_exceeded`; automation
   steps fail with detail `conversation_quota_exceeded` without retry.
@@ -447,7 +447,7 @@ inexistente/inactivo lanza `plan desconocido: …`.
 `STABLE SECURITY DEFINER SET search_path = public`, solo `service_role`.
 Devuelve true únicamente si la cuenta tiene una suscripción viva (`active` o
 `trialing` no vencida) de un plan activo con `allow_byok = true` (Business).
-La app la consume vía `allowsByok()` (`src/lib/billing/subscription.ts`) con
+La app la consume vía `allowsByok()` (`apps/web/src/lib/billing/subscription.ts`) con
 fail-closed: error de RPC/DB ⇒ BYOK denegado.
 
 ## Gating por módulo en la app
@@ -459,8 +459,8 @@ const ctx = await requireModule("collections"); // 401 sin sesión, 403 sin mód
 ```
 
 Fuera de las rutas HTTP (motor de IA, tools), el gating usa `hasModule()`
-directamente — por ejemplo `src/lib/ai/tools/payment-link.ts` y
-`src/lib/ai/auto-reply.ts` consultan `collections` antes de cobrar por chat.
+directamente — por ejemplo `apps/web/src/lib/ai/tools/payment-link.ts` y
+`apps/web/src/lib/ai/auto-reply.ts` consultan `collections` antes de cobrar por chat.
 
 ## Cron de renovaciones
 
@@ -468,7 +468,7 @@ directamente — por ejemplo `src/lib/ai/tools/payment-link.ts` y
 cargo recurrente lo inicia el comercio con `POST /transactions` +
 `payment_source_id` (protocolo 3RI). Sin cron no hay renovaciones.
 
-`runDailyBilling()` (`src/lib/billing/renewals.ts`) hace, en orden:
+`runDailyBilling()` (`apps/web/src/lib/billing/renewals.ts`) hace, en orden:
 
 0. **planes `is_free` se ignoran por completo** (no pasan a `past_due`, no
    generan invoice, cobro ni notificación).
@@ -555,7 +555,7 @@ en días, no en horas).
 
 ## Dunning (D9)
 
-Constantes en `src/lib/billing/types.ts`:
+Constantes en `apps/web/src/lib/billing/types.ts`:
 
 ```ts
 export const DUNNING_OFFSET_DAYS = [0, 1, 3, 5] as const;
@@ -799,7 +799,7 @@ El recipe completo (firma SHA256 + `curl`) está en
 ### 8. Tests
 
 ```bash
-pnpm test src/lib/billing src/lib/wompi
+pnpm test apps/web/src/lib/billing apps/web/src/lib/wompi
 ```
 
 ```
@@ -933,11 +933,11 @@ packs no cambian.
 - **Chequeo local**: `supabase/ci/annual-billing-checks.sql` (precios,
   default/CHECK/persistencia, downgrade resetea a monthly) +
   `verify-schema.sql` + `tenant-write-checks.sql` + test estático
-  `src/lib/billing/annual-billing-migration.test.ts`.
+  `apps/web/src/lib/billing/annual-billing-migration.test.ts`.
 
 ## Relacionado
 
 - [docs/wompi.md](./wompi.md) — pasarela, firmas, BYOA, webhook y simulación local.
 - [docs/runbook-billing.md](./runbook-billing.md) — diagnósticos y arreglos manuales.
-- `src/lib/billing/renewals.ts` — la corrida diaria, comentada paso a paso.
-- `src/lib/billing/checkout.ts` — primer cobro, 3DS, numeración y activación.
+- `apps/web/src/lib/billing/renewals.ts` — la corrida diaria, comentada paso a paso.
+- `apps/web/src/lib/billing/checkout.ts` — primer cobro, 3DS, numeración y activación.

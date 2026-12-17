@@ -50,7 +50,7 @@ Never commit any secret, key or token — **not even dev, "local", QA, mock or e
 ## Workflow & delivery
 - Follow the **SDD flow** for features/changes: proposal → design/spec → tasks artifacts (Engram) before coding; implement in **small, reviewable, chained PR slices** and delegate work to subagents; verify every delegated report before merging.
 - Conventional commits only; never add `Co-Authored-By` or AI attribution. Branch from fresh `main`, rebase/merge before opening PR; the orchestrator reviews gate output and pushes/merges PRs.
-- **Never run `pnpm build` after changes** (CI builds). Verify with `pnpm run typecheck`, `pnpm test`, `pnpm run lint` (0 errors; do not add new warnings), and `pnpm --filter chatteo-landing typecheck` / `test` when touching `landing/`.
+- **Never run `pnpm build` after changes** (CI builds). Verify with `pnpm run typecheck`, `pnpm test`, `pnpm run lint` (0 errors; do not add new warnings). This is a Turborepo monorepo (`apps/web`, `apps/landing`, `apps/mcp-server`, `libs/*`, `packages/*`); Turbo runs each workspace task. For targeted runs use `pnpm --filter @chatteo/landing typecheck` / `test` or `pnpm --filter @chatteo/web ...`.
 - Test real user flows in the browser against production when validating features; do not rely only on direct API calls. Component tests in this repo use SSR (`renderToStaticMarkup`) + pure helpers with mocked fetch; no jsdom/Playwright gate.
 - Run **local Supabase checks** for migrations: `supabase db reset --local --no-seed`, `supabase db query --local --file supabase/ci/verify-schema.sql`, `tenant-write-checks.sql` and module-specific checks (`parser-checks.sql`, `scheduling-checks.sql`, `dian-checks.sql`), plus idempotent re-apply of the new migration.
 - No `eslint-disable`, no `any`; fix root causes instead of suppressing. Keep existing tests green; update fixtures intentionally.
@@ -79,8 +79,8 @@ Never commit any secret, key or token — **not even dev, "local", QA, mock or e
 
 ## Feature flags, ops & billing
 - New modules ship behind fail-closed env flags default **OFF** (`SCHEDULING_ENABLED`, `PARSER_ENABLED`, `DIAN_ENABLED`, `SCHEDULING_GOOGLE_SYNC_ENABLED`, `SCHEDULING_DEPOSITS_ENABLED`, etc.) plus plan module gating (`hasModule`). Do not enable flags/change production envs without explicit owner approval; document exact envs/secrets needed.
-- Plan limits live in `plans` (DB) with tested TS mirrors in the app and `landing/` (`src/lib/billing/plans.ts`, `landing/lib/billing/plans.ts`); price changes require owner approval and a new migration + landing/fallback updates.
+- Plan limits live in `plans` (DB) with a shared tested TS catalog in `libs/billing-catalog/src/index.ts` (re-exported by `apps/web/src/lib/billing/plans.ts` and `apps/landing/lib/billing/plans.ts`); price changes require owner approval and a new migration + catalog/landing fallback updates.
 - Client/server boundary: server-only imports (`node:dns`, SSRF/pinned-fetch, service-role admin, parsers, crypto) must never enter client component chains. Keep client-safe constants/helpers in separate modules (e.g. `verticals.ts`, `knowledge-status.ts`, `client.ts`).
-- i18n: add copy to **all 4 locales** (`messages/{es,en,pt,ko}.json` in app and landing); tests enforce key parity and ICU safety. Keep the brand "Chatteo" with capital C.
+- i18n: add copy to **all 4 locales** (`apps/web/messages/{es,en,pt,ko}.json` and `apps/landing/messages/{es,en,pt,ko}.json`); tests enforce key parity and ICU safety. Keep the brand "Chatteo" with capital C.
 - If a provider/API is mocked or unverified (e.g. MATIAS, Google OAuth, Meta templates, Wompi sandbox), mark it explicitly in the PR/docs and never claim it was live-tested.
 <!-- END:engineering-rules -->

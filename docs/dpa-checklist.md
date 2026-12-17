@@ -29,7 +29,7 @@ Status column: `[ ] verificar` = not confirmed in repo/accounts yet.
 
 - [ ] verificar si Chatteo es responsable (controller) y cada proveedor encargado
   (processor/subprocessor) en la política de privacidad y en los términos con
-  clientes; alinear `landing/app/privacidad` y `landing/app/terminos` solo con
+  clientes; alinear `apps/landing/app/privacidad` y `apps/landing/app/terminos` solo con
   hechos confirmados.
 - [ ] verificar notificación de subprocesadores/cambios (OpenRouter, Mistral,
   Supabase, Render, Cloudflare, Resend, Meta, Wompi) y suscribirse a las listas
