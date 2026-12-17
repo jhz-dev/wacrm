@@ -30,8 +30,12 @@ with **no policies** and no privileges for `PUBLIC`, `anon`, or
 `authenticated`; only `service_role` has `SELECT/INSERT/UPDATE/DELETE`.
 The app reads them server-side through the flags loader/API/provider
 (see Runtime below).
-There is no admin UI yet — administration is done with SQL under the
-service role as shown below.
+Administration is also available in the separate internal admin app
+(`apps/admin`, migration 114) with role-gated flag defaults/status edits,
+rule management and account overrides; see
+[admin-app.md](./admin-app.md). The SQL examples below remain the
+reference for bootstrap/service-role operations and for plan features,
+which are not editable from the admin UI yet.
 
 ## Entitlement precedence
 
@@ -303,8 +307,15 @@ variables from `.env.example`/docs.
 `apps/web/src/lib/payments/gate.ts`; enabling SQL and feature behavior
 are documented in [manual-payments.md](./manual-payments.md).
 
-**Pending:** admin UI for managing flags, rules, plan features and
-account overrides (until then administration is SQL/service-role as
-shown above). Manual-payments Slice 2 receipt capture/review is
-implemented in code behind `payments_receipt_review_enabled` (seeded
-OFF).
+**Admin app Slice 1 (migration 114, `apps/admin`):** platform admin
+allow-list (`platform_admins`), `admin_audit_log`, login/guard on a
+separate admin host, `/flags` for flag defaults/status + targeting rules
++ account feature overrides with role gating and audit, `/admins` with a
+last-superadmin guard, and `/audit` combining `admin_audit_log` and
+`feature_flag_audit`. See [admin-app.md](./admin-app.md).
+
+**Pending:** admin UI for plan features / `plan_features` matrix and
+accounts/billing/ops views (next slices); until then those remain
+SQL/service-role as shown above. Manual-payments Slice 2 receipt
+capture/review is implemented in code behind
+`payments_receipt_review_enabled` (seeded OFF).

@@ -12,6 +12,7 @@
     "dev": "turbo run dev --filter=@chatteo/web --filter=@chatteo/landing",
     "dev:web": "pnpm --filter @chatteo/web dev",
     "dev:landing": "pnpm --filter @chatteo/landing dev",
+    "dev:admin": "pnpm --filter @chatteo/admin dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
