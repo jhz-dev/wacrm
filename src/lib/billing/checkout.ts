@@ -37,7 +37,12 @@ import {
   planSeatAllowance,
   type SeatPlan,
 } from "./seats";
-import { LIVE_SUBSCRIPTION_STATUSES, MAX_CHARGE_ATTEMPTS } from "./types";
+import {
+  isBillingInterval,
+  LIVE_SUBSCRIPTION_STATUSES,
+  MAX_CHARGE_ATTEMPTS,
+  type BillingInterval,
+} from "./types";
 
 const t = getT("Billing.checkoutErrors");
 
@@ -71,6 +76,8 @@ export interface InvoiceSnapshot {
   periodEnd: string;
   /** Asientos snapshoteados en la factura (107). */
   seats: number;
+  /** Ciclo facturado (mensual/anual; 111). */
+  billingInterval: BillingInterval;
 }
 
 export type CheckoutResult =
@@ -94,6 +101,8 @@ export interface RunCheckoutArgs {
   customerEmail: string;
   /** Asientos solicitados (solo Business híbrido; default included_seats). */
   seats?: number;
+  /** Ciclo de facturación (default monthly por compatibilidad). */
+  interval?: BillingInterval;
   /** Token de tarjeta obtenido en el browser (fase 1 del flujo). */
   cardToken?: string;
   /** Id de la `checkout_sessions` propia del caller, para reanudar
@@ -113,6 +122,7 @@ interface CheckoutSessionRow {
   status: string;
   expires_at: string;
   seats: number | null;
+  billing_interval?: string | null;
 }
 
 interface CheckoutPlanRow {
@@ -178,6 +188,18 @@ export function plusOneMonth(d: Date): Date {
   const out = new Date(d.getTime());
   out.setUTCMonth(out.getUTCMonth() + 1);
   return out;
+}
+
+/** +1 año calendario (mismo día/mes del año siguiente). */
+export function plusOneYear(d: Date): Date {
+  const out = new Date(d.getTime());
+  out.setUTCFullYear(out.getUTCFullYear() + 1);
+  return out;
+}
+
+/** +1 período del ciclo facturado (mes o año calendario). */
+export function plusInterval(d: Date, interval: BillingInterval): Date {
+  return interval === "yearly" ? plusOneYear(d) : plusOneMonth(d);
 }
 
 export function plusDays(d: Date, days: number): Date {
@@ -311,6 +333,7 @@ export async function runCheckout(
     planId,
     customerEmail,
     seats: requestedSeats,
+    interval: requestedIntervalArg,
     cardToken,
     checkoutSessionId,
     acceptanceToken,
@@ -325,6 +348,11 @@ export async function runCheckout(
     if (!cardToken && !checkoutSessionId) {
       throw new CheckoutError(400, t("needPaymentMethod"));
     }
+    const requestedInterval =
+      requestedIntervalArg === undefined ? "monthly" : requestedIntervalArg;
+    if (!isBillingInterval(requestedInterval)) {
+      throw new CheckoutError(400, t("invalidInterval"));
+    }
 
     // 0) Resume 3DS (fix C1): la única llave válida es una sesión
     //    propia del caller, pendiente y no expirada, persistida
@@ -334,7 +362,9 @@ export async function runCheckout(
     if (checkoutSessionId) {
       const { data: sessionRow } = await db
         .from("checkout_sessions")
-        .select("id, plan_id, payment_source_id, status, expires_at, seats")
+        .select(
+          "id, plan_id, payment_source_id, status, expires_at, seats, billing_interval",
+        )
         .eq("id", checkoutSessionId)
         .eq("account_id", accountId)
         .maybeSingle();
@@ -385,7 +415,18 @@ export async function runCheckout(
     const billingSeats = isHybridSeatPlan(seatPlan)
       ? effectiveSeats
       : planSeatAllowance(seatPlan);
-    const amountCop = checkoutAmountCop(seatPlan, effectiveSeats, "monthly");
+    // En el resume manda el intervalo persistido en la sesión (igual que
+    // plan y asientos); nunca el que el body mande en ese momento.
+    const effectiveInterval: BillingInterval = session
+      ? isBillingInterval(session.billing_interval)
+        ? session.billing_interval
+        : "monthly"
+      : requestedInterval;
+    const amountCop = checkoutAmountCop(
+      seatPlan,
+      effectiveSeats,
+      effectiveInterval,
+    );
     const amountInCents = amountCop * 100;
 
     // 2) Suscripción viva: si ya está `active` en un plan pago, no se
@@ -458,6 +499,7 @@ export async function runCheckout(
           payment_source_id: source.id,
           status: "pending",
           seats: effectiveSeats,
+          billing_interval: effectiveInterval,
         })
         .select()
         .single();
@@ -485,12 +527,13 @@ export async function runCheckout(
       throw new CheckoutError(403, t("sourceEmailMismatch"));
     }
 
-    // 4) Período facturado.
+    // 4) Período facturado: +1 mes (mensual) o +1 año (anual).
     const periodStart = dateOnly(now);
-    const periodEnd = dateOnly(plusOneMonth(now));
+    const periodEndDate = plusInterval(now, effectiveInterval);
+    const periodEnd = dateOnly(periodEndDate);
     const dueDate = dateOnly(plusDays(now, 5));
     const periodStartIso = now.toISOString();
-    const periodEndIso = plusOneMonth(now).toISOString();
+    const periodEndIso = periodEndDate.toISOString();
 
     // 5) Invoice ANTES del cobro — claim atómico del período (fix A2):
     //    número determinístico por cuenta+período; UNIQUE(number) de
@@ -507,6 +550,7 @@ export async function runCheckout(
         number,
         amount_cop: amountCop,
         seats: billingSeats,
+        billing_interval: effectiveInterval,
         status: "open",
         period_start: periodStart,
         period_end: periodEnd,
@@ -579,6 +623,8 @@ export async function runCheckout(
           plan_id: effectivePlanId,
           amount_cop: amountCop,
           seats: billingSeats,
+          billing_interval: effectiveInterval,
+          period_end: periodEnd,
           attempts: attempts + 1,
           last_attempt_at: now.toISOString(),
           failure_code: null,
@@ -605,6 +651,7 @@ export async function runCheckout(
       periodStart,
       periodEnd,
       seats: billingSeats,
+      billingInterval: effectiveInterval,
     };
 
     // 6) Primer cobro (COF recurrente: habilita los 3RI del cron).
@@ -675,6 +722,7 @@ export async function runCheckout(
         // el planId del body activaría un plan distinto del cobrado.
         planId: effectivePlanId,
         seats: billingSeats,
+        billingInterval: effectiveInterval,
         liveSubId: liveSub?.id ?? null,
         sourceId: source.id,
         customerEmail,
@@ -720,6 +768,7 @@ async function activateSubscription(args: {
   accountId: string;
   planId: string;
   seats: number;
+  billingInterval: BillingInterval;
   liveSubId: string | null;
   sourceId: string;
   customerEmail: string;
@@ -732,6 +781,7 @@ async function activateSubscription(args: {
     accountId,
     planId,
     seats,
+    billingInterval,
     liveSubId,
     sourceId,
     customerEmail,
@@ -744,6 +794,7 @@ async function activateSubscription(args: {
     status: "active",
     plan_id: planId,
     seats,
+    billing_interval: billingInterval,
     current_period_start: periodStartIso,
     current_period_end: periodEndIso,
     gateway_source_token: sourceId,

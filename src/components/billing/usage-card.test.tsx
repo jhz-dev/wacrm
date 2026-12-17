@@ -76,4 +76,11 @@ describe("BillingUsageCard — conversation quota", () => {
     expect(html).not.toContain(QUOTA_REACHED);
     expect(html).not.toContain("of ");
   });
+
+  it("shows the billing cycle when the subscription is annual", () => {
+    const html = render(payload(10, 1000, { billing_interval: "yearly" }));
+    expect(html).toContain("Billing cycle: Annual");
+    const monthly = render(payload(10, 1000, { billing_interval: "monthly" }));
+    expect(monthly).toContain("Billing cycle: Monthly");
+  });
 });

@@ -53,6 +53,7 @@ export async function GET() {
       period: currentPeriodKey(),
       counters,
       plan_id: sub?.planId ?? null,
+      billing_interval: sub?.billingInterval ?? null,
       limits: {
         // Cupo efectivo de asientos: max_agents del plan fijo o
         // max(seats, included_seats) en Business híbrido (107).

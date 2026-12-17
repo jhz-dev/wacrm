@@ -5,9 +5,11 @@ import {
   billedSeatsFor,
   canReduceSeats,
   checkoutAmountCop,
+  extraSeatPriceCop,
   includedSeatsFor,
   isHybridSeatPlan,
   normalizeSeats,
+  planPriceCop,
   seatLimitFor,
   seatsUsed,
   type SeatPlan,
@@ -18,9 +20,9 @@ const BUSINESS: SeatPlan = {
   maxAgents: null,
   includedSeats: 2,
   extraSeatPriceCopMonthly: 69000,
-  extraSeatPriceCopYearly: 690000,
+  extraSeatPriceCopYearly: 759000,
   priceCopMonthly: 249000,
-  priceCopYearly: 2490000,
+  priceCopYearly: 2739000,
 };
 
 const PRO: SeatPlan = {
@@ -29,7 +31,7 @@ const PRO: SeatPlan = {
   extraSeatPriceCopMonthly: null,
   extraSeatPriceCopYearly: null,
   priceCopMonthly: 150000,
-  priceCopYearly: 1500000,
+  priceCopYearly: 1650000,
 };
 
 const STARTER: SeatPlan = {
@@ -38,7 +40,7 @@ const STARTER: SeatPlan = {
   extraSeatPriceCopMonthly: null,
   extraSeatPriceCopYearly: null,
   priceCopMonthly: 90000,
-  priceCopYearly: 900000,
+  priceCopYearly: 990000,
 };
 
 describe("seat rules — Business híbrido", () => {
@@ -72,19 +74,31 @@ describe("seat rules — Business híbrido", () => {
     expect(normalizeSeats(2, STARTER)).toBeNull();
   });
 
-  it("calcula monto híbrido: base + extra × precio del asiento (mensual/anual)", () => {
+  it("calcula monto híbrido: base + extra × precio del asiento (mensual/anual, 11×)", () => {
     expect(checkoutAmountCop(BUSINESS, 2, "monthly")).toBe(249000);
     expect(checkoutAmountCop(BUSINESS, 3, "monthly")).toBe(318000);
     expect(checkoutAmountCop(BUSINESS, 5, "monthly")).toBe(249000 + 3 * 69000);
-    expect(checkoutAmountCop(BUSINESS, 2, "yearly")).toBe(2490000);
-    expect(checkoutAmountCop(BUSINESS, 3, "yearly")).toBe(2490000 + 690000);
+    expect(checkoutAmountCop(BUSINESS, 2, "yearly")).toBe(2739000);
+    expect(checkoutAmountCop(BUSINESS, 3, "yearly")).toBe(2739000 + 759000);
+    expect(checkoutAmountCop(BUSINESS, 5, "yearly")).toBe(2739000 + 3 * 759000);
   });
 
   it("planes fijos cobran el precio base sin importar asientos", () => {
     expect(checkoutAmountCop(PRO, 1, "monthly")).toBe(150000);
     expect(checkoutAmountCop(PRO, 5, "monthly")).toBe(150000);
     expect(checkoutAmountCop(STARTER, 1, "monthly")).toBe(90000);
-    expect(checkoutAmountCop(STARTER, 1, "yearly")).toBe(900000);
+    expect(checkoutAmountCop(STARTER, 1, "yearly")).toBe(990000);
+    expect(checkoutAmountCop(PRO, 1, "yearly")).toBe(1650000);
+    expect(checkoutAmountCop(BUSINESS, 2, "yearly")).toBe(2739000);
+  });
+
+  it("planPriceCop y extraSeatPriceCop separan precio base y asiento por ciclo", () => {
+    expect(planPriceCop(BUSINESS, "monthly")).toBe(249000);
+    expect(planPriceCop(BUSINESS, "yearly")).toBe(2739000);
+    expect(extraSeatPriceCop(BUSINESS, "monthly")).toBe(69000);
+    expect(extraSeatPriceCop(BUSINESS, "yearly")).toBe(759000);
+    expect(extraSeatPriceCop(PRO, "yearly")).toBe(0);
+    expect(planPriceCop(STARTER)).toBe(90000);
   });
 
   it("billedSeatsFor respeta incluidos/máximo en Business y el cupo del plan en fijos", () => {

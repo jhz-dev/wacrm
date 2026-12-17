@@ -49,7 +49,10 @@ describe('PricingTiers (cards de planes)', () => {
     expect(html).toContain('15-day free trial');
     expect(html).toContain('20-day free trial');
     expect(html).toContain(pricing.businessMonthlyNote.replace('{included}', '2').replace('{extra}', '$69.000'));
-    expect(html).toContain(pricing.businessYearlyNote.replace('{price}', '$2.490.000').replace('{included}', '2').replace('{extra}', '$690.000'));
+    expect(html).toContain(pricing.yearlyNote.replace('{price}', '$990.000'));
+    expect(html).toContain(pricing.yearlyNote.replace('{price}', '$1.650.000'));
+    expect(html).toContain(pricing.businessYearlyNote.replace('{price}', '$2.739.000').replace('{included}', '2').replace('{extra}', '$759.000'));
+    expect(html).toContain('(1 month free)');
   });
 
   it('usa usuarios del equipo, límites correctos y Business híbrido sin "unlimited users"', async () => {

@@ -34,7 +34,7 @@ import {
   isUniqueViolation,
   nextInvoiceNumber,
   plusDays,
-  plusOneMonth,
+  plusInterval,
 } from "./checkout";
 import {
   billedSeatsFor,
@@ -43,7 +43,11 @@ import {
   type SeatPlan,
 } from "./seats";
 import { trialDaysLeft } from "./trial-banner";
-import { DUNNING_OFFSET_DAYS, MAX_CHARGE_ATTEMPTS } from "./types";
+import {
+  DUNNING_OFFSET_DAYS,
+  MAX_CHARGE_ATTEMPTS,
+  normalizeBillingInterval,
+} from "./types";
 
 const t = getT("Billing.notifications");
 
@@ -94,6 +98,7 @@ interface SubRow {
   gateway_source_token: string | null;
   gateway_customer_id: string | null;
   seats?: number | null;
+  billing_interval?: string | null;
   pending_plan_id?: string | null;
   pending_plan_at?: string | null;
 }
@@ -105,6 +110,7 @@ interface InvoiceRow {
   subscription_id: string | null;
   amount_cop: number;
   status: string;
+  billing_interval?: string | null;
   period_start: string;
   period_end: string;
   attempts: number | null;
@@ -389,6 +395,7 @@ export async function runDailyBilling(
       // past_due ni notificaciones de pago.
       const subPlan = await getPlanRow(db, sub.plan_id);
       if (subPlan?.is_free === true) continue;
+      const billingInterval = normalizeBillingInterval(sub.billing_interval);
 
       // 2) Cancelación programada al vencer el período.
       if (sub.cancel_at_period_end) {
@@ -466,6 +473,9 @@ export async function runDailyBilling(
               status: "active",
               current_period_start: periodInvoice.period_start,
               current_period_end: periodInvoice.period_end,
+              billing_interval: normalizeBillingInterval(
+                periodInvoice.billing_interval ?? billingInterval,
+              ),
             })
             .eq("id", sub.id);
         }
@@ -480,7 +490,7 @@ export async function runDailyBilling(
           continue;
         }
         const periodEnd = dateOnly(
-          plusOneMonth(new Date(sub.current_period_end)),
+          plusInterval(new Date(sub.current_period_end), billingInterval),
         );
         const dueDate = dateOnly(
           plusDays(new Date(sub.current_period_end), 5),
@@ -490,7 +500,7 @@ export async function runDailyBilling(
         const invoiceAmount = checkoutAmountCop(
           seatPlan,
           isHybridSeatPlan(seatPlan) ? invoiceSeats : 1,
-          "monthly",
+          billingInterval,
         );
         // FIX M2: el número secuencial no es atómico — dos renovaciones
         // concurrentes (o una invoice manual) pueden calcular el mismo y
@@ -508,6 +518,7 @@ export async function runDailyBilling(
               number: await nextInvoiceNumber(db, now),
               amount_cop: invoiceAmount,
               seats: Math.max(1, Math.floor(invoiceSeats)),
+              billing_interval: billingInterval,
               status: "open",
               period_start: periodStartDate,
               period_end: periodEnd,
@@ -585,6 +596,9 @@ export async function runDailyBilling(
             status: "active",
             current_period_start: invoice.period_start,
             current_period_end: invoice.period_end,
+            billing_interval: normalizeBillingInterval(
+              invoice.billing_interval ?? billingInterval,
+            ),
           })
           .eq("id", sub.id);
         await notifyOwner(

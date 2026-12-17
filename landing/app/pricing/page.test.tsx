@@ -65,12 +65,16 @@ describe('/pricing (pública)', () => {
     expect(html).toContain(pricing.comparisonTitle);
     expect(html).toContain('<table');
     expect(html).toContain(pricing.faq.title);
-    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5'] as const) {
+    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
-    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5'] as const) {
+    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
+    expect(html).toContain('$990.000');
+    expect(html).toContain('$1.650.000');
+    expect(html).toContain('$2.739.000');
+    expect(html).toContain('$759.000');
     expect(html).not.toMatch(/agents? included/i);
   });
 

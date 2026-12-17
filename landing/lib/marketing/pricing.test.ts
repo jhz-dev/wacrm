@@ -29,7 +29,7 @@ function starterRow(overrides: Partial<PlanRow> = {}): PlanRow {
     id: 'starter',
     name: 'Starter',
     price_cop_monthly: 90_000,
-    price_cop_yearly: 900_000,
+    price_cop_yearly: 990_000,
     modules: ['crm_ai', 'collections'],
     max_agents: 2,
     max_conversations_mo: 1_000,
@@ -54,7 +54,7 @@ describe('toPricingTier', () => {
       id: 'starter',
       name: 'Starter',
       priceCopMonthly: 90_000,
-      priceCopYearly: 900_000,
+      priceCopYearly: 990_000,
       modules: ['crm_ai', 'collections'],
       maxAgents: 2,
       maxConversationsMo: 1_000,
@@ -273,7 +273,7 @@ describe('catalogTiers (fallback sin DB)', () => {
         allow_ai_packs: false,
         included_seats: 2,
         extra_seat_price_cop_monthly: 69_000,
-        extra_seat_price_cop_yearly: 690_000,
+        extra_seat_price_cop_yearly: 759_000,
         sort_order: 3,
       })
     );
@@ -281,7 +281,7 @@ describe('catalogTiers (fallback sin DB)', () => {
       allowByok: true,
       includedSeats: 2,
       extraSeatPriceCopMonthly: 69_000,
-      extraSeatPriceCopYearly: 690_000,
+      extraSeatPriceCopYearly: 759_000,
     });
   });
 });

@@ -20,15 +20,18 @@ describe("catálogo espejo de 106 (landing)", () => {
     });
   });
 
-  it("precios COP exactos de 106 (mensual y anual)", () => {
+  it("precios COP exactos de 106+111 (mensual y anual 11×, 1 mes gratis)", () => {
     expect(
       PLANS.map((p) => [p.id, p.priceCopMonthly, p.priceCopYearly])
     ).toEqual([
       ["free", 0, 0],
-      ["starter", 90_000, 900_000],
-      ["pro", 150_000, 1_500_000],
-      ["business", 249_000, 2_490_000],
+      ["starter", 90_000, 990_000],
+      ["pro", 150_000, 1_650_000],
+      ["business", 249_000, 2_739_000],
     ]);
+    for (const plan of PLANS.filter((p) => !p.isFree)) {
+      expect(plan.priceCopYearly).toBe(plan.priceCopMonthly * 11);
+    }
   });
 
   it("módulos por tier y límites de asientos/WhatsApp", () => {
@@ -61,7 +64,7 @@ describe("catálogo espejo de 106 (landing)", () => {
       null,
       null,
       null,
-      690_000,
+      759_000,
     ]);
   });
 

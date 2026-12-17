@@ -29,6 +29,7 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | Schema + RPCs + seed de planes | `supabase/migrations/073_billing_saas.sql` | `plans`, `subscriptions`, `usage_counters`, `billing_invoices`, `wompi_events` |
 | Catálogo comercial vigente (106) | `supabase/migrations/106_pricing_free_seats.sql` | columnas de catálogo, seed Free/Starter/Pro/Business híbrido, `start_trial`, `account_allows_byok`, `billing_invoices.plan_id` |
 | Asientos + downgrade Free (107) | `supabase/migrations/107_seat_management.sql` | `seats` en subscriptions/checkout_sessions/billing_invoices, `pending_plan_id/at`, RPCs atómicas de invitación/canje/asientos/estado y downgrade |
+| Facturación anual 11× (111) | `supabase/migrations/111_annual_billing.sql` | precios anuales (11× mensual), `billing_interval` en subscriptions/checkout_sessions/billing_invoices, reset a monthly en downgrade a Free |
 | Trial desde el signup + grants | `supabase/migrations/074_billing_trial_grants.sql` | trigger `on_auth_user_created_trial`; RPCs restringidas a `service_role` |
 | Estado de dunning | `supabase/migrations/075_billing_dunning.sql` | `attempts`, `last_attempt_at`, `failure_code`; tipos `billing_*` de `notifications` |
 | Estado 3DS | `supabase/migrations/076_checkout_sessions.sql` | `checkout_sessions` |
@@ -50,7 +51,7 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | `id` | TEXT PK | `free` \| `starter` \| `pro` \| `business` |
 | `name` | TEXT | |
 | `price_cop_monthly` | INTEGER | pesos; Wompi `amount_in_cents` = precio × 100 |
-| `price_cop_yearly` | INTEGER | nullable |
+| `price_cop_yearly` | INTEGER | pesos; anual = 11× mensual (1 mes gratis; 111) |
 | `modules` | TEXT[] | `crm_ai`, `collections`, `scheduling`, `dian`, `parser` |
 | `max_agents` | INTEGER | NULL = sin límite estático (Business se gobierna por asientos) |
 | `max_conversations_mo` | INTEGER | NULL = sin límite |
@@ -65,17 +66,18 @@ caso de soporte ver [docs/runbook-billing.md](./runbook-billing.md).
 | `extra_seat_price_cop_monthly` | INTEGER | NULL = no se venden asientos extra |
 | `extra_seat_price_cop_yearly` | INTEGER | NULL = no se venden asientos extra |
 
-Seed vigente (migración 106, expand-only/idempotente):
+Seed vigente (migraciones 106 + 111, expand-only/idempotentes; los precios
+anuales son **11× el mensual: pagás 11 meses, el 12.º es gratis**):
 
 | id | mensual | anual | módulos | usuarios | WhatsApp/mes | IA/mes | resp/conv | trial | BYOK | packs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `free` | 0 | 0 | `crm_ai` | 1 | 50 | 5 | 10 | — (active rodante) | no | no |
-| `starter` | 90.000 | 900.000 | `crm_ai`, `collections` | 2 | 200 | 30 | 10 | 15 días | no | sí |
-| `pro` | 150.000 | 1.500.000 | + `scheduling` | 5 | 500 | 100 | 10 | 20 días | no | sí |
-| `business` | 249.000 | 2.490.000 | todos | 2 incluidos + extra $69.000/mes ($690.000/año) | ilimitado | ilimitado fair-use (10.000 resp/mes) | 1–50 (default 10) | 20 días | sí | no |
+| `starter` | 90.000 | 990.000 | `crm_ai`, `collections` | 2 | 200 | 30 | 10 | 15 días | no | sí |
+| `pro` | 150.000 | 1.650.000 | + `scheduling` | 5 | 500 | 100 | 10 | 20 días | no | sí |
+| `business` | 249.000 | 2.739.000 | todos | 2 incluidos + extra $69.000/mes ($759.000/año) | ilimitado | ilimitado fair-use (10.000 resp/mes) | 1–50 (default 10) | 20 días | sí | no |
 
-Business es híbrido: el precio base ($249.000/mes · $2.490.000/año) incluye
-`included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($690.000/año).
+Business es híbrido: el precio base ($249.000/mes · $2.739.000/año) incluye
+`included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($759.000/año).
 La venta, facturación y enforcement de asientos viven desde la migración 107:
 `subscriptions.seats` guarda el total asignado (mínimo 2, máximo 100),
 `checkout_sessions.seats` conserva la cantidad en el resume 3DS y
@@ -163,6 +165,7 @@ quedan como historia: 106 es la fuente vigente.
 | `current_period_start` / `current_period_end` | TIMESTAMPTZ | el ciclo que el cron factura |
 | `cancel_at_period_end` | BOOLEAN | cancelación programada |
 | `seats` | INTEGER NOT NULL DEFAULT 1 | total de asientos (Business híbrido; mínimo 2, CHECK >= 1; 107) |
+| `billing_interval` | TEXT NOT NULL DEFAULT 'monthly' | `monthly` \| `yearly`; CHECK; filas existentes backfilled a `monthly` (111) |
 | `pending_plan_id` / `pending_plan_at` | TEXT FK → `plans` / TIMESTAMPTZ | downgrade programado (Free al fin del período/trial; 107) |
 | `payment_provider` | TEXT | default `wompi` (multi-pasarela desde el día 1) |
 | `gateway_customer_id` | TEXT | email usado en el gateway (fuentes de pago) |
@@ -270,6 +273,7 @@ cliente final (eso es el módulo M2).
 | `number` | TEXT UNIQUE | clave de reconciliación con el webhook (ver [numeración](#numeración-de-facturas)) |
 | `amount_cop` | INTEGER | pesos |
 | `seats` | INTEGER NOT NULL DEFAULT 1 | snapshot de asientos facturados (107) |
+| `billing_interval` | TEXT NOT NULL DEFAULT 'monthly' | snapshot del ciclo facturado (`monthly` \| `yearly`; 111) |
 | `status` | TEXT | `open` \| `paid` \| `void` \| `failed` (app-managed, sin CHECK) |
 | `period_start` / `period_end` / `due_date` | DATE | |
 | `gateway_payment_link_id` | TEXT | reservada |
@@ -290,9 +294,10 @@ Ledger de idempotencia y auditoría del webhook: `event_id` (PK), `event`,
 
 Estado transitorio del desafío 3DS: `account_id`, `plan_id`,
 `payment_source_id` (la fuente PENDING del gateway), `seats` (asientos
-elegidos en Business; 107), `status` (`pending` \| `completed`), `expires_at`
-(1 hora). Existe para que el resume de 3DS no acepte nunca un id de fuente que
-venga del body del cliente y conserve la cantidad de asientos cobrada.
+elegidos en Business; 107), `billing_interval` (`monthly` \| `yearly`; 111),
+`status` (`pending` \| `completed`), `expires_at` (1 hora). Existe para que el
+resume de 3DS no acepte nunca un id de fuente que venga del body del cliente y
+conserve la cantidad de asientos e intervalo cobrados.
 
 ### Las tablas BYOA
 
@@ -475,7 +480,9 @@ cargo recurrente lo inicia el comercio con `POST /transactions` +
 2. `cancel_at_period_end` vencidas → `canceled`.
 3. vencidas sin fuente tokenizada → `past_due` + notificación.
 4. vencidas con fuente → busca o crea la invoice del período nuevo (con
-   `plan_id = sub.plan_id`) y cobra (3RI).
+   `plan_id = sub.plan_id`, `billing_interval = sub.billing_interval`) y cobra
+   (3RI). El monto usa el precio del intervalo (base + asientos extra anuales si
+   `billing_interval = 'yearly'`) y el período avanza +1 mes o +1 año.
 5. dunning sobre esa invoice: intento inicial + reintentos en días 1/3/5.
 
 ### Endpoint
@@ -871,6 +878,47 @@ payment**, not at the end of the calendar month:
   `listRemainingAddonPacks` lists paid unexpired packs from any purchase
   period; UI copy (`messages/{es,en,pt,ko}.json` + `ai_addon_packs.description`)
   says packs expire 1 month after purchase.
+
+## Facturación anual (migración 111)
+
+Anual = **11× mensual** (pagás 11 meses, el 12.º es gratis): Starter
+$990.000/año, Pro $1.650.000/año y Business $2.739.000/año (incluye 2 asientos;
+asiento extra $759.000/año). Los precios mensuales, trials, límites, BYOK y
+packs no cambian.
+
+- **Persistencia**: `billing_interval` (`monthly` | `yearly`, CHECK) en
+  `subscriptions`, `checkout_sessions` y `billing_invoices`, default `monthly`
+  con backfill de filas existentes. `apply_scheduled_downgrade` resetea a
+  `monthly` al pasar a Free (Free es rodante mensual; no hay Free anual).
+- **Checkout**: `POST /api/billing/checkout` acepta `interval` (`monthly` |
+  `yearly`; ausente = `monthly` por compatibilidad; otro valor → 400
+  `invalidInterval`). `runCheckout` calcula `checkoutAmountCop(plan, seats,
+  interval)`, guarda `billing_interval` en invoice/suscripción/sesión 3DS y
+  abre el período con `+1 mes` o `+1 año` (`plusInterval`). El resume 3DS usa
+  SIEMPRE el `billing_interval` persistido en `checkout_sessions` (el body no
+  lo pisa), igual que plan y asientos. El reintento same-day actualiza monto,
+  `billing_interval` y `period_end` de la invoice existente. Upgrades desde
+  Free/trial pueden elegir anual.
+- **Webhook**: activa con `billing_interval` y período de la invoice
+  (incluido PSE/3DS pendiente); la guarda de no-op compara también el
+  intervalo.
+- **Cron**: las renovaciones usan `subscriptions.billing_interval` para monto
+  (precio anual + asientos extra anuales) y `+1 año`; dunning y reintentos no
+  cambian (siguen reintentando la misma invoice por su monto/intervalo).
+  Cambios de asientos siguen aplicando a la próxima renovación en el intervalo
+  de la suscripción (sin prorrateo).
+- **UI**: el grid de planes muestra precio mensual y anual con “ahorrás 1 mes”
+  y CTA mensual + CTA anual (`/settings/billing/checkout?plan=<id>&interval=yearly`);
+  checkout lee `?interval=`, ofrece toggle Mensual / Anual · 1 mes gratis,
+  recalcula total en vivo (incluidos asientos Business) y muestra el intervalo
+  en el resumen de éxito. La card de suscripción y la card de uso muestran el
+  ciclo actual (y próxima renovación); el diálogo de asientos usa el precio del
+  ciclo. Landing: precios anuales actualizados, copy “(1 mes gratis)” y FAQ
+  explicando los 11 meses + 12.º gratis (4 idiomas en app y landing).
+- **Chequeo local**: `supabase/ci/annual-billing-checks.sql` (precios,
+  default/CHECK/persistencia, downgrade resetea a monthly) +
+  `verify-schema.sql` + `tenant-write-checks.sql` + test estático
+  `src/lib/billing/annual-billing-migration.test.ts`.
 
 ## Relacionado
 

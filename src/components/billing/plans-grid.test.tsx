@@ -49,15 +49,21 @@ const plans: PlanPayload[] = [
     allow_ai_packs: false,
     trial_days: 0,
   }),
-  plan("starter", "Starter", 1, 2, { max_conversations_mo: 200 }),
+  plan("starter", "Starter", 1, 2, {
+    price_cop_monthly: 90000,
+    price_cop_yearly: 990000,
+    max_conversations_mo: 200,
+  }),
   plan("pro", "Pro", 2, 5, {
+    price_cop_monthly: 150000,
+    price_cop_yearly: 1650000,
     max_conversations_mo: 500,
     ai_conversations_mo: 100,
     trial_days: 20,
   }),
   plan("business", "Business", 3, null, {
     price_cop_monthly: 249000,
-    price_cop_yearly: 2490000,
+    price_cop_yearly: 2739000,
     modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
     ai_conversations_mo: null,
     ai_max_per_conversation: 10,
@@ -65,7 +71,7 @@ const plans: PlanPayload[] = [
     allow_ai_packs: false,
     included_seats: 2,
     extra_seat_price_cop_monthly: 69000,
-    extra_seat_price_cop_yearly: 690000,
+    extra_seat_price_cop_yearly: 759000,
     trial_days: 20,
   }),
 ];
@@ -92,7 +98,7 @@ function count(haystack: string, needle: string): number {
 describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("sin suscripción: 4 planes, Suscribirme solo en pagos y Free sin link a checkout", () => {
     const html = render(null, null);
-    expect(count(html, copy.subscribe)).toBe(3);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(3);
     expect(html).not.toContain(copy.currentPlanBadge);
     expect(html).toContain("/settings/billing/checkout?plan=starter");
     expect(html).toContain("/settings/billing/checkout?plan=pro");
@@ -106,7 +112,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("active: badge Plan actual en el plan actual, sin CTA en ese plan y Suscribirme en los otros pagos", () => {
     const html = render("starter", "active");
     expect(count(html, copy.currentPlanBadge)).toBe(1);
-    expect(count(html, copy.subscribe)).toBe(2);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(2);
     expect(html).not.toContain("/settings/billing/checkout?plan=starter");
     expect(html).toContain("/settings/billing/checkout?plan=pro");
     expect(html).toContain("/settings/billing/checkout?plan=business");
@@ -115,7 +121,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("Free active: badge Plan actual, sin CTA ni checkout para Free; pagos ofrecen Suscribirme", () => {
     const html = render("free", "active");
     expect(count(html, copy.currentPlanBadge)).toBe(1);
-    expect(count(html, copy.subscribe)).toBe(3);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(3);
     expect(html).not.toContain("/settings/billing/checkout?plan=free");
     expect(html).toContain("/settings/billing/checkout?plan=starter");
   });
@@ -123,7 +129,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("trialing: Activar plan en el plan actual con href al checkout, sin badge, y Suscribirme en los otros pagos", () => {
     const html = render("pro", "trialing");
     expect(count(html, copy.activatePlan)).toBe(1);
-    expect(count(html, copy.subscribe)).toBe(2);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(2);
     expect(html).not.toContain(copy.currentPlanBadge);
     expect(html).toContain("/settings/billing/checkout?plan=pro");
     expect(html).toContain("/settings/billing/checkout?plan=starter");
@@ -133,7 +139,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("past_due: Pagar plan en el plan actual con estilo destructivo y href al checkout, sin badge", () => {
     const html = render("business", "past_due");
     expect(count(html, copy.payPlan)).toBe(1);
-    expect(count(html, copy.subscribe)).toBe(2);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(2);
     expect(html).not.toContain(copy.currentPlanBadge);
     expect(html).toContain("text-destructive");
     expect(html).toContain("/settings/billing/checkout?plan=business");
@@ -143,7 +149,7 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
 
   it("canceled: Suscribirme en los 3 planes pagos (Free nunca link), sin badge, con href al checkout del plan actual", () => {
     const html = render("starter", "canceled");
-    expect(count(html, copy.subscribe)).toBe(3);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(3);
     expect(html).not.toContain(copy.currentPlanBadge);
     expect(html).not.toContain(copy.payPlan);
     expect(html).not.toContain(copy.activatePlan);
@@ -154,8 +160,43 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
   it("planes no actuales siempre muestran Suscribirme aunque el plan actual esté past_due", () => {
     const html = render("starter", "past_due");
     expect(count(html, copy.payPlan)).toBe(1);
-    expect(count(html, copy.subscribe)).toBe(2);
-    expect(count(html, "/settings/billing/checkout?plan=")).toBe(3);
+    expect(count(html, `>${copy.subscribe}<`)).toBe(2);
+    expect(html.match(/href="\/settings\/billing\/checkout\?plan=[^"&]+"/g)).toHaveLength(3);
+    expect(html.match(/&amp;interval=yearly"/g)).toHaveLength(3);
+    expect(count(html, `>${copy.subscribeAnnual}<`)).toBe(3);
+  });
+
+  it("cada plan pago ofrece CTA anual hacia checkout?plan=<id>&interval=yearly (11×, ahorrás 1 mes)", () => {
+    const html = render(null, null);
+    for (const id of ["starter", "pro", "business"]) {
+      expect(html).toContain(
+        `href="/settings/billing/checkout?plan=${id}&amp;interval=yearly"`,
+      );
+    }
+    expect(html).not.toContain(
+      "/settings/billing/checkout?plan=free&interval=yearly",
+    );
+    expect(count(html, `>${copy.subscribeAnnual}<`)).toBe(3);
+    expect(html).toContain("$990.000 al año");
+    expect(html).toContain("$1.650.000 al año");
+    expect(html).toContain("$2.739.000/año");
+    expect(html).toContain("ahorrás 1 mes");
+  });
+
+  it("plan actual active no muestra CTA mensual ni anual en su card", () => {
+    const html = render("starter", "active");
+    expect(html).not.toContain(
+      'href="/settings/billing/checkout?plan=starter"',
+    );
+    expect(html).not.toContain(
+      'href="/settings/billing/checkout?plan=starter&amp;interval=yearly"',
+    );
+    expect(html).toContain(
+      'href="/settings/billing/checkout?plan=pro&amp;interval=yearly"',
+    );
+    expect(html).toContain(
+      'href="/settings/billing/checkout?plan=business&amp;interval=yearly"',
+    );
   });
 
   it("muestra asientos como usuarios del equipo, no como agentes, y Business híbrido", () => {
@@ -166,8 +207,8 @@ describe("BillingPlansGrid — current plan CTA matrix", () => {
     expect(html).toContain("1 usuario del equipo incluido");
     expect(html).toContain("incluye 2 usuarios");
     expect(html).toContain("$69.000");
-    expect(html).toContain("$2.490.000/año");
-    expect(html).toContain("$690.000/año");
+    expect(html).toContain("$2.739.000/año");
+    expect(html).toContain("$759.000/año");
     expect(html).toContain(copy.byokIncluded);
     expect(html).toContain(copy.aiPlatformIncluded);
     expect(html).toContain(copy.maxAiConversationsUnlimited);

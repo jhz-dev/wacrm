@@ -74,7 +74,7 @@ const PLAN_ROW = {
   id: "pro",
   name: "Pro",
   price_cop_monthly: 150000,
-  price_cop_yearly: 1500000,
+  price_cop_yearly: 1650000,
   modules: ["crm_ai", "collections", "scheduling"],
   max_agents: null,
   max_conversations_mo: null,

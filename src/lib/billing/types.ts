@@ -38,6 +38,22 @@ export function isPlanId(value: unknown): value is PlanId {
   return typeof value === "string" && (PLAN_IDS as readonly string[]).includes(value);
 }
 
+/** Ciclo de facturación persistido por suscripción/sesión/factura (111). */
+export const BILLING_INTERVALS = ["monthly", "yearly"] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+
+export function isBillingInterval(value: unknown): value is BillingInterval {
+  return (
+    typeof value === "string" &&
+    (BILLING_INTERVALS as readonly string[]).includes(value)
+  );
+}
+
+/** Normaliza cualquier valor desconocido/legacy a 'monthly'. */
+export function normalizeBillingInterval(value: unknown): BillingInterval {
+  return isBillingInterval(value) ? value : "monthly";
+}
+
 /** `subscription_status` (061). */
 export const SUBSCRIPTION_STATUSES = [
   "trialing",
@@ -120,6 +136,8 @@ export interface BillingSubscription {
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
+  /** Ciclo de facturación vigente (mensual/anual; 111). */
+  billingInterval: BillingInterval;
   /** Total de asientos asignados (Business híbrido; 107). En planes
    *  fijos el cupo efectivo sigue siendo `plan.maxAgents`. */
   seats: number;

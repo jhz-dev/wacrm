@@ -38,17 +38,29 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { BillingIntervalToggle } from "@/components/billing/interval-toggle";
 import { getDateLocale } from "@/i18n/date-locale";
 import { formatCop } from "@/lib/currency";
 import {
   MAX_SEATS,
   checkoutAmountCop,
+  extraSeatPriceCop,
   includedSeatsFor,
   isHybridSeatPlan,
+  planPriceCop,
   type SeatPlan,
 } from "@/lib/billing/seats";
-import { isPlanId, type PlanId } from "@/lib/billing/types";
+import {
+  isPlanId,
+  type BillingInterval,
+  type PlanId,
+} from "@/lib/billing/types";
 import type { PlanPayload } from "@/components/billing/types";
+import {
+  approvedInvoiceInterval,
+  buildCheckoutRequestBody,
+  resolveCheckoutInterval,
+} from "./checkout-interval";
 import {
   normalizeCheckoutResponse,
   type CheckoutResponse,
@@ -112,6 +124,11 @@ function CheckoutPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [declinedMessage, setDeclinedMessage] = useState<string | null>(null);
   const [approvedUntil, setApprovedUntil] = useState<string | null>(null);
+  const [approvedInterval, setApprovedInterval] =
+    useState<BillingInterval | null>(null);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>(() =>
+    resolveCheckoutInterval(searchParams.get("interval")),
+  );
 
   const [cardNumber, setCardNumber] = useState("");
   const [cardName, setCardName] = useState("");
@@ -142,12 +159,19 @@ function CheckoutPageInner() {
     : 1;
   const totalAmountCop =
     seatPlan != null
-      ? checkoutAmountCop(seatPlan, effectiveSeats, "monthly")
+      ? checkoutAmountCop(seatPlan, effectiveSeats, billingInterval)
       : 0;
   const extraSeatsCount = isHybrid
     ? Math.max(effectiveSeats - includedSeats, 0)
     : 0;
-  const extraSeatPrice = seatPlan?.extraSeatPriceCopMonthly ?? 0;
+  const extraSeatPrice = seatPlan
+    ? extraSeatPriceCop(seatPlan, billingInterval)
+    : 0;
+  const basePrice = seatPlan ? planPriceCop(seatPlan, billingInterval) : 0;
+  const periodLabel =
+    billingInterval === "yearly"
+      ? t("settings.perYear")
+      : t("settings.perMonth");
 
   useEffect(() => {
     let cancelled = false;
@@ -260,6 +284,7 @@ function CheckoutPageInner() {
             ? format(new Date(r.invoice.periodEnd), "d MMM yyyy", { locale: dateLocale })
             : null,
         );
+        setApprovedInterval(approvedInvoiceInterval(r, billingInterval));
         setPhase("approved");
         return "done";
       case "pending":
@@ -307,13 +332,16 @@ function CheckoutPageInner() {
       return;
     }
     setPhase("processing");
-    const r = await sendCheckout({
-      planId,
-      seats: isHybrid ? effectiveSeats : 1,
-      cardToken,
-      acceptanceToken: config.acceptance.acceptanceToken,
-      acceptPersonalAuth: config.acceptance.acceptPersonalAuth,
-    });
+    const r = await sendCheckout(
+      buildCheckoutRequestBody({
+        planId,
+        seats: isHybrid ? effectiveSeats : 1,
+        interval: billingInterval,
+        cardToken,
+        acceptanceToken: config.acceptance.acceptanceToken,
+        acceptPersonalAuth: config.acceptance.acceptPersonalAuth,
+      }),
+    );
     if (!r) {
       setError(t("checkout.loadFailed"));
       setPhase("form");
@@ -331,13 +359,16 @@ function CheckoutPageInner() {
     try {
       for (let i = 0; i < 60; i++) {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
-        const r = await sendCheckout({
-          planId,
-          seats: isHybrid ? effectiveSeats : 1,
-          checkoutSessionId,
-          acceptanceToken: config.acceptance!.acceptanceToken,
-          acceptPersonalAuth: config.acceptance!.acceptPersonalAuth,
-        });
+        const r = await sendCheckout(
+          buildCheckoutRequestBody({
+            planId,
+            seats: isHybrid ? effectiveSeats : 1,
+            interval: billingInterval,
+            checkoutSessionId,
+            acceptanceToken: config.acceptance!.acceptanceToken,
+            acceptPersonalAuth: config.acceptance!.acceptPersonalAuth,
+          }),
+        );
         if (!r) continue;
         if (handleResult(r) === "done") return;
       }
@@ -415,6 +446,17 @@ function CheckoutPageInner() {
                 ? t("checkout.successDesc", { plan: plan.name, date: approvedUntil })
                 : t("checkout.successTitle")}
             </CardDescription>
+            {approvedInterval ? (
+              <p className="text-xs text-muted-foreground">
+                {t("checkout.successInterval", {
+                  interval: t(
+                    approvedInterval === "yearly"
+                      ? "settings.intervalYearly"
+                      : "settings.intervalMonthly",
+                  ),
+                })}
+              </p>
+            ) : null}
           </CardHeader>
           <CardContent className="flex justify-center">
             <Link href="/settings/billing">
@@ -477,11 +519,14 @@ function CheckoutPageInner() {
               {t("checkout.cardSectionTitle")}
             </CardTitle>
             <CardDescription className="flex items-baseline gap-1">
-              {t("checkout.totalLabel")}:{" "}
+              {billingInterval === "yearly"
+                ? t("checkout.totalLabelAnnual")
+                : t("checkout.totalLabelMonthly")}
+              :{" "}
               <span className="text-lg font-bold text-foreground">
                 {formatCop(totalAmountCop)}
               </span>
-              <span>{t("settings.perMonth")}</span>
+              <span>{periodLabel}</span>
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -491,6 +536,16 @@ function CheckoutPageInner() {
                   {error}
                 </div>
               )}
+              <div className="flex flex-col gap-2">
+                <Label className="text-muted-foreground">
+                  {t("checkout.intervalLabel")}
+                </Label>
+                <BillingIntervalToggle
+                  value={billingInterval}
+                  onChange={setBillingInterval}
+                  disabled={busy}
+                />
+              </div>
               {isHybrid ? (
                 <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3">
                   <Label htmlFor="seats" className="text-muted-foreground">
@@ -510,6 +565,7 @@ function CheckoutPageInner() {
                     {t("checkout.seatsHint", {
                       min: minSeats,
                       price: formatCop(extraSeatPrice),
+                      period: periodLabel,
                     })}
                   </p>
                   <div className="text-xs text-muted-foreground">
@@ -517,7 +573,8 @@ function CheckoutPageInner() {
                       {t("checkout.seatsBaseLine", {
                         plan: plan.name,
                         included: includedSeats,
-                        price: formatCop(plan.price_cop_monthly),
+                        price: formatCop(basePrice),
+                        period: periodLabel,
                       })}
                     </p>
                     {extraSeatsCount > 0 ? (
@@ -526,6 +583,7 @@ function CheckoutPageInner() {
                           count: extraSeatsCount,
                           price: formatCop(extraSeatPrice),
                           total: formatCop(extraSeatsCount * extraSeatPrice),
+                          period: periodLabel,
                         })}
                       </p>
                     ) : null}

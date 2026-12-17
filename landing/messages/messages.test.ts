@@ -117,7 +117,7 @@ describe('subconjunto de mensajes del landing', () => {
       ...['seats', 'whatsappConversations', 'aiConversations', 'aiReplies', 'trial'].map(
         (row) => `Marketing.pricing.rows.${row}`,
       ),
-      ...['q1', 'q2', 'q3', 'q4', 'q5'].flatMap((n) => [
+      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].flatMap((n) => [
         `Marketing.pricing.faq.${n}`,
         `Marketing.pricing.faq.a${n.slice(1)}`,
       ]),
@@ -145,6 +145,7 @@ describe('subconjunto de mensajes del landing', () => {
       'Marketing.pricing.freeForever',
       'Marketing.pricing.businessMonthlyNote',
       'Marketing.pricing.businessYearlyNote',
+      'Marketing.pricing.yearlyNote',
       'Marketing.pricing.seatsIncludedWithExtra',
       'Marketing.pricing.byokBusinessOnly',
       'Marketing.pricing.seeAllDetails',

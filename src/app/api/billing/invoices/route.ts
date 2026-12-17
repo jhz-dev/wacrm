@@ -40,7 +40,7 @@ export async function GET() {
     const { data, error } = await ctx.supabase
       .from("billing_invoices")
       .select(
-        "id, number, amount_cop, status, period_start, period_end, due_date, paid_at, created_at",
+        "id, number, amount_cop, status, billing_interval, period_start, period_end, due_date, paid_at, created_at",
       )
       .eq("account_id", ctx.accountId)
       .order("created_at", { ascending: false })

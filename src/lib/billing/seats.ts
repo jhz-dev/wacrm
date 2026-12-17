@@ -6,14 +6,15 @@
 // Business es HÍBRIDO: `max_agents = NULL`, precio base
 // (`price_cop_monthly/yearly`) incluye `included_seats` (2) y cada
 // asiento extra cuesta `extra_seat_price_cop_monthly/yearly`
-// ($69.000/mes, $690.000/año). `subscriptions.seats` guarda el total
+// ($69.000/mes, $759.000/año — 11×, 1 mes gratis desde 111).
+// `subscriptions.seats` guarda el total
 // asignado (mínimo `included_seats`, máximo `MAX_SEATS`).
 //
 // Espejo exacto de `account_seat_limit()` y del cálculo de montos
 // de checkout/renovaciones en SQL/TS.
 // ============================================================
 
-import type { Plan } from "./types";
+import type { BillingInterval, Plan } from "./types";
 
 export const MAX_SEATS = 100;
 
@@ -96,6 +97,26 @@ export function normalizeSeats(
   return input;
 }
 
+/** Precio base del plan en COP para el ciclo pedido. */
+export function planPriceCop(
+  plan: SeatPlan,
+  interval: BillingInterval = "monthly",
+): number {
+  return interval === "yearly"
+    ? (plan.priceCopYearly ?? 0)
+    : (plan.priceCopMonthly ?? 0);
+}
+
+/** Precio en COP del asiento extra para el ciclo pedido (0 si no aplica). */
+export function extraSeatPriceCop(
+  plan: SeatPlan,
+  interval: BillingInterval = "monthly",
+): number {
+  return interval === "yearly"
+    ? (plan.extraSeatPriceCopYearly ?? 0)
+    : (plan.extraSeatPriceCopMonthly ?? 0);
+}
+
 /**
  * Monto en COP del ciclo: base del plan + asientos extra × precio
  * del asiento extra (solo Business). Para planes fijos es el precio
@@ -104,22 +125,16 @@ export function normalizeSeats(
 export function checkoutAmountCop(
   plan: SeatPlan,
   seats: number | null | undefined,
-  interval: "monthly" | "yearly" = "monthly",
+  interval: BillingInterval = "monthly",
 ): number {
-  const base =
-    interval === "yearly"
-      ? (plan.priceCopYearly ?? 0)
-      : (plan.priceCopMonthly ?? 0);
+  const base = planPriceCop(plan, interval);
   if (!isHybridSeatPlan(plan)) return base;
   const included = includedSeatsFor(plan);
   const requested =
     typeof seats === "number" && Number.isInteger(seats) ? seats : included;
   const effective = Math.max(requested, included);
   const extra = effective - included;
-  const extraPrice =
-    interval === "yearly"
-      ? (plan.extraSeatPriceCopYearly ?? 0)
-      : (plan.extraSeatPriceCopMonthly ?? 0);
+  const extraPrice = extraSeatPriceCop(plan, interval);
   return base + extra * extraPrice;
 }
 

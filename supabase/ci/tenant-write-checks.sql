@@ -1026,4 +1026,64 @@ END;
 $$;
 RESET ROLE;
 
+-- ============================================================
+-- Annual billing interval (111)
+-- ============================================================
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_account UUID := current_setting('ci.account_a')::uuid;
+  v_sub_id UUID;
+  v_session_id UUID;
+  v_interval TEXT;
+BEGIN
+  SELECT id INTO v_sub_id FROM subscriptions WHERE account_id = v_account LIMIT 1;
+  IF v_sub_id IS NULL THEN
+    RAISE EXCEPTION '111 fixture missing subscription';
+  END IF;
+  SELECT billing_interval INTO v_interval FROM subscriptions WHERE id = v_sub_id;
+  IF v_interval <> 'monthly' THEN
+    RAISE EXCEPTION 'subscription billing_interval default is not monthly: %', v_interval;
+  END IF;
+  UPDATE subscriptions SET billing_interval = 'yearly' WHERE id = v_sub_id;
+  IF (SELECT billing_interval FROM subscriptions WHERE id = v_sub_id) <> 'yearly' THEN
+    RAISE EXCEPTION 'subscription billing_interval update to yearly failed';
+  END IF;
+  BEGIN
+    UPDATE subscriptions SET billing_interval = 'weekly' WHERE id = v_sub_id;
+    RAISE EXCEPTION 'subscriptions billing_interval check accepted an invalid value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  SELECT billing_interval INTO v_interval FROM billing_invoices
+  WHERE id = 'f3000000-0000-4000-8000-000000000001';
+  IF v_interval <> 'monthly' THEN
+    RAISE EXCEPTION 'billing_invoices billing_interval default is not monthly: %', v_interval;
+  END IF;
+  UPDATE billing_invoices SET billing_interval = 'yearly'
+  WHERE id = 'f3000000-0000-4000-8000-000000000001';
+  BEGIN
+    UPDATE billing_invoices SET billing_interval = 'weekly'
+    WHERE id = 'f3000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'billing_invoices billing_interval check accepted an invalid value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  INSERT INTO checkout_sessions (account_id, plan_id, payment_source_id, status)
+  VALUES (v_account, 'starter', 'src-111-test', 'pending')
+  RETURNING id INTO v_session_id;
+  SELECT billing_interval INTO v_interval FROM checkout_sessions WHERE id = v_session_id;
+  IF v_interval <> 'monthly' THEN
+    RAISE EXCEPTION 'checkout_sessions billing_interval default is not monthly: %', v_interval;
+  END IF;
+  UPDATE checkout_sessions SET billing_interval = 'yearly' WHERE id = v_session_id;
+  BEGIN
+    UPDATE checkout_sessions SET billing_interval = 'weekly' WHERE id = v_session_id;
+    RAISE EXCEPTION 'checkout_sessions billing_interval check accepted an invalid value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
+
 ROLLBACK;

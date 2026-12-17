@@ -63,7 +63,7 @@ const ROW = {
   seats_used: 3,
   included_seats: 2,
   extra_seat_price_cop_monthly: 69000,
-  extra_seat_price_cop_yearly: 690000,
+  extra_seat_price_cop_yearly: 759000,
   trial_ends_at: null,
   pending_plan_id: null,
   pending_plan_at: null,
@@ -95,7 +95,7 @@ describe("GET /api/account/seats", () => {
       perSeat: true,
       status: "active",
       extraSeatPriceCopMonthly: 69000,
-      extraSeatPriceCopYearly: 690000,
+      extraSeatPriceCopYearly: 759000,
     });
     expect(h.rpcCalls[0]).toEqual({
       name: "account_seat_state",
