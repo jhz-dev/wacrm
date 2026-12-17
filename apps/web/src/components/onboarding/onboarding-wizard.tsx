@@ -1,16 +1,18 @@
 "use client";
 
 // ============================================================
-// Wizard de onboarding self-serve (T5.2) — 3 pasos:
+// Wizard de onboarding self-serve (T5.2) — 5 pasos:
 //   1. Conectar WhatsApp  → deep-link a /settings?tab=whatsapp
 //   2. Conectar Wompi BYOA → deep-link a /settings/payments
-//   3. Elegir vertical     → seed de KB + clonado de la plantilla
+//   3. Plantillas WhatsApp → catálogo + submit a Meta (opcional)
+//   4. Elegir vertical     → seed de KB + clonado de la plantilla
 //      de flow (best-effort, ver lib/onboarding/confirm-vertical).
+//   5. Tu negocio          → captura de KB del negocio (opcional)
 //
 // Los pasos 1-2 se marcan por DETECCIÓN EN VIVO (GET /api/onboarding),
 // no por flags persistidos: el usuario abre los ajustes en otra
-// pantalla, vuelve, y el checkmark refleja la realidad. El paso 3
-// persiste en accounts.onboarding_state (071).
+// pantalla, vuelve, y el checkmark refleja la realidad. Los pasos 3-5
+// persisten en accounts.onboarding_state (071).
 //
 // Skippable por diseño (recomendado, nunca obligatorio): "Omitir por
 // ahora" cierra el wizard; el SetupChecklist del dashboard sigue
@@ -30,6 +32,7 @@ import {
   CreditCard,
   Dumbbell,
   GraduationCap,
+  LayoutTemplate,
   MessageCircle,
   Stethoscope,
   Store,
@@ -49,7 +52,9 @@ import type { Vertical } from "@/lib/ai/verticals";
 import { VERTICALS } from "@/lib/ai/verticals";
 import { confirmVertical } from "@/lib/onboarding/confirm-vertical";
 import { stepStatus, type OnboardingState } from "@/lib/onboarding/state";
+import type { TemplateCatalogResponse } from "@/lib/whatsapp/template-catalog";
 import { BusinessStep } from "./business-step";
+import { TemplatesStep } from "./templates-step";
 import {
   fetchOnboarding,
   makeVerticalConfirmActions,
@@ -61,6 +66,7 @@ import { cn } from "@/lib/utils";
 const STEP_ICONS = {
   whatsapp: MessageCircle,
   payments: CreditCard,
+  templates: LayoutTemplate,
   vertical: Store,
   business: BookOpen,
 } as const;
@@ -89,10 +95,17 @@ export interface WizardBodyProps {
   /** La vertical se acaba de confirmar en esta sesión: habilita el
    *  paso "Tu negocio" aunque haya vertical sin kbCapturedAt. */
   businessUnlocked?: boolean;
+  /** Optional preloaded catalog / selection for SSR tests and previews. */
+  templatesCatalog?: TemplateCatalogResponse | null;
+  templatesInitialSelected?: string[];
+  /** Optional forced step index for SSR tests / previews. */
+  initialAdvanced?: number;
   onConfirm: (vertical: Vertical, businessName: string) => void;
   onSkip: () => void;
   /** El paso business guardó: actualiza snapshot y refresca. */
   onBusinessCompleted?: (state: OnboardingState | undefined) => void;
+  /** El paso templates se marcó como completado/omitido. */
+  onTemplatesCompleted?: () => void;
 }
 
 export function WizardBody({
@@ -102,9 +115,13 @@ export function WizardBody({
   error,
   partial,
   businessUnlocked = false,
+  templatesCatalog = null,
+  templatesInitialSelected = [],
+  initialAdvanced = 0,
   onConfirm,
   onSkip,
   onBusinessCompleted,
+  onTemplatesCompleted,
 }: WizardBodyProps) {
   const t = useTranslations("Onboarding");
   const steps = stepStatus(snapshot.state, snapshot.detected);
@@ -131,7 +148,7 @@ export function WizardBody({
   // avanzar con "Continuar" sin conectar (pasos recomendados, no
   // bloqueantes). `advanced` nunca retrocede la vista. Recién
   // confirmada la vertical, el siguiente paso es "Tu negocio".
-  const [advanced, setAdvanced] = useState(0);
+  const [advanced, setAdvanced] = useState(initialAdvanced);
   const pendingIndex = steps.findIndex((s) => !s.done);
   const forceBusiness =
     state.vertical !== undefined &&
@@ -253,6 +270,13 @@ export function WizardBody({
                 10
               }
               onCompleted={onBusinessCompleted}
+            />
+          ) : current.id === "templates" ? (
+            <TemplatesStep
+              initialCatalog={templatesCatalog}
+              initialSelected={templatesInitialSelected}
+              whatsappConnected={snapshot.detected.whatsapp}
+              onCompleted={onTemplatesCompleted}
             />
           ) : current.id === "vertical" ? (
             <>
@@ -465,6 +489,10 @@ export function OnboardingWizard() {
     [refresh],
   );
 
+  const handleTemplatesCompleted = useCallback(async () => {
+    await refresh();
+  }, [refresh]);
+
   if (!snapshot) {
     if (error) {
       return (
@@ -491,6 +519,7 @@ export function OnboardingWizard() {
       }
       onSkip={() => void handleSkip()}
       onBusinessCompleted={(state) => void handleBusinessCompleted(state)}
+      onTemplatesCompleted={() => void handleTemplatesCompleted()}
     />
   );
 }

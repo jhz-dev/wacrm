@@ -8,12 +8,14 @@
 //            payments → credenciales Wompi BYOA 'connected'.
 //          Las detecciones fallan a `false` (fail-closed: el wizard
 //          muestra el paso pendiente, nunca un check mentiroso).
-//   POST (agent+)  → dos bodies posibles:
-//            { vertical, businessName? } — confirma el paso 3:
+//   POST (agent+)  → tres bodies posibles:
+//            { vertical, businessName? } — confirma la vertical:
 //              seedVerticalKnowledge best-effort (un fallo de KB NO
 //              impide marcar el paso; la siembra es idempotente y se
 //              completa después) + persiste la transición.
 //            { skipped: true } — cierra el wizard sin pasos.
+//            { templatesCompleted: true } — marca el paso opcional de
+//              plantillas como completado/omitido (templatesCompletedAt).
 //          La escritura va por service role (RLS de accounts pide
 //          admin+ para UPDATE; el rol mínimo agent se exige acá,
 //          mismo patrón que POST /api/flows). accountId SIEMPRE de
@@ -40,6 +42,7 @@ import {
   isOnboardingFinished,
   normalizeOnboardingState,
   withSkipped,
+  withTemplatesCompleted,
   withVerticalCompleted,
   type OnboardingState,
 } from "@/lib/onboarding/state";
@@ -111,6 +114,7 @@ export async function POST(request: Request) {
       vertical?: unknown;
       businessName?: unknown;
       skipped?: unknown;
+      templatesCompleted?: unknown;
     } | null;
     if (!body) {
       return NextResponse.json(
@@ -156,6 +160,8 @@ export async function POST(request: Request) {
       next = withVerticalCompleted(current, body.vertical, nombreNegocio, nowIso);
     } else if (body.skipped === true) {
       next = withSkipped(current, nowIso);
+    } else if (body.templatesCompleted === true) {
+      next = withTemplatesCompleted(current, nowIso);
     } else {
       return NextResponse.json(
         { error: t("onboarding.invalidBody") },

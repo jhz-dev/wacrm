@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { confirmVertical } from "./confirm-vertical";
 import {
+  completeTemplatesStep,
   fetchOnboarding,
   firstPendingStep,
   makeVerticalConfirmActions,
@@ -166,6 +167,29 @@ describe("skipOnboarding", () => {
   });
 });
 
+describe("completeTemplatesStep", () => {
+  it("POST /api/onboarding {templatesCompleted:true}", async () => {
+    const fetchImpl = vi.fn(() =>
+      jsonResponse({ state: { templatesCompletedAt: "2027-01-01T00:00:00Z" } }),
+    );
+    await completeTemplatesStep(fetchImpl as unknown as typeof fetch);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/onboarding",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ templatesCompleted: true }),
+      }),
+    );
+  });
+
+  it("respuesta no-ok → lanza", async () => {
+    const fetchImpl = vi.fn(() => jsonResponse({ error: "x" }, false, 403));
+    await expect(
+      completeTemplatesStep(fetchImpl as unknown as typeof fetch),
+    ).rejects.toThrow();
+  });
+});
+
 describe("makeVerticalConfirmActions", () => {
   it("cloneFlowTemplate → POST /api/flows con template_slug", async () => {
     const fetchImpl = vi.fn(() => jsonResponse({ flow: { id: "f1" } }));
@@ -256,11 +280,26 @@ describe("firstPendingStep", () => {
       firstPendingStep(
         stepStatus({ vertical: "gym" }, { whatsapp: true, payments: true }),
       ),
+    ).toBe("templates");
+    expect(
+      firstPendingStep(
+        stepStatus(
+          {
+            vertical: "gym",
+            templatesCompletedAt: "2027-01-01T00:00:00Z",
+          },
+          { whatsapp: true, payments: true },
+        ),
+      ),
     ).toBe("business");
     expect(
       firstPendingStep(
         stepStatus(
-          { vertical: "gym", kbCapturedAt: "2027-01-01T00:00:00Z" },
+          {
+            vertical: "gym",
+            templatesCompletedAt: "2027-01-01T00:00:00Z",
+            kbCapturedAt: "2027-01-01T00:00:00Z",
+          },
           { whatsapp: true, payments: true },
         ),
       ),

@@ -299,7 +299,23 @@ describe("GET /api/onboarding", () => {
     expect(res.body.state).toEqual({});
   });
 
-  it("vertical + business persistidos + conexiones → finished=true", async () => {
+  it("vertical + business + templates persistidos + conexiones → finished=true", async () => {
+    h.whatsappConnected = true;
+    h.wompiStatus = "connected";
+    h.onboardingState = {
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+      templatesCompletedAt: "2027-01-03T00:00:00Z",
+      kbCapturedAt: "2027-01-02T00:00:00Z",
+    };
+    const res = (await GET()) as unknown as Res;
+    expect(res.body.finished).toBe(true);
+    expect(res.body.state).toMatchObject({
+      templatesCompletedAt: "2027-01-03T00:00:00Z",
+    });
+  });
+
+  it("vertical + business sin templatesCompletedAt → finished=false", async () => {
     h.whatsappConnected = true;
     h.wompiStatus = "connected";
     h.onboardingState = {
@@ -308,7 +324,7 @@ describe("GET /api/onboarding", () => {
       kbCapturedAt: "2027-01-02T00:00:00Z",
     };
     const res = (await GET()) as unknown as Res;
-    expect(res.body.finished).toBe(true);
+    expect(res.body.finished).toBe(false);
   });
 
   it("vertical persistida sin business → finished=false (paso business pendiente)", async () => {
@@ -440,6 +456,46 @@ describe("POST /api/onboarding — confirmación de vertical", () => {
   it("body no-JSON → 400", async () => {
     const res = await post("{roto", true);
     expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /api/onboarding — templatesCompleted", () => {
+  it("templatesCompleted=true → persiste templatesCompletedAt sin seed", async () => {
+    h.onboardingState = {
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+    };
+    const res = await post({ templatesCompleted: true });
+    expect(res.status).toBe(200);
+    expect(h.seedCalls).toEqual([]);
+    expect(h.adminUpdates).toHaveLength(1);
+    expect(h.adminUpdates[0].id).toBe("acc-sesion");
+    expect(res.body.state).toMatchObject({
+      vertical: "gym",
+      completedAt: "2027-01-01T00:00:00Z",
+    });
+    expect(
+      typeof (res.body.state as { templatesCompletedAt?: string })
+        .templatesCompletedAt,
+    ).toBe("string");
+  });
+
+  it("templatesCompleted repetido conserva el timestamp original", async () => {
+    h.onboardingState = {
+      templatesCompletedAt: "2027-01-03T00:00:00Z",
+    };
+    const res = await post({ templatesCompleted: true });
+    expect(res.status).toBe(200);
+    expect(res.body.state).toEqual({
+      templatesCompletedAt: "2027-01-03T00:00:00Z",
+    });
+  });
+
+  it("viewer → 403 también para templatesCompleted", async () => {
+    h.role = "viewer";
+    const res = await post({ templatesCompleted: true });
+    expect(res.status).toBe(403);
+    expect(h.adminUpdates).toEqual([]);
   });
 });
 

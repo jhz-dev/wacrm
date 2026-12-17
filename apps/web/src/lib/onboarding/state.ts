@@ -49,6 +49,8 @@ export interface OnboardingState {
   skipped?: boolean;
   /** ISO del cierre (vertical confirmada o skip). */
   completedAt?: string;
+  /** ISO when the optional templates step was completed or skipped. */
+  templatesCompletedAt?: string;
   /** Vertical confirmada por el flujo nuevo con el paso business
    *  todavía pendiente: distingue cuentas nuevas (que deben retomar en
    *  "Tu negocio" tras un reload) de cuentas legacy (vertical +
@@ -77,6 +79,7 @@ export interface OnboardingDetected {
 export const ONBOARDING_STEPS = [
   "whatsapp",
   "payments",
+  "templates",
   "vertical",
   "business",
 ] as const;
@@ -119,6 +122,10 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   if (obj.skipped === true) state.skipped = true;
   const completedAt = optionalString(obj.completedAt);
   if (completedAt !== undefined) state.completedAt = completedAt;
+  const templatesCompletedAt = optionalString(obj.templatesCompletedAt);
+  if (templatesCompletedAt !== undefined) {
+    state.templatesCompletedAt = templatesCompletedAt;
+  }
   if (obj.businessPending === true) state.businessPending = true;
 
   const businessDescription = optionalString(obj.businessDescription);
@@ -140,7 +147,7 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   return state;
 }
 
-/** Done por paso: 1 y 2 por detección en vivo, 3 y 4 por estado persistido. */
+/** Done por paso: 1 y 2 por detección en vivo, 3-5 por estado persistido. */
 export function stepStatus(
   state: OnboardingState,
   detected: OnboardingDetected,
@@ -148,6 +155,7 @@ export function stepStatus(
   return [
     { id: "whatsapp", done: detected.whatsapp },
     { id: "payments", done: detected.payments },
+    { id: "templates", done: state.templatesCompletedAt !== undefined },
     { id: "vertical", done: state.vertical !== undefined },
     { id: "business", done: state.kbCapturedAt !== undefined },
   ];
@@ -237,6 +245,15 @@ function sanitizeProfileForState(profile: BusinessProfile): BusinessProfile {
     next.faq = profile.faq.slice(0, BUSINESS_FAQ_MAX_ITEMS);
   }
   return next;
+}
+
+/** Pure transition: templates step completed or explicitly skipped. */
+export function withTemplatesCompleted(
+  state: OnboardingState,
+  nowIso: string,
+): OnboardingState {
+  if (state.templatesCompletedAt !== undefined) return state;
+  return { ...state, templatesCompletedAt: nowIso };
 }
 
 /** Transición pura: wizard omitido.

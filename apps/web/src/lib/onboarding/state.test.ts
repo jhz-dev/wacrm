@@ -30,6 +30,7 @@ import {
   stepStatus,
   withBusinessCaptured,
   withSkipped,
+  withTemplatesCompleted,
   withVerticalCompleted,
   type OnboardingDetected,
 } from "./state";
@@ -92,6 +93,17 @@ describe("normalizeOnboardingState", () => {
     expect(normalizeOnboardingState({ vertical: "gym" })).toEqual({
       vertical: "gym",
     });
+  });
+
+  it("conserva templatesCompletedAt válido y descarta basura", () => {
+    expect(
+      normalizeOnboardingState({ templatesCompletedAt: `  ${NOW}  ` }),
+    ).toEqual({ templatesCompletedAt: NOW });
+    for (const garbage of ["", "   ", 42, false, null, {}]) {
+      expect(
+        normalizeOnboardingState({ templatesCompletedAt: garbage }),
+      ).toEqual({});
+    }
   });
 
   it("descarta basura del paso business sin perder el resto", () => {
@@ -187,16 +199,18 @@ describe("normalizeOnboardingState", () => {
 describe("stepStatus — done por paso", () => {
   const detected: OnboardingDetected = { whatsapp: false, payments: false };
 
-  it("los 4 pasos del wizard, en orden", () => {
+  it("los 5 pasos del wizard, en orden", () => {
     expect(ONBOARDING_STEPS).toEqual([
       "whatsapp",
       "payments",
+      "templates",
       "vertical",
       "business",
     ]);
     expect(stepStatus({}, detected).map((s) => s.id)).toEqual([
       "whatsapp",
       "payments",
+      "templates",
       "vertical",
       "business",
     ]);
@@ -208,14 +222,19 @@ describe("stepStatus — done por paso", () => {
     expect(steps[1]).toEqual({ id: "payments", done: false });
   });
 
-  it("vertical sale del estado persistido", () => {
+  it("templates sale de templatesCompletedAt", () => {
     expect(stepStatus({}, detected)[2].done).toBe(false);
-    expect(stepStatus({ vertical: "gym" }, detected)[2].done).toBe(true);
+    expect(stepStatus({ templatesCompletedAt: NOW }, detected)[2].done).toBe(true);
+  });
+
+  it("vertical sale del estado persistido", () => {
+    expect(stepStatus({}, detected)[3].done).toBe(false);
+    expect(stepStatus({ vertical: "gym" }, detected)[3].done).toBe(true);
   });
 
   it("business sale de kbCapturedAt", () => {
-    expect(stepStatus({}, detected)[3].done).toBe(false);
-    expect(stepStatus({ kbCapturedAt: NOW }, detected)[3].done).toBe(true);
+    expect(stepStatus({}, detected)[4].done).toBe(false);
+    expect(stepStatus({ kbCapturedAt: NOW }, detected)[4].done).toBe(true);
   });
 
   it("skipped NO marca pasos individuales como done (solo cierra el wizard)", () => {
@@ -233,10 +252,14 @@ describe("isOnboardingFinished", () => {
     );
   });
 
-  it("los 4 pasos done → terminado", () => {
+  it("los 5 pasos done → terminado", () => {
     expect(
       isOnboardingFinished(
-        { vertical: "shop", kbCapturedAt: NOW },
+        {
+          vertical: "shop",
+          kbCapturedAt: NOW,
+          templatesCompletedAt: NOW,
+        },
         allConnected,
       ),
     ).toBe(true);
@@ -245,6 +268,15 @@ describe("isOnboardingFinished", () => {
   it("vertical confirmada sin business → pendiente", () => {
     expect(
       isOnboardingFinished({ vertical: "shop" }, allConnected),
+    ).toBe(false);
+  });
+
+  it("todos los demás pasos sin templatesCompletedAt → pendiente", () => {
+    expect(
+      isOnboardingFinished(
+        { vertical: "shop", kbCapturedAt: NOW },
+        allConnected,
+      ),
     ).toBe(false);
   });
 
@@ -296,6 +328,19 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
 
   it("withSkipped marca skipped + completedAt", () => {
     expect(withSkipped({}, NOW)).toEqual({ skipped: true, completedAt: NOW });
+  });
+
+  it("withTemplatesCompleted setea el marker y es idempotente", () => {
+    const prev = { vertical: "gym" as const };
+    const next = withTemplatesCompleted(prev, NOW);
+    expect(next).toEqual({ vertical: "gym", templatesCompletedAt: NOW });
+    expect(prev).toEqual({ vertical: "gym" });
+    expect(
+      withTemplatesCompleted(
+        { templatesCompletedAt: "2027-01-01T00:00:00Z" },
+        NOW,
+      ),
+    ).toEqual({ templatesCompletedAt: "2027-01-01T00:00:00Z" });
   });
 
   // K2c FIX 1a: skip DESPUÉS de cerrado es no-op — ni pisa el
