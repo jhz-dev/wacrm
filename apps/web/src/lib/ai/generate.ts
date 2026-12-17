@@ -34,7 +34,9 @@ import {
   loadPlatformAttribution,
   loadPlatformFallbackConfig,
 } from './platform'
+import type { EvaluationContext } from '@chatteo/feature-flags'
 import {
+  breakerEnabled,
   circuitBreakerKey,
   isCircuitOpen,
   recordFailure,
@@ -124,6 +126,8 @@ export interface GenerateArgs {
    * inside the webhook after() budget.
    */
   timeoutMs?: number
+  /** Optional user/account context for DB-backed feature flags. */
+  featureFlagContext?: EvaluationContext
 }
 
 /** Sum two usage reports; null only when both are null (the tool loop
@@ -228,6 +232,9 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
   let cachedFallback: AiConfig | null | undefined
   const attribution = loadPlatformAttribution()
   const isPlatformCall = config.source === 'platform'
+  const breakerOn = isPlatformCall
+    ? await breakerEnabled(args.featureFlagContext ?? {})
+    : false
 
   const getFallbackConfig = (): AiConfig | null => {
     if (cachedFallback === undefined) {
@@ -288,11 +295,11 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
 
     if (!activeIsFallback) {
       const primaryKey = breakerKeyFor(activeConfig, activeModel, 'primary')
-      if (isCircuitOpen(primaryKey, Date.now())) {
+      if (isCircuitOpen(primaryKey, Date.now(), breakerOn)) {
         const fallback = getFallbackConfig()
         if (!fallback) throw providersUnavailableError()
         const fallbackKey = breakerKeyFor(fallback, fallback.model, 'fallback')
-        if (isCircuitOpen(fallbackKey, Date.now())) {
+        if (isCircuitOpen(fallbackKey, Date.now(), breakerOn)) {
           throw providersUnavailableError()
         }
         console.warn(
@@ -305,7 +312,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       }
     } else {
       const fallbackKey = breakerKeyFor(activeConfig, activeModel, 'fallback')
-      if (isCircuitOpen(fallbackKey, Date.now())) {
+      if (isCircuitOpen(fallbackKey, Date.now(), breakerOn)) {
         throw providersUnavailableError()
       }
     }
@@ -321,7 +328,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       return result
     } catch (err) {
       if (!isRetryablePlatformError(err)) throw err
-      recordFailure(currentKey, err)
+      recordFailure(currentKey, err, Date.now(), breakerOn)
 
       if (role === 'fallback') {
         console.warn(
@@ -333,7 +340,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       const fallback = getFallbackConfig()
       if (!fallback) throw err
       const fallbackKey = breakerKeyFor(fallback, fallback.model, 'fallback')
-      if (isCircuitOpen(fallbackKey, Date.now())) {
+      if (isCircuitOpen(fallbackKey, Date.now(), breakerOn)) {
         console.warn(
           `[ai generate] platform provider failed (provider=${activeConfig.providerName ?? activeConfig.provider} ${errorSummary(err)}) and fallback circuit is open — no request sent.`,
         )
@@ -355,7 +362,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
         return result
       } catch (fallbackErr) {
         if (!isRetryablePlatformError(fallbackErr)) throw fallbackErr
-        recordFailure(fallbackKey, fallbackErr)
+        recordFailure(fallbackKey, fallbackErr, Date.now(), breakerOn)
         console.warn(
           `[ai generate] platform fallback provider failed (provider=${fallback.providerName ?? fallback.provider} ${errorSummary(fallbackErr)}).`,
         )

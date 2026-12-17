@@ -28,7 +28,7 @@ type Params = { params: Promise<{ conversationId: string }> }
  *                     the "human owns this" gate doesn't keep the bot
  *                     muted.
  *
- * With `AI_QUOTA_ENFORCEMENT` on, the per-conversation cap is monthly
+ * With `ai_quota_enforcement` on, the per-conversation cap is monthly
  * (migration 091): resuming MUST NOT reset counters, and while the current
  * period's quota is exhausted (or the thread is quota-paused this period)
  * resume is rejected with 409 so it can't be used to bypass the quota.
@@ -75,7 +75,10 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json({ error: t('common.conversationNotFound') }, { status: 404 })
     }
 
-    const quotaEnforced = isQuotaEnforcementEnabled()
+    const quotaEnforced = await isQuotaEnforcementEnabled({
+      userId,
+      accountId,
+    })
     const update: Record<string, unknown> = { ai_autoreply_disabled: paused }
 
     if (paused) {

@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 import { SendMessageError } from "@/lib/whatsapp/send-message";
 
 import { enqueueDelivery, processDeliveryJob } from "./delivery";
@@ -20,10 +24,8 @@ const CONTACT_ID = "22222222-2222-4222-8222-222222222222";
 const CONV_ID = "44444444-4444-4444-8444-444444444444";
 const CUFE = "c".repeat(96);
 const NOW = new Date("2026-12-15T12:00:00.000Z");
-const ENV_OFF = { DIAN_ENABLED: "true" } as unknown as NodeJS.ProcessEnv;
+const ENV_OFF = {} as unknown as NodeJS.ProcessEnv;
 const ENV_EMAIL = {
-  DIAN_ENABLED: "true",
-  DIAN_EMAIL_ENABLED: "true",
   DIAN_EMAIL_FROM: "facturacion@example.test",
   RESEND_API_KEY: "re_synthetic_key",
 } as unknown as NodeJS.ProcessEnv;
@@ -195,9 +197,16 @@ function workerDeps(extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("dian_enabled", true);
+  __setFeatureFlagForTests("dian_email_enabled", true);
   vi.restoreAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
 });
 
 describe("dian/delivery — enqueue", () => {

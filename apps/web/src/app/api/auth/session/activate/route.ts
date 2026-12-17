@@ -5,7 +5,7 @@
 // Identity and session_id are derived server-side from the user's
 // JWT (auth.uid() / auth.jwt() inside activate_user_session()). The
 // request body is ignored, so a caller can never target another user.
-// Runs regardless of SINGLE_SESSION_ENFORCED so turning enforcement
+// Runs regardless of single_session_enforced (DB flag) so turning enforcement
 // on later does not break already-logged-in sessions; only the
 // middleware blocks older sessions.
 // ============================================================

@@ -5,8 +5,8 @@ import {
 } from "@/components/dian/dian-gate";
 import { dianGloballyEnabled } from "@/lib/dian/gate";
 
-export default function DianSettingsPage() {
-  if (!dianGloballyEnabled()) {
+export default async function DianSettingsPage() {
+  if (!(await dianGloballyEnabled())) {
     return <DianDisabledFallback />;
   }
   return (

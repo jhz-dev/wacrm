@@ -6,6 +6,7 @@ import {
   makeDocumentRow,
 } from "@/lib/parser/fake-db.test-helper";
 import {
+  setTestFeatureFlag,
   expectParserGateDenials,
   makeCtx,
 } from "@/lib/parser/route-test-helpers";
@@ -86,7 +87,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.ctx = makeCtx("viewer");
   h.moduleAllowed = true;
-  process.env.PARSER_ENABLED = "true";
+  setTestFeatureFlag(true);
   const pdfPath = `account-${ACCOUNT}/documents/${DOC_ID}.pdf`;
   const xmlPath = `account-${ACCOUNT}/documents/${OTHER_ID}.xml`;
   const mediaPath = `account-${ACCOUNT}/inbound/foto.jpg`;

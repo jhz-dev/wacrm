@@ -159,6 +159,7 @@ describe("POST /api/billing/addons/checkout", () => {
     expect(h.checkoutArgs[0]).toEqual({
       db: { tag: "admin-db" },
       gateway: h.gateway,
+      userId: "user-1",
       accountId: "acc-1",
       packId: "ai_conv_10",
       customerEmail: "owner@example.com",

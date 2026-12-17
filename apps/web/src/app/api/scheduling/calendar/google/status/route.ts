@@ -21,7 +21,10 @@ export async function GET() {
     const limited = enforceSchedulingRateLimit("google-status", ctx.userId);
     if (limited) return limited;
 
-    const enabled = schedulingGoogleSyncEnabled();
+    const enabled = await schedulingGoogleSyncEnabled({
+      userId: ctx.userId,
+      accountId: ctx.accountId,
+    });
     const configured = getGoogleOAuthConfig().ok;
     let integrations;
     try {

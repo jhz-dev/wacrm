@@ -1,16 +1,26 @@
 // ============================================================
 // parser/gate.ts — server-side feature/module gates.
 //
-// Server-only: imports `hasModule` from billing, which uses the
-// service-role admin client. Do not import from client components.
+// Server-only: reads the DB-backed parser_enabled flag via the
+// feature-flags server loader and plan entitlements via billing. Do
+// not import from client components.
 //
-//  - PARSER_ENABLED is a global kill switch, default OFF and
-//    fail-closed: ONLY the literal string "true" enables it.
+//  - parser_enabled is a global kill switch, registry default OFF and
+//    fail-closed.
 //  - hasModule('parser') is the plan entitlement authority and is
 //    fail-closed: errors/throws resolve to false.
 // ============================================================
 
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from "@chatteo/feature-flags";
+
 import { hasModule } from "@/lib/billing/subscription";
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from "@/lib/feature-flags/server";
 
 export type ParserModuleChecker = (
   accountId: string,
@@ -18,17 +28,21 @@ export type ParserModuleChecker = (
 ) => Promise<boolean>;
 
 export interface ParserGateDeps {
-  env?: NodeJS.ProcessEnv;
+  isEnabled?: FeatureFlagChecker;
   hasModule?: ParserModuleChecker;
 }
 
-/** Global kill switch. Default false; only explicit "true" enables. */
-export function parserGloballyEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const raw = env.PARSER_ENABLED;
-  if (raw === undefined) return false;
-  return raw.trim().toLowerCase() === "true";
+/** Global kill switch. Registry default false (fail-closed). */
+export async function parserGloballyEnabled(
+  ctx: EvaluationContext = {},
+  deps: ParserGateDeps = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker("parser_enabled", ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY.parser_enabled.defaultEnabled;
+  }
 }
 
 /**
@@ -40,7 +54,7 @@ export async function isParserAvailable(
   deps: ParserGateDeps = {},
 ): Promise<boolean> {
   if (!accountId) return false;
-  if (!parserGloballyEnabled(deps.env ?? process.env)) return false;
+  if (!(await parserGloballyEnabled({ accountId }, deps))) return false;
   const checker = deps.hasModule ?? hasModule;
   try {
     return (await checker(accountId, "parser")) === true;

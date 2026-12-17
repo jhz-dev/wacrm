@@ -7,12 +7,21 @@
 // each process from hammering a failing upstream; it is not a global
 // quota or a distributed lock.
 //
-// Env knobs:
-//  - AI_BREAKER_ENABLED (default true; false/0 disables)
+// Env knobs (non-flag config):
 //  - AI_BREAKER_THRESHOLD (default 3)
 //  - AI_BREAKER_COOLDOWN_MS (default 300000)
 //  - AI_BREAKER_AUTH_COOLDOWN_MS (default 900000 for 401/402)
 // ============================================================
+
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from '@chatteo/feature-flags'
+
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from '@/lib/feature-flags/server'
 
 import { hostOfUrl } from './providers/base-url'
 
@@ -35,9 +44,17 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback
 }
 
-export function breakerEnabled(): boolean {
-  const raw = (process.env.AI_BREAKER_ENABLED ?? '').trim().toLowerCase()
-  return raw !== 'false' && raw !== '0'
+/** DB-backed `ai_breaker_enabled` flag; registry default ON. */
+export async function breakerEnabled(
+  ctx: EvaluationContext = {},
+  deps: { isEnabled?: FeatureFlagChecker } = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled
+  try {
+    return (await checker('ai_breaker_enabled', ctx)) === true
+  } catch {
+    return FLAG_REGISTRY.ai_breaker_enabled.defaultEnabled
+  }
 }
 
 export function breakerThreshold(): number {
@@ -92,8 +109,12 @@ function isAuthFailure(err: unknown): boolean {
  * a single half-open probe; concurrent/next callers stay blocked until
  * `recordSuccess` or `recordFailure` settles the probe.
  */
-export function isCircuitOpen(key: string, now: number = Date.now()): boolean {
-  if (!breakerEnabled()) return false
+export function isCircuitOpen(
+  key: string,
+  now: number = Date.now(),
+  enabled: boolean = true,
+): boolean {
+  if (!enabled) return false
   const state = circuits.get(key)
   if (!state) return false
   if (state.openUntil === 0) return false
@@ -118,8 +139,9 @@ export function recordFailure(
   key: string,
   err: unknown,
   now: number = Date.now(),
+  enabled: boolean = true,
 ): void {
-  if (!breakerEnabled()) return
+  if (!enabled) return
   const state = circuits.get(key) ?? {
     failures: 0,
     openUntil: 0,

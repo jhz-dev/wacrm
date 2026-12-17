@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetFeatureFlagsCacheForTests, __setFeatureFlagForTests } from "@/lib/feature-flags/server";
+
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import {
@@ -92,13 +94,14 @@ beforeEach(() => {
     calendar_busy_blocks: [],
   };
   h.db = createFakeDb(h.tables);
-  vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "false");
+  __setFeatureFlagForTests("scheduling_google_sync_enabled", false);
   vi.stubEnv("GOOGLE_CLIENT_ID", "");
   vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -128,7 +131,7 @@ describe("GET /api/scheduling/calendar/google/status", () => {
     expect(JSON.stringify(disabled.body)).not.toContain("watch_token");
     expect(JSON.stringify(disabled.body)).not.toContain("sync_token");
 
-    vi.stubEnv("SCHEDULING_GOOGLE_SYNC_ENABLED", "true");
+    __setFeatureFlagForTests("scheduling_google_sync_enabled", true);
     vi.stubEnv("GOOGLE_CLIENT_ID", "client-id");
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "client-secret");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.test");

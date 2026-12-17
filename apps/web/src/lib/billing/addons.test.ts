@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb } from "@/lib/flows/fake-db.test-helper";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 import {
   checkAddonEligibility,
   getAddonsStatus,
@@ -91,19 +95,36 @@ function baseTables(overrides: Partial<TableMap> = {}): TableMap {
   return tables;
 }
 
+beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
+});
+
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
 describe("isAiAddonPacksEnabled", () => {
-  it("defaults to true; false/0/off disable only the sale", () => {
-    expect(isAiAddonPacksEnabled({})).toBe(true);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "" })).toBe(true);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "true" })).toBe(true);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "1" })).toBe(true);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "false" })).toBe(false);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "0" })).toBe(false);
-    expect(isAiAddonPacksEnabled({ AI_ADDON_PACKS_ENABLED: "off" })).toBe(false);
+  it("uses the DB flag and falls back to registry default true on errors", async () => {
+    await expect(
+      isAiAddonPacksEnabled({}, { isEnabled: async () => true }),
+    ).resolves.toBe(true);
+    await expect(
+      isAiAddonPacksEnabled(
+        { accountId: "acc-1" },
+        { isEnabled: async () => false },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      isAiAddonPacksEnabled(
+        {},
+        {
+          isEnabled: async () => {
+            throw new Error("db down");
+          },
+        },
+      ),
+    ).resolves.toBe(true);
   });
 });
 
@@ -400,7 +421,7 @@ describe("listRemainingAddonPacks / getAddonsStatus", () => {
   });
 
   it("flag off reports enabled:false but still returns catalog and paid packs", async () => {
-    vi.stubEnv("AI_ADDON_PACKS_ENABLED", "false");
+    __setFeatureFlagForTests("ai_addon_packs_enabled", false);
     const db = createFakeDb(baseTables());
     const status = await getAddonsStatus(db as never, "acc-1", { now: NOW });
     expect(status.enabled).toBe(false);

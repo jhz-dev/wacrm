@@ -89,8 +89,10 @@ resuelve override vigente > `plan_features` de la suscripción viva
 (`active` o `trialing` no vencido) > `false`; `account_has_module(uuid, text)`
 delega en ella. Las tablas son server-only (RLS sin policies, grants solo
 `service_role`) y tienen auditoría en `feature_flag_audit`. Los flags de
-producto viven en `feature_flags` / `feature_flag_rules`; detalles y SQL de
-administración en [docs/feature-flags.md](./feature-flags.md).
+producto (incluidos `conversation_send_enforcement`, `ai_quota_enforcement`
+y `ai_addon_packs_enabled`) viven en `feature_flags` / `feature_flag_rules`;
+detalles, runtime y SQL de administración en
+[docs/feature-flags.md](./feature-flags.md).
 
 Business es híbrido: el precio base ($249.000/mes · $2.739.000/año) incluye
 `included_seats = 2`; cada asiento adicional cuesta $69.000/mes ($759.000/año).
@@ -261,19 +263,20 @@ When the account is over the monthly limit:
   `withinQuota`) for the inbox banner. The inbox shows a persistent
   banner + disabled composer with a CTA to `/settings/billing`; 403s
   trigger a localized toast and refresh the entitlement.
-- **Kill switch**: `CONVERSATION_SEND_ENFORCEMENT` defaults **ON**;
-  only explicit `false`/`0`/`off` disables the block (rollback without
+- **Kill switch**: DB flag `conversation_send_enforcement` (registry
+  default **ON**, seeded ON in production; set `default_enabled = false`
+  in `feature_flags` or add a targeting rule to disable the block without
   redeploy). The existing 093 AI conversation gate is not disabled by
-  this switch.
+  this switch. See [docs/feature-flags.md](./feature-flags.md).
 - **Migration 109** (`109_conversation_send_block_notification.sql`)
   only `CREATE OR REPLACE`s `record_inbound_conversation_usage` with
   updated stored notification copy (type/dedupe/recipients/limits
   unchanged); expand-only and idempotent, no table/RLS/backfill changes.
   `supabase/ci/conversation-quota-checks.sql` covers the over-limit,
   cross-tenant and upgrade-promotion flows locally.
-- **Rollback**: revert the app deploy and/or set
-  `CONVERSATION_SEND_ENFORCEMENT=false`; migration 109 can remain
-  applied (copy-only). Broadcasts never changed.
+- **Rollback**: revert the app deploy and/or disable the
+  `conversation_send_enforcement` DB flag; migration 109 can remain
+  applied (copy-only). Broadcasts are unchanged.
 
 ### `billing_invoices` (061 + 063)
 

@@ -11,7 +11,7 @@ export default async function FacturaDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  if (!dianGloballyEnabled()) {
+  if (!(await dianGloballyEnabled())) {
     return <DianDisabledFallback />;
   }
   return (

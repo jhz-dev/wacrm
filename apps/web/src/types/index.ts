@@ -196,7 +196,7 @@ export interface Conversation {
    *  - `ai_quota_paused_period` — monthly period in which the quota pause
    *    was set, so a new period can auto-clear it.
    *  - `ai_reply_count` — lifetime bot replies for analytics/legacy.
-   *    Under `AI_QUOTA_ENFORCEMENT` the per-conversation cap is checked
+   *    Under `ai_quota_enforcement` the per-conversation cap is checked
    *    against `ai_conversation_usage.replies` for the current month, not
    *    this lifetime counter.
    *  - `ai_handoff_summary` — short internal note the bot wrote when it

@@ -50,7 +50,12 @@ export async function requireSchedulingContext(
       tAuth("requiresRole", { min: tAuth(`roleNames.${minRole}`) }),
     );
   }
-  if (!schedulingGloballyEnabled()) {
+  if (
+    !(await schedulingGloballyEnabled({
+      userId: ctx.userId,
+      accountId: ctx.accountId,
+    }))
+  ) {
     throw new ForbiddenError(
       tGate("denied", { module: tModules("scheduling") }),
     );

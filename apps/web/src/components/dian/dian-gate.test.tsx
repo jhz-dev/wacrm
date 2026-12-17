@@ -1,6 +1,11 @@
 import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
+
 import enMessages from "../../../messages/en.json";
 import esMessages from "../../../messages/es.json";
 import {
@@ -16,7 +21,7 @@ import DianSettingsPage from "../../app/(dashboard)/settings/dian/page";
 import { renderWithIntl } from "./dian-test-fixtures.test-helper";
 
 afterEach(() => {
-  delete process.env.DIAN_ENABLED;
+  __resetFeatureFlagsCacheForTests();
 });
 
 describe("DianModuleGate — gating fail-closed", () => {
@@ -71,32 +76,32 @@ describe("DianAdminGate — rol admin", () => {
 });
 
 describe("páginas DIAN — flag global y gate de módulo", () => {
-  it("/settings/dian apagado muestra disabled; encendido gate fail-closed", () => {
-    delete process.env.DIAN_ENABLED;
-    const disabled = renderWithIntl(<DianSettingsPage />);
+  it("/settings/dian apagado muestra disabled; encendido gate fail-closed", async () => {
+    __setFeatureFlagForTests("dian_enabled", false);
+    const disabled = renderWithIntl(await DianSettingsPage());
     expect(disabled).toContain(esMessages.Dian.gate.disabledTitle);
     expect(disabled).not.toContain(esMessages.Dian.settings.title);
 
-    process.env.DIAN_ENABLED = "true";
-    const gated = renderWithIntl(<DianSettingsPage />);
+    __setFeatureFlagForTests("dian_enabled", true);
+    const gated = renderWithIntl(await DianSettingsPage());
     expect(gated).toContain(esMessages.Dian.gate.upgradeTitle);
     expect(gated).not.toContain(esMessages.Dian.settings.title);
   });
 
-  it("/facturacion apagado muestra disabled; encendido gate fail-closed", () => {
-    delete process.env.DIAN_ENABLED;
-    const disabled = renderWithIntl(<FacturacionPage />);
+  it("/facturacion apagado muestra disabled; encendido gate fail-closed", async () => {
+    __setFeatureFlagForTests("dian_enabled", false);
+    const disabled = renderWithIntl(await FacturacionPage());
     expect(disabled).toContain(esMessages.Dian.gate.disabledTitle);
     expect(disabled).not.toContain(esMessages.Dian.invoices.subtitle);
 
-    process.env.DIAN_ENABLED = "true";
-    const gated = renderWithIntl(<FacturacionPage />);
+    __setFeatureFlagForTests("dian_enabled", true);
+    const gated = renderWithIntl(await FacturacionPage());
     expect(gated).toContain(esMessages.Dian.gate.upgradeTitle);
     expect(gated).not.toContain(esMessages.Dian.invoices.subtitle);
   });
 
   it("/facturacion/[id] apagado muestra disabled; encendido gate fail-closed", async () => {
-    delete process.env.DIAN_ENABLED;
+    __setFeatureFlagForTests("dian_enabled", false);
     const disabled = await FacturaDetailPage({
       params: Promise.resolve({ id: "inv-1" }),
     });
@@ -104,7 +109,7 @@ describe("páginas DIAN — flag global y gate de módulo", () => {
       esMessages.Dian.gate.disabledTitle,
     );
 
-    process.env.DIAN_ENABLED = "true";
+    __setFeatureFlagForTests("dian_enabled", true);
     const gated = await FacturaDetailPage({
       params: Promise.resolve({ id: "inv-1" }),
     });

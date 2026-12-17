@@ -25,7 +25,10 @@ function safeEquals(a: string, b: string): boolean {
 }
 
 export async function POST(request: Request) {
-  if (!schedulingGoogleSyncEnabled()) {
+  // Webhook requests have no session/account context until the channel
+  // lookup below, so the flag is evaluated globally here (user/account
+  // targeting is not available on this unauthenticated endpoint).
+  if (!(await schedulingGoogleSyncEnabled())) {
     return webhookError(503, "google_sync_disabled");
   }
 

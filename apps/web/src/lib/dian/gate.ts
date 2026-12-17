@@ -1,17 +1,28 @@
 // ============================================================
 // dian/gate.ts — server-side feature/module gates.
 //
-// Server-only: imports `hasModule` from billing, which uses the
-// service-role admin client. Do not import from client components.
+// Server-only: reads DB-backed dian flags via the feature-flags server
+// loader and plan entitlements via billing. Do not import from client
+// components.
 //
-//  - DIAN_ENABLED is a global kill switch, default OFF and
-//    fail-closed: ONLY "true" (trimmed, case-insensitive) enables it.
+//  - dian_enabled is a global kill switch, registry default OFF and
+//    fail-closed.
 //  - hasModule('dian') is the plan entitlement authority and is
 //    fail-closed: errors/throws resolve to false.
-//  - Delivery email flag is fail-closed and also requires a from address.
+//  - Email delivery flag is fail-closed and also requires the
+//    DIAN_EMAIL_FROM deployment config.
 // ============================================================
 
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from "@chatteo/feature-flags";
+
 import { hasModule } from "@/lib/billing/subscription";
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from "@/lib/feature-flags/server";
 
 export type DianModuleChecker = (
   accountId: string,
@@ -20,25 +31,40 @@ export type DianModuleChecker = (
 
 export interface DianGateDeps {
   env?: NodeJS.ProcessEnv;
+  isEnabled?: FeatureFlagChecker;
   hasModule?: DianModuleChecker;
 }
 
-/** Global kill switch. Default false; only explicit "true" enables. */
-export function dianGloballyEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const raw = env.DIAN_ENABLED;
-  if (raw === undefined) return false;
-  return raw.trim().toLowerCase() === "true";
+/** Global kill switch. Registry default false (fail-closed). */
+export async function dianGloballyEnabled(
+  ctx: EvaluationContext = {},
+  deps: DianGateDeps = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker("dian_enabled", ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY.dian_enabled.defaultEnabled;
+  }
 }
 
-/** Email delivery requires both DIAN_EMAIL_ENABLED=true and a from address. */
-export function dianDeliveryEmailEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const enabled = (env.DIAN_EMAIL_ENABLED ?? "").trim().toLowerCase() === "true";
+/**
+ * Email delivery requires both the DB flag `dian_email_enabled` and the
+ * `DIAN_EMAIL_FROM` deployment config. Fail-closed on any error.
+ */
+export async function dianDeliveryEmailEnabled(
+  ctx: EvaluationContext = {},
+  deps: DianGateDeps = {},
+): Promise<boolean> {
+  const env = deps.env ?? process.env;
   const from = (env.DIAN_EMAIL_FROM ?? "").trim();
-  return enabled && from.length > 0;
+  if (from.length === 0) return false;
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker("dian_email_enabled", ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY.dian_email_enabled.defaultEnabled;
+  }
 }
 
 /**
@@ -50,7 +76,7 @@ export async function isDianAvailable(
   deps: DianGateDeps = {},
 ): Promise<boolean> {
   if (!accountId) return false;
-  if (!dianGloballyEnabled(deps.env ?? process.env)) return false;
+  if (!(await dianGloballyEnabled({ accountId }, deps))) return false;
   const checker = deps.hasModule ?? hasModule;
   try {
     return (await checker(accountId, "dian")) === true;

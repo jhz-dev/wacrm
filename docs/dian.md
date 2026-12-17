@@ -8,7 +8,7 @@ XML/PDF propios.
 
 > Chatteo actúa como **casa de software / software propio**: el NIT del
 > cliente es el habilitado ante DIAN; Chatteo nunca es Proveedor
-> Tecnológico. `DIAN_ENABLED` arranca **OFF** (fail-closed).
+> Tecnológico. El flag DB `dian_enabled` arranca con registry default **OFF** (fail-closed; el seed de producción es ON).
 
 ## Migraciones
 
@@ -38,9 +38,10 @@ docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/
 
 ## Feature flag y gating
 
-- `DIAN_ENABLED=true` (trim/case-insensitive, default OFF) es el kill
-  switch global. Toda API dashboard y el worker de emisión fallan
-  cerrado si está apagado.
+- `dian_enabled` (feature flag DB, registry default OFF fail-safe, seed
+  producción ON) es el kill switch global. Toda API dashboard y el worker
+  de emisión fallan cerrado si está apagado. Ver
+  [docs/feature-flags.md](./feature-flags.md).
 - `hasModule(accountId, 'dian')` es la autoridad de plan; cualquier
   error/throw resuelve `false`.
 - Roles: `GET`/lectura `viewer+`; borradores/perfiles/confirm/retry
@@ -55,16 +56,16 @@ docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/
 Todas con placeholder vacío en `.env.example`; valores reales sólo en
 `.env`/`.env.local` o Render.
 
-- `DIAN_ENABLED` — kill switch global (default OFF).
 - `DIAN_PROVIDER` — `matias` (default).
 - `MATIAS_API_BASE_URL`, `MATIAS_API_TEST_BASE_URL`,
   `MATIAS_COMPANY_UUID`.
 - `DIAN_CRON_SECRET` (fallback `AUTOMATION_CRON_SECRET`).
 - `DIAN_BATCH_SIZE` (default 5, 1..20), `DIAN_MAX_ATTEMPTS` (5, 1..10),
   `DIAN_LEASE_SECONDS` (120, 30..600), `DIAN_REQUEST_TIMEOUT_MS`.
-- `DIAN_EMAIL_ENABLED=true` + `DIAN_EMAIL_FROM` — entrega por email
+- Flag DB `dian_email_enabled` + `DIAN_EMAIL_FROM` — entrega por email
   (fail-closed: ambos requeridos; además el worker necesita
-  `RESEND_API_KEY` para enviar). El envío por WhatsApp no agrega envs:
+  `RESEND_API_KEY` para enviar). `DIAN_EMAIL_FROM` sigue siendo config de
+  entorno; el flag vive en DB. El envío por WhatsApp no agrega envs:
   reusa la conexión de WhatsApp Business y su ventana de 24 h.
 - Reusa `ENCRYPTION_KEY` (AES-256-GCM) y `RESEND_API_KEY`.
 
@@ -120,7 +121,7 @@ secretos, ciphertext ni certificado.
   — body `{ channel: 'whatsapp' | 'email', conversationId?, email?,
   requestId }`. Sólo documentos `accepted` con XML/PDF almacenados;
   WhatsApp exige una conversación del contacto en la misma cuenta;
-  email exige `DIAN_EMAIL_ENABLED` + `DIAN_EMAIL_FROM` y destinatario
+  email exige flag DB `dian_email_enabled` + `DIAN_EMAIL_FROM` y destinatario
   válido (override, `contact.email` o perfil fiscal). Encola
   `send_whatsapp`/`send_email` en outbox con dedupe
   `send:<invoiceId>:<requestId>` (doble click no duplica) y responde
@@ -164,7 +165,7 @@ secretos, ciphertext ni certificado.
      antiguos.
 - Contadores seguros: `processed, jobs_ok, jobs_retried, jobs_failed,
   reaped, reconciled, events_processed`.
-- `drainDianOutbox` con `DIAN_ENABLED` apagado no reclama jobs (no
+- `drainDianOutbox` con `dian_enabled` apagado no reclama jobs (no
   llama al proveedor; los pendientes quedan en cola). Cada job de
   emisión re-verifica flag/módulo/config/ambiente/perfil/totales antes
   de llamar al adapter; config degradada/suspendida → `failed
@@ -210,7 +211,7 @@ secretos, ciphertext ni certificado.
     `NotaCredito-...`, caption con número y total). URL firmada nunca
     se guarda en payload/eventos/logs. Error de Meta →
     `delivery_failed/send_failed` no reintentable.
-  - **Email**: requiere `DIAN_EMAIL_ENABLED=true`, `DIAN_EMAIL_FROM` y
+  - **Email**: requiere flag DB `dian_email_enabled`, `DIAN_EMAIL_FROM` y
     `RESEND_API_KEY`; descarga XML/PDF del bucket privado y envía vía
     Resend (`POST https://api.resend.com/emails`) con adjuntos base64,
     reply-to del emisor si está configurado. `429/5xx/red` reintentan
@@ -259,7 +260,7 @@ secretos, ciphertext ni certificado.
 
 ## UI (D4–D5)
 
-- `/settings/dian` (admin+, módulo `dian` + `DIAN_ENABLED`):
+- `/settings/dian` (admin+, módulo `dian` + flag `dian_enabled`):
   configuración fiscal/numeración/proveedor/credenciales enmascaradas,
   certificado `.p12`, probar conexión, marcar lista y suspender.
 - `/facturacion` (viewer+ lectura; agent+ crear/editar/confirmar/
@@ -292,7 +293,7 @@ secretos, ciphertext ni certificado.
   `last_inbound_at` dentro de 24 h; si la ventana está cerrada usar
   email o plantilla (fuera de MVP). Un fallo de Meta queda auditado
   `delivery_failed` sin reintentos infinitos.
-- Envío email: activar `DIAN_EMAIL_ENABLED=true`, `DIAN_EMAIL_FROM`
+- Envío email: activar el flag DB `dian_email_enabled`, `DIAN_EMAIL_FROM`
   verificado en Resend y `RESEND_API_KEY`; caso contrario la API
   responde `409 email_not_configured` y la UI deshabilita el canal.
 - No loguear URLs firmadas, tokens, secretos ni PII; los eventos de
@@ -309,11 +310,11 @@ secretos, ciphertext ni certificado.
 
 ## Runbook operativo (resumen)
 
-- Activar sólo tras PoC sandbox MATIAS y contrato/anexo: setear
-  `DIAN_ENABLED=true`, `DIAN_PROVIDER=matias`, URLs/PAT/secretos,
+- Activar sólo tras PoC sandbox MATIAS y contrato/anexo: encender el flag
+  DB `dian_enabled`, setear `DIAN_PROVIDER=matias`, URLs/PAT/secretos,
   `DIAN_CRON_SECRET`, cron Render cada minuto con `x-cron-secret`.
-  Para email configurar además `RESEND_API_KEY`, `DIAN_EMAIL_ENABLED=true`
-  y `DIAN_EMAIL_FROM` con dominio verificado.
+  Para email configurar además `RESEND_API_KEY`, el flag DB
+  `dian_email_enabled` y `DIAN_EMAIL_FROM` con dominio verificado.
 - Onboarding cliente: cargar RUT/datos fiscales, certificado `.p12` y
   contraseña, credenciales MATIAS, set de pruebas; validar con "Probar
   conexión", completar set de pruebas y marcar lista sólo en `prod`.
@@ -331,7 +332,7 @@ secretos, ciphertext ni certificado.
 - Credencial filtrada: suspender config (`POST .../suspend`), rotar
   credencial/certificado en proveedor y en la config cifrada, revisar
   `dian_events`/`dian_outbox` y conciliar manualmente.
-- Rollback: `DIAN_ENABLED=false` bloquea UI/APIs de emisión y el
+- Rollback: apagar el flag DB `dian_enabled` bloquea UI/APIs de emisión y el
   worker no reclama jobs; webhook/cron siguen pudiendo registrar y
   reconciliar sin nuevas llamadas de emisión. Las migraciones son
   expand-only; no hay down migration ni borrado de datos fiscales.

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 const h = vi.hoisted(() => ({
   role: "agent" as "viewer" | "agent" | "admin" | "owner",
@@ -192,6 +196,7 @@ function post(body: unknown, raw = false) {
 }
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
   __resetRateLimitForTests();
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.role = "agent";
@@ -223,6 +228,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -484,7 +490,7 @@ describe("POST /api/onboarding/business", () => {
   });
 
   it("Business + enforcement ON persiste aiMaxPerConversation en accounts (no en onboarding_state)", async () => {
-    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    __setFeatureFlagForTests("ai_quota_enforcement", true);
     h.planQuota = {
       plan_id: "business",
       plan_name: "Business",
@@ -529,7 +535,7 @@ describe("POST /api/onboarding/business", () => {
   });
 
   it("rechaza aiMaxPerConversation para Starter/Pro o enforcement OFF (403, sin writes)", async () => {
-    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    __setFeatureFlagForTests("ai_quota_enforcement", true);
     const starter = await post({
       businessDescription: "Peluquería",
       aiMaxPerConversation: 20,
@@ -551,7 +557,7 @@ describe("POST /api/onboarding/business", () => {
       ai_messages_mo: 10000,
       can_override: true,
     };
-    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "false");
+    __setFeatureFlagForTests("ai_quota_enforcement", false);
     const flagOff = await post({
       businessDescription: "Peluquería",
       aiMaxPerConversation: 20,

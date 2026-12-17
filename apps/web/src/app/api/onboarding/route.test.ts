@@ -12,6 +12,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 const h = vi.hoisted(() => ({
   authError: "none" as "none" | "unauthorized",
@@ -209,6 +213,7 @@ function post(body: unknown, raw = false) {
 import { GET, POST } from "./route";
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.spyOn(console, "error").mockImplementation(() => {});
   __resetRateLimitForTests();
   h.authError = "none";
@@ -243,6 +248,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -320,7 +326,7 @@ describe("GET /api/onboarding", () => {
   });
 
   it("expone el plan vivo Business + overlay con enforcement y override", async () => {
-    vi.stubEnv("AI_QUOTA_ENFORCEMENT", "true");
+    __setFeatureFlagForTests("ai_quota_enforcement", true);
     h.planQuota = {
       plan_id: "business",
       plan_name: "Business",

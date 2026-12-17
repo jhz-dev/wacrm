@@ -11,7 +11,7 @@ export default async function DocumentoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  if (!parserGloballyEnabled()) {
+  if (!(await parserGloballyEnabled())) {
     return <ParserDisabledFallback />;
   }
   return (

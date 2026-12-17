@@ -14,15 +14,6 @@ export const SESSION_REPLACED_LOGIN_PATH = `${LOGIN_PATH}?reason=${SESSION_REPLA
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Global kill switch; default OFF, only explicit "true" enables it. */
-export function isSessionEnforcementEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  const raw = env.SINGLE_SESSION_ENFORCED;
-  if (raw === undefined) return false;
-  return raw.trim().toLowerCase() === "true";
-}
-
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }

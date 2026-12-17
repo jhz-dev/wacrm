@@ -43,7 +43,10 @@ revoked.
 
 `apps/web/src/middleware.ts` runs after the existing `getUser()` refresh (issue #288).
 
-- Only active when `SINGLE_SESSION_ENFORCED=true`. Default is **OFF**.
+- Only active when the DB feature flag `single_session_enforced` is on
+  (registry default **OFF**, fail-safe; production seed is ON). Middleware
+  passes `{ userId }` because account context is not loaded there. See
+  [docs/feature-flags.md](./feature-flags.md).
 - If the user is signed in, the flag is on, and the path is not exempt
   (`/auth/*`, `/api/auth/session/*`, `/logout`):
   - Decode `session_id` from the (possibly refreshed) access token. Legacy
@@ -67,27 +70,24 @@ over it; `release_user_session` is available for optional cleanup.
 
 ## Configuration
 
-```env
-# Only the literal true enables middleware enforcement (default OFF).
-# See docs/auth-sessions.md.
-# SINGLE_SESSION_ENFORCED=false
-```
-
-- `SINGLE_SESSION_ENFORCED` is a server-only env flag (trimmed,
-  case-insensitive `true`). It is not a build-time Next public variable.
-- `.env.example` only documents the commented placeholder.
+- `single_session_enforced` is a DB feature flag (`feature_flags`,
+  migration 112), not an env variable. The registry default is OFF
+  (fail-safe); the DB seed sets it ON for current production.
+- Enable/disable with SQL under the service role as shown in
+  [docs/feature-flags.md](./feature-flags.md#admin-sql-examples).
 
 ## Rollout & rollback
 
 1. Apply migration 108 (expand-only, idempotent) and deploy the code with the
    flag unset/OFF. Activation already records rows; middleware does not block.
-2. Enable `SINGLE_SESSION_ENFORCED=true` in staging and test two browsers:
+2. Enable the `single_session_enforced` flag in staging and test two browsers:
    login A → login B → next request in A redirects to
    `/login?reason=session_replaced` (API returns 401 `session_replaced`),
    refresh in B keeps working, recovery link replaces A, global sign-out lets A
    log in again.
 3. Enable in production only with explicit owner approval.
-4. Rollback: unset/`false` the flag (no redeploy of the DB needed). The table
+4. Rollback: set `single_session_enforced` to `false` in `feature_flags` (no
+   app redeploy needed). The table
    and RPCs remain harmless and expand-only.
 
 ## Known limitations / tradeoffs

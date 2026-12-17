@@ -20,6 +20,10 @@ import {
   recordConversationInboundUsage,
 } from "./conversation-quota";
 import { currentPeriodKey } from "./usage";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 type Row = Record<string, unknown>;
 type ErrorMap = Record<string, { message: string } | null | undefined>;
@@ -105,12 +109,14 @@ const PERIOD = currentPeriodKey();
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  __resetFeatureFlagsCacheForTests();
   h.admin = null;
   vi.unstubAllEnvs();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -472,13 +478,26 @@ function counter(used: number, overrides: Row = {}): Row {
 }
 
 describe("isConversationSendEnforcementEnabled", () => {
-  it("is ON by default and only explicit false/0/off disable it", () => {
-    expect(isConversationSendEnforcementEnabled({})).toBe(true);
-    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "" })).toBe(true);
-    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "true" })).toBe(true);
-    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "false" })).toBe(false);
-    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: " OFF " })).toBe(false);
-    expect(isConversationSendEnforcementEnabled({ CONVERSATION_SEND_ENFORCEMENT: "0" })).toBe(false);
+  it("uses the DB flag and falls back to registry default ON on errors", async () => {
+    await expect(
+      isConversationSendEnforcementEnabled({}, { isEnabled: async () => true }),
+    ).resolves.toBe(true);
+    await expect(
+      isConversationSendEnforcementEnabled(
+        { accountId: "acc-1" },
+        { isEnabled: async () => false },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      isConversationSendEnforcementEnabled(
+        {},
+        {
+          isEnabled: async () => {
+            throw new Error("db down");
+          },
+        },
+      ),
+    ).resolves.toBe(true);
   });
 });
 
@@ -491,7 +510,7 @@ describe("getConversationSendEntitlement", () => {
     ).resolves.toMatchObject({ allowed: true, reason: "bypass", period: PERIOD });
     expect(queries).toHaveLength(0);
 
-    vi.stubEnv("CONVERSATION_SEND_ENFORCEMENT", "off");
+    __setFeatureFlagForTests("conversation_send_enforcement", false);
     await expect(
       getConversationSendEntitlement(db as never, "acc-1", "conv-1"),
     ).resolves.toMatchObject({ allowed: true, reason: "disabled" });
@@ -788,7 +807,7 @@ describe("getConversationSendEntitlement", () => {
       canUseAiUnderConversationQuota(promoted.db as never, "acc-1", "conv-1"),
     ).resolves.toBe(true);
 
-    vi.stubEnv("CONVERSATION_SEND_ENFORCEMENT", "off");
+    __setFeatureFlagForTests("conversation_send_enforcement", false);
     const blocked = gateDb({
       rows: [
         row({ within_quota: false }),

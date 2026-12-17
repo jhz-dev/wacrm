@@ -350,7 +350,12 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
       }
     }
 
-    const schedulingOn = deps.schedulingGloballyEnabled()
+    const schedulingOn = (await deps.schedulingGloballyEnabled({
+      accountId,
+      ...(args.configOwnerUserId
+        ? { userId: args.configOwnerUserId }
+        : {}),
+    }))
       ? await deps.hasModule(accountId, 'scheduling').catch(() => false)
       : false
     if (schedulingOn) {
@@ -417,6 +422,12 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
     config,
     systemPrompt: buildPrompt(),
     messages,
+    featureFlagContext: {
+      accountId,
+      ...(args.configOwnerUserId
+        ? { userId: args.configOwnerUserId }
+        : {}),
+    },
     ...(tools ? { tools } : {}),
     ...(executeTool ? { executeTool } : {}),
   }

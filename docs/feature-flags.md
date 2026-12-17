@@ -1,7 +1,7 @@
 # Feature flags and plan entitlements
 
 Chatteo has two related but distinct DB-backed systems introduced by
-migration `112_feature_flags.sql` (feature-flags Slice A):
+migration `112_feature_flags.sql`:
 
 1. **Entitlements** (what a plan/account is allowed to use)
    - `features` — catalog of modules (`kind = 'module'`) and capabilities
@@ -27,7 +27,8 @@ migration `112_feature_flags.sql` (feature-flags Slice A):
 Both layers are **server-authoritative**: all six tables have RLS enabled
 with **no policies** and no privileges for `PUBLIC`, `anon`, or
 `authenticated`; only `service_role` has `SELECT/INSERT/UPDATE/DELETE`.
-The app reads them server-side (slice B adds the loader/API/provider).
+The app reads them server-side through the flags loader/API/provider
+(see Runtime below).
 There is no admin UI yet — administration is done with SQL under the
 service role as shown below.
 
@@ -212,17 +213,82 @@ ORDER BY created_at DESC
 LIMIT 50;
 ```
 
+## Runtime: server loader, API and client
+
+The runtime wiring lives in:
+
+- `apps/web/src/lib/feature-flags/server.ts` (server-only)
+  - `getFeatureFlags(ctx)` / `isFeatureEnabled(key, ctx)`: load active and
+    archived `feature_flags` rows plus `feature_flag_rules` with the
+    service role, evaluate with the pure evaluator and cache successful
+    snapshots in-process for ~30s with promise dedupe. DB/config errors
+    return the `FLAG_REGISTRY` fail-safe defaults (never throw; failures
+    are not cached so recovery is immediate).
+  - Context is `{ userId?, accountId?, planId? }` (plus optional
+    `subjectKey` for explicit rollout subjects). When a plan-targeted rule
+    exists for the evaluated flag(s), `planId` is missing, and
+    `accountId` is present, the loader resolves the live subscription's
+    `plan_id` (`active`, or unexpired `trialing`) and caches it briefly; a
+    lookup failure simply matches no plan rule.
+  - `hasFeature(accountId, featureKey)` calls the `account_has_feature`
+    RPC and fails closed (`false`). `getAccountFeatures(accountId)`
+    resolves every catalog key from `features` (seeded fallback keys if
+    the catalog query fails) through that RPC. `requireFeature(featureKey)`
+    mirrors `requireModule`: resolves `getCurrentAccount()` and throws a
+    localized `ForbiddenError` (403) when the entitlement is missing.
+  - Test helpers: `__resetFeatureFlagsCacheForTests()` clears caches and
+    overrides; `__setFeatureFlagForTests(key, value)` injects a flag value
+    for unit/route tests without DB access.
+- `GET /api/feature-flags`: authenticated (`getCurrentAccount`), returns
+  `{ flags: Record<FlagKey, boolean>, features: Record<string, boolean> }`
+  scoped to the caller's user/account, with `Cache-Control: no-store`.
+  Internal rule ids/subjects/raw rows are never returned.
+- `apps/web/src/components/providers/feature-flags-provider.tsx` (client):
+  fetches `/api/feature-flags` once on mount (same-origin credentials),
+  exposes `{ flags, features, loading }`, and fails closed to
+  false/empty on loading/error. Hooks: `useFeatureFlag(key)` (typed) and
+  `useFeature(featureKey)`. Wired in `DashboardShell` inside
+  `AuthProvider`. Server enforcement is always authoritative; the client
+  snapshot is UI convenience only.
+
+### Migrated product flags (env → DB)
+
+These 11 keys are now DB flags only; production code no longer reads
+their former env variables (`process.env.*ENABLED` / `*ENFORCEMENT`).
+Behavior in production is preserved by the DB seed values while registry
+defaults remain fail-safe on DB outages.
+
+| Flag key | Runtime gate / where enforced |
+| --- | --- |
+| `scheduling_enabled` | `lib/scheduling/gate.ts`: dashboard scheduling APIs, portal writes, AI pipeline/tool availability. |
+| `scheduling_google_sync_enabled` | `lib/scheduling/gate.ts` + calendar sync/routes/webhook/cron (`connect`, `callback`, `disconnect`, `status`, webhook has no account context; sync passes account context). |
+| `scheduling_deposits_enabled` | `isDepositCheckoutAvailable` in `lib/scheduling/deposits.ts` (with `collections` module + connected Wompi BYOA). |
+| `parser_enabled` | `lib/parser/gate.ts`: parser APIs, inbound media hook, RSC `/documentos` pages. |
+| `dian_enabled` | `lib/dian/gate.ts`: DIAN APIs, worker/drain, RSC `/facturacion` + `/settings/dian` pages. |
+| `dian_email_enabled` | `dianDeliveryEmailEnabled` (DB flag AND `DIAN_EMAIL_FROM` env config): invoice send/worker/`delivery.emailConfigured`. |
+| `single_session_enforced` | Middleware `ensure_active_session` eviction gate; passes `{ userId }` (account context is not loaded in middleware). |
+| `conversation_send_enforcement` | Outbound send gate in `lib/billing/conversation-quota.ts` (account context). |
+| `ai_quota_enforcement` | `isQuotaEnforcementEnabled` in `lib/ai/quota.ts` + auto-reply, resume route, AI config/onboarding routes/UI snapshot. |
+| `ai_breaker_enabled` | `breakerEnabled` in `lib/ai/resilience.ts`, resolved asynchronously once per generate/embeddings call chain and passed to the sync circuit state helpers. |
+| `ai_addon_packs_enabled` | `lib/billing/addons.ts` status/checkout sale gate (already-paid packs stay honored). |
+
+Provider/secret/timeout/cron env vars (`AI_PLATFORM_ENABLED`, provider
+keys/URLs/models, `DIAN_EMAIL_FROM`, `*_CRON_SECRET`,
+`SCHEDULING_PORTAL_SECRET`, breaker thresholds/cooldowns, parser caps and
+worker bounds) are deployment configuration, not flags, and remain in
+env.
+
 ## Migration status and next slice
 
-**Slice A (this change):** migration 112, `@chatteo/feature-flags`
-registry/evaluator/tests, DB checks, and these docs. Runtime behavior of
-the existing 11 env flags is unchanged.
+**Slice A (complete):** migration 112, `@chatteo/feature-flags`
+registry/evaluator/tests, DB checks, and base docs.
 
-**Slice B (pending):** server loader with 30s cache and fail-safe
-fallback in `apps/web/src/lib/feature-flags/server.ts`, entitlement
-helpers (`hasFeature`/`requireFeature`), `GET /api/feature-flags`,
-client provider/hook, migration of the 11 product flag gates from env
-reads to DB flags, and removal of those env variables from
-`.env.example`/docs. Provider/secret/timeout/cron env vars (for example
-`AI_PLATFORM_ENABLED`, keys, URLs) are configuration, not flags, and stay
-in env.
+**Slice B (this change):** server loader/cache/fail-safe fallback and
+entitlement helpers in `apps/web/src/lib/feature-flags/server.ts`,
+`GET /api/feature-flags`, client provider/hooks, migration of the 11
+product flag gates from env reads to DB flags, and removal of those env
+variables from `.env.example`/docs.
+
+**Pending:** admin UI for managing flags, rules, plan features and
+account overrides (until then administration is SQL/service-role as
+shown above).

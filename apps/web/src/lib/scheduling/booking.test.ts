@@ -394,7 +394,7 @@ describe("bookAppointment — deposit flow", () => {
   }
 
   const availableDeps = (createLink: unknown) => ({
-    env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+    isEnabled: async () => true,
     hasCollectionsModule: async () => true,
     getWompiConnection: async () => ({
       status: "connected" as const,
@@ -465,7 +465,7 @@ describe("bookAppointment — deposit flow", () => {
       source: "ai",
       now,
       depositDeps: {
-        env: {} as unknown as NodeJS.ProcessEnv,
+        isEnabled: async () => false,
         hasCollectionsModule: async () => true,
         getWompiConnection: async () => ({
           status: "connected",
@@ -496,7 +496,7 @@ describe("bookAppointment — deposit flow", () => {
       source: "ai",
       now,
       depositDeps: {
-        env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+        isEnabled: async () => true,
         hasCollectionsModule: async () => true,
         getWompiConnection: async () => ({
           status: "connected",
@@ -548,7 +548,7 @@ describe("bookAppointment — deposit flow", () => {
       source: "human",
       now,
       depositDeps: {
-        env: { SCHEDULING_DEPOSITS_ENABLED: "true" } as unknown as NodeJS.ProcessEnv,
+        isEnabled: async () => true,
         hasCollectionsModule: async () => true,
         getWompiConnection: async () => ({
           status: "connected",

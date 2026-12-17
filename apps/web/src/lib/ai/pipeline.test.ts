@@ -88,7 +88,7 @@ function makeDeps(overrides: Partial<AgentPipelineDeps> = {}) {
       monto: '$ 50.000',
       enviado_al_chat: true,
     })),
-    schedulingGloballyEnabled: vi.fn(() => true),
+    schedulingGloballyEnabled: vi.fn(async () => true),
     loadSchedulingContext: vi.fn<
       AgentPipelineDeps['loadSchedulingContext']
     >(async () => null),
@@ -1283,7 +1283,7 @@ describe('runAgentTurn — scheduling tool gating + prompt (S2)', () => {
   it('global kill switch off: skips scheduling module check and tools, prompt warns unavailable', async () => {
     const deps = makeDeps({
       hasModule: vi.fn<AgentPipelineDeps['hasModule']>(async () => true),
-      schedulingGloballyEnabled: vi.fn(() => false),
+      schedulingGloballyEnabled: vi.fn(async () => false),
     })
     const result = await runAgentTurn({
       db: DB,

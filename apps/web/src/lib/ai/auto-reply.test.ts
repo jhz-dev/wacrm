@@ -282,6 +282,10 @@ import { SCHEDULING_TOOLS } from './tools/scheduling'
 // class — `instanceof` in the dispatch's failure classifier sees it.
 import { TranscribeError } from './transcribe'
 import { currentPeriodKey } from '@/lib/billing/usage'
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from '@/lib/feature-flags/server'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -408,6 +412,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests()
   vi.unstubAllEnvs()
 })
 
@@ -1312,7 +1317,7 @@ describe('dispatchInboundToAiReply — conversation quota gate (migration 093)',
   })
 })
 
-describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)', () => {
+describe('dispatchInboundToAiReply — quota enforcement (ai_quota_enforcement)', () => {
   function allowedClaim(overrides: Record<string, unknown> = {}) {
     return {
       allowed: true,
@@ -1330,7 +1335,7 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
   }
 
   beforeEach(() => {
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.state.quotaResult = allowedClaim()
   })
 
@@ -1584,7 +1589,7 @@ describe('dispatchInboundToAiReply — quota enforcement (AI_QUOTA_ENFORCEMENT)'
   })
 
   it('flag off preserves the legacy claim_ai_reply_slot + increment_usage path', async () => {
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    __setFeatureFlagForTests('ai_quota_enforcement', false)
     await dispatchInboundToAiReply(ARGS)
     expect(h.state.rpcCalls.map((c) => c.name)).toEqual([
       'increment_usage',
@@ -1752,7 +1757,7 @@ describe('dispatchInboundToAiReply — pipeline + guardrail wiring (S6b)', () =>
 
   it('guardrail handoff releases the quota reservation when enforcement is on (no bot answer counted)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+    __setFeatureFlagForTests('ai_quota_enforcement', true)
     h.state.quotaResult = {
       allowed: true,
       reason: 'allowed',

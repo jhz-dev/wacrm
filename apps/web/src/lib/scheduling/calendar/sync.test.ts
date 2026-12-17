@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb, type FakeTables } from "@/lib/flows/fake-db.test-helper";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 import { encryptToken } from "./encrypt";
 import {
@@ -25,7 +29,6 @@ const INTEGRATION_ID = "54000000-0000-4000-8000-0000000000a1";
 const USER_ID = "33333333-3333-4333-8333-333333333333";
 
 const ENV = {
-  SCHEDULING_GOOGLE_SYNC_ENABLED: "true",
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret",
   NEXT_PUBLIC_SITE_URL: "https://app.test",
@@ -140,9 +143,15 @@ function seed(overrides: Partial<FakeTables> = {}): FakeTables {
 }
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
+  __setFeatureFlagForTests("scheduling_google_sync_enabled", true);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "info").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
 });
 
 describe("processCalendarOutbox", () => {
@@ -152,7 +161,8 @@ describe("processCalendarOutbox", () => {
     const fetchImpl = vi.fn();
     const result = await processCalendarOutbox(db, {
       now: NOW,
-      env: { ...ENV, SCHEDULING_GOOGLE_SYNC_ENABLED: "false" } as unknown as NodeJS.ProcessEnv,
+      env: ENV,
+      isEnabled: async () => false,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(result).toEqual({ synced: 0, failed: 0 });
@@ -706,7 +716,8 @@ describe("watch renewal", () => {
     await expect(
       createWatchForIntegration(db, integration, {
         now: NOW,
-        env: { ...ENV, SCHEDULING_GOOGLE_SYNC_ENABLED: "false" } as unknown as NodeJS.ProcessEnv,
+        env: ENV,
+      isEnabled: async () => false,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).resolves.toBe(false);
@@ -839,7 +850,8 @@ describe("processCalendarSyncCron", () => {
     const fetchImpl = vi.fn();
     const result = await processCalendarSyncCron(db, {
       now: NOW,
-      env: { ...ENV, SCHEDULING_GOOGLE_SYNC_ENABLED: "false" } as unknown as NodeJS.ProcessEnv,
+      env: ENV,
+      isEnabled: async () => false,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(result).toEqual({ synced: 0, failed: 0, watch_renewed: 0 });

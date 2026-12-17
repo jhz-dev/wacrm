@@ -5,6 +5,10 @@ import { CheckoutError } from "./checkout";
 import { addOneMonthUtc, runAddonCheckout } from "./addon-checkout";
 import type { PaymentGateway } from "./gateway";
 import { WompiApiError } from "@/lib/wompi/client";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 
 type Row = Record<string, unknown>;
 
@@ -285,11 +289,13 @@ function makeGateway(overrides: GatewayOverrides = {}) {
 const copy = enMessages.Billing.checkoutErrors;
 
 beforeEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests();
   vi.unstubAllEnvs();
 });
 
@@ -504,8 +510,8 @@ describe("runAddonCheckout — elegibilidad", () => {
     expect(g2.calls).toHaveLength(0);
   });
 
-  it("flag AI_ADDON_PACKS_ENABLED=false → 409 addonPacksDisabled sin gateway", async () => {
-    vi.stubEnv("AI_ADDON_PACKS_ENABLED", "false");
+  it("flag ai_addon_packs_enabled=false → 409 addonPacksDisabled sin gateway", async () => {
+    __setFeatureFlagForTests("ai_addon_packs_enabled", false);
     const { db } = makeDb();
     const { gateway, calls } = makeGateway();
     await expect(

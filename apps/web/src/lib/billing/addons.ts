@@ -6,7 +6,7 @@
 //  - elegibilidad de compra (suscripción viva active/trialing vigente
 //    con módulo crm_ai y plan con `ai_conversations_mo NOT NULL`);
 //  - lectura de packs activos y compras pagadas vigentes (no vencidas);
-//  - flag kill-switch `AI_ADDON_PACKS_ENABLED` (default true; solo
+//  - DB flag kill-switch `ai_addon_packs_enabled` (default true; solo
 //    apaga la VENTA, los packs ya pagados siguen honrándose por RPC).
 //
 // Todas las lecturas van scoped a `accountId` y usan service_role
@@ -14,6 +14,15 @@
 // ============================================================
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from "@chatteo/feature-flags";
+
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from "@/lib/feature-flags/server";
 
 import { currentPeriodKey } from "./usage";
 
@@ -72,16 +81,19 @@ function numberOrZero(value: unknown): number {
 }
 
 /**
- * Kill-switch de venta. Default true (design 094): solo se desactiva
- * con valores explícitos false/0/off. Los packs ya pagados siguen
- * consumiéndose aunque la venta esté apagada.
+ * DB kill-switch de venta. Registry default true: los packs ya pagados
+ * siguen consumiéndose aunque la venta esté apagada.
  */
-export function isAiAddonPacksEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  const raw = env.AI_ADDON_PACKS_ENABLED?.trim().toLowerCase();
-  if (raw === undefined || raw === "") return true;
-  return raw !== "false" && raw !== "0" && raw !== "off";
+export async function isAiAddonPacksEnabled(
+  ctx: EvaluationContext = {},
+  deps: { isEnabled?: FeatureFlagChecker } = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker("ai_addon_packs_enabled", ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY.ai_addon_packs_enabled.defaultEnabled;
+  }
 }
 
 function ineligible(
@@ -313,7 +325,7 @@ export async function getAddonsStatus(
 
   return {
     period,
-    enabled: isAiAddonPacksEnabled(),
+    enabled: await isAiAddonPacksEnabled({ accountId }),
     eligible: eligibility.eligible,
     reason: eligibility.reason,
     packs,

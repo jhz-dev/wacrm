@@ -1307,7 +1307,11 @@ export async function processDianJob(
 ): Promise<ProcessDianJobOutcome> {
   const env = deps.env ?? process.env;
   const now = deps.now?.() ?? new Date();
-  if (!dianGloballyEnabled(env)) {
+  const enabled = await dianGloballyEnabled(
+    { accountId: job.account_id },
+    deps.isEnabled ? { isEnabled: deps.isEnabled } : {},
+  );
+  if (!enabled) {
     await deferOutboxJob(db, job, { now });
     return { outcome: "skipped" };
   }
@@ -1353,7 +1357,11 @@ export async function drainDianOutbox(
     reconciled: 0,
     documents_stored: 0,
   };
-  if (!dianGloballyEnabled(env)) return result;
+  const globallyEnabled = await dianGloballyEnabled(
+    {},
+    options.isEnabled ? { isEnabled: options.isEnabled } : {},
+  );
+  if (!globallyEnabled) return result;
   const workerId = options.workerId ?? `worker-${randomUUID()}`;
   const batchSize = options.batchSize ?? dianBatchSize(env);
   const leaseSeconds = options.leaseSeconds ?? dianLeaseSeconds(env);

@@ -13,7 +13,6 @@ import {
 import { AiError } from './types'
 
 const ENV_KEYS = [
-  'AI_BREAKER_ENABLED',
   'AI_BREAKER_THRESHOLD',
   'AI_BREAKER_COOLDOWN_MS',
   'AI_BREAKER_AUTH_COOLDOWN_MS',
@@ -33,8 +32,26 @@ afterEach(() => {
 })
 
 describe('breaker env knobs', () => {
+  it('resolves breakerEnabled from the DB flag and falls back to ON on error', async () => {
+    await expect(
+      breakerEnabled({}, { isEnabled: async () => true }),
+    ).resolves.toBe(true)
+    await expect(
+      breakerEnabled({ accountId: 'acc-1' }, { isEnabled: async () => false }),
+    ).resolves.toBe(false)
+    await expect(
+      breakerEnabled(
+        {},
+        {
+          isEnabled: async () => {
+            throw new Error('db down')
+          },
+        },
+      ),
+    ).resolves.toBe(true)
+  })
+
   it('has documented defaults and honors overrides', () => {
-    expect(breakerEnabled()).toBe(true)
     expect(breakerThreshold()).toBe(3)
     expect(breakerCooldownMs()).toBe(300_000)
     expect(breakerAuthCooldownMs()).toBe(900_000)
@@ -45,11 +62,6 @@ describe('breaker env knobs', () => {
     expect(breakerThreshold()).toBe(5)
     expect(breakerCooldownMs()).toBe(1000)
     expect(breakerAuthCooldownMs()).toBe(2000)
-
-    process.env.AI_BREAKER_ENABLED = '0'
-    expect(breakerEnabled()).toBe(false)
-    process.env.AI_BREAKER_ENABLED = 'false'
-    expect(breakerEnabled()).toBe(false)
   })
 
   it('ignores junk values and falls back to defaults', () => {
@@ -178,8 +190,7 @@ describe('circuit breaker lifecycle', () => {
     expect(isCircuitOpen(KEY, now)).toBe(true)
   })
 
-  it('can be disabled with AI_BREAKER_ENABLED=false/0', () => {
-    process.env.AI_BREAKER_ENABLED = 'false'
+  it('can be disabled with enabled=false', () => {
     const now = 5_000_000
     recordFailure(
       KEY,
@@ -189,7 +200,9 @@ describe('circuit breaker lifecycle', () => {
         upstreamStatus: 401,
       }),
       now,
+      false,
     )
+    expect(isCircuitOpen(KEY, now, false)).toBe(false)
     expect(isCircuitOpen(KEY, now)).toBe(false)
   })
 

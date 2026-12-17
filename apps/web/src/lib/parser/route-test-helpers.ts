@@ -4,6 +4,7 @@ import { expect } from "vitest";
 
 import { RATE_LIMITS } from "@/lib/rate-limit";
 import type { AccountRole } from "@/lib/auth/roles";
+import { __setFeatureFlagForTests } from "@/lib/feature-flags/server";
 
 export interface AccountContextFixture {
   supabase: unknown;
@@ -22,6 +23,10 @@ export interface RouteResponseLike {
   status: number;
   body: Record<string, unknown>;
   headers?: Record<string, string>;
+}
+
+export function setTestFeatureFlag(enabled: boolean): void {
+  __setFeatureFlagForTests("parser_enabled", enabled);
 }
 
 export function makeCtx(
@@ -43,9 +48,9 @@ export async function expectParserGateDenials(
   call: () => Promise<{ status: number }>,
   minRole: "viewer" | "agent" | "admin",
 ): Promise<void> {
-  const previousFlag = process.env.PARSER_ENABLED;
   try {
     state.moduleAllowed = true;
+    setTestFeatureFlag(true);
 
     state.ctx = null;
     expect((await call()).status).toBe(401);
@@ -60,11 +65,10 @@ export async function expectParserGateDenials(
     expect((await call()).status).toBe(403);
 
     state.moduleAllowed = true;
-    process.env.PARSER_ENABLED = "false";
+    setTestFeatureFlag(false);
     expect((await call()).status).toBe(403);
   } finally {
-    if (previousFlag === undefined) delete process.env.PARSER_ENABLED;
-    else process.env.PARSER_ENABLED = previousFlag;
+    setTestFeatureFlag(true);
     state.moduleAllowed = true;
   }
 }

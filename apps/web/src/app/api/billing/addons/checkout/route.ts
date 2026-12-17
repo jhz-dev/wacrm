@@ -80,6 +80,7 @@ export async function POST(request: Request) {
       db: supabaseAdmin(),
       gateway,
       accountId: ctx.accountId,
+      userId: ctx.userId,
       packId,
       customerEmail,
       cardToken,

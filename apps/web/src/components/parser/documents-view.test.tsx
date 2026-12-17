@@ -4,6 +4,10 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import esMessages from "../../../messages/es.json";
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from "@/lib/feature-flags/server";
 import type { ParserDocumentRow } from "@/lib/parser/client";
 
 vi.mock("sonner", () => ({
@@ -131,7 +135,7 @@ const handlers = { onRetry: vi.fn(), onDelete: vi.fn() };
 afterEach(() => {
   h.auth.accountRole = "agent";
   h.auth.profileLoading = false;
-  delete process.env.PARSER_ENABLED;
+  __resetFeatureFlagsCacheForTests();
 });
 
 describe("DocumentsTable — listado, estados y roles", () => {
@@ -253,29 +257,29 @@ describe("DocumentsView — SSR y gating de rol", () => {
 });
 
 describe("páginas /documentos — flag global y gate de módulo", () => {
-  it("con PARSER_ENABLED apagado muestra estado no disponible sin datos", () => {
-    delete process.env.PARSER_ENABLED;
-    const html = render(<DocumentosPage />);
+  it("con parser_enabled apagado muestra estado no disponible sin datos", async () => {
+    __setFeatureFlagForTests("parser_enabled", false);
+    const html = render(await DocumentosPage());
     expect(html).toContain(esMessages.Parser.gate.disabledTitle);
     expect(html).not.toContain(esMessages.Parser.list.uploadHint);
     expect(html).not.toContain(esMessages.Parser.list.export);
   });
 
-  it("con PARSER_ENABLED=true el gate de módulo es fail-closed (upgrade)", () => {
-    process.env.PARSER_ENABLED = "true";
-    const html = render(<DocumentosPage />);
+  it("con parser_enabled encendido el gate de módulo es fail-closed (upgrade)", async () => {
+    __setFeatureFlagForTests("parser_enabled", true);
+    const html = render(await DocumentosPage());
     expect(html).toContain(esMessages.Parser.gate.upgradeTitle);
     expect(html).not.toContain(esMessages.Parser.list.uploadHint);
   });
 
   it("detalle: apagado muestra disabled; encendido muestra upgrade fail-closed", async () => {
-    delete process.env.PARSER_ENABLED;
+    __setFeatureFlagForTests("parser_enabled", false);
     const disabled = await DocumentoDetailPage({
       params: Promise.resolve({ id: "doc-1" }),
     });
     expect(render(disabled)).toContain(esMessages.Parser.gate.disabledTitle);
 
-    process.env.PARSER_ENABLED = "true";
+    __setFeatureFlagForTests("parser_enabled", true);
     const gated = await DocumentoDetailPage({
       params: Promise.resolve({ id: "doc-1" }),
     });

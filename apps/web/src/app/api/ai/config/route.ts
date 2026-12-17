@@ -34,12 +34,16 @@ function bad(message: string) {
  */
 export async function GET() {
   try {
-    const { supabase, accountId } = await getCurrentAccount()
+    const { supabase, accountId, userId } = await getCurrentAccount()
     const platformAvailable = platformConfigured()
 
     const planQuota = await getAiPlanQuota(supabase, accountId)
+    const quotaEnforcementEnabled = await isQuotaEnforcementEnabled({
+      userId,
+      accountId,
+    })
     const quota = {
-      enforcement_enabled: isQuotaEnforcementEnabled(),
+      enforcement_enabled: quotaEnforcementEnabled,
       plan_id: planQuota.plan_id,
       plan_name: planQuota.plan_name,
       ai_conversations_mo: planQuota.ai_conversations_mo,
@@ -191,7 +195,12 @@ export async function POST(request: Request) {
     let overrideNext: number | null | undefined
     let overrideCurrent: number | null = null
     if (overrideProvided) {
-      if (!isQuotaEnforcementEnabled()) {
+      if (
+        !(await isQuotaEnforcementEnabled({
+          userId,
+          accountId,
+        }))
+      ) {
         return bad(t('ai.overrideUnavailable'))
       }
       const rawOverride = (body as Record<string, unknown>)

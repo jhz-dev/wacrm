@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 import {
+  setTestFeatureFlag,
   expectParserGateDenials,
   makeCtx,
   type RouteResponseLike,
@@ -79,7 +80,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.ctx = makeCtx("agent");
   h.moduleAllowed = true;
-  process.env.PARSER_ENABLED = "true";
+  setTestFeatureFlag(true);
   h.calls = [];
   h.result = {
     ok: true,

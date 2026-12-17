@@ -93,9 +93,11 @@ settings) and accepting legal exceptions such as CSAM screening. See
 `apps/web/src/lib/ai/resilience.ts` keeps an in-memory breaker per process
 (provider + host + model + primary/fallback):
 
-- `AI_BREAKER_ENABLED` (default true), `AI_BREAKER_THRESHOLD` (3),
-  `AI_BREAKER_COOLDOWN_MS` (300000), `AI_BREAKER_AUTH_COOLDOWN_MS`
-  (900000 for 401/402).
+- `AI_BREAKER_THRESHOLD` (3), `AI_BREAKER_COOLDOWN_MS` (300000),
+  `AI_BREAKER_AUTH_COOLDOWN_MS` (900000 for 401/402). The breaker
+  on/off switch is the DB flag `ai_breaker_enabled` (registry default
+  true; resolved asynchronously once per generate/embeddings call chain;
+  see [docs/feature-flags.md](./feature-flags.md)).
 - Only platform calls use the breaker/fallback. BYOK never falls back
   to a platform key.
 - After a retryable primary failure the fallback is tried once; while

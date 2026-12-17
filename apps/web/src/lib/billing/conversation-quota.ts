@@ -17,7 +17,15 @@
 // ============================================================
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  FLAG_REGISTRY,
+  type EvaluationContext,
+} from "@chatteo/feature-flags";
 
+import {
+  isFeatureEnabled,
+  type FeatureFlagChecker,
+} from "@/lib/feature-flags/server";
 import { getT } from "@/lib/i18n/translate";
 import {
   CONVERSATION_QUOTA_EXCEEDED_CODE,
@@ -134,8 +142,8 @@ export async function recordConversationInboundUsage(
 // over the cap) cannot send outbound from Chatteo (inbox, flows,
 // automations, API v1, payment links, AI). Only an explicit server-side
 // bypass (transactional scheduling, Wompi post-payment confirmation,
-// DIAN delivery) or the `CONVERSATION_SEND_ENFORCEMENT=false|off` kill
-// switch exempts them.
+// DIAN delivery) or the `conversation_send_enforcement` DB flag switched
+// off exempts them.
 //
 // Plan lookup goes through the service role and distinguishes a DB
 // error from a legacy account with no live subscription: error → deny
@@ -158,13 +166,17 @@ export type ConversationSendEntitlement = ConversationSendEntitlementPayload & {
   reason: ConversationQuotaReason;
 };
 
-/** Operational kill switch: default ON; only false/0/off disables it. */
-export function isConversationSendEnforcementEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  const raw = env.CONVERSATION_SEND_ENFORCEMENT?.trim().toLowerCase();
-  if (raw === undefined || raw === "") return true;
-  return raw !== "false" && raw !== "0" && raw !== "off";
+/** Operational kill switch (DB flag). Registry default ON (fail-safe). */
+export async function isConversationSendEnforcementEnabled(
+  ctx: EvaluationContext = {},
+  deps: { isEnabled?: FeatureFlagChecker } = {},
+): Promise<boolean> {
+  const checker = deps.isEnabled ?? isFeatureEnabled;
+  try {
+    return (await checker("conversation_send_enforcement", ctx)) === true;
+  } catch {
+    return FLAG_REGISTRY.conversation_send_enforcement.defaultEnabled;
+  }
 }
 
 /**
@@ -439,7 +451,7 @@ export async function getConversationSendEntitlement(
       withinQuota: true,
     };
   }
-  if (!isConversationSendEnforcementEnabled()) {
+  if (!(await isConversationSendEnforcementEnabled({ accountId }))) {
     return {
       allowed: true,
       reason: "disabled",
@@ -474,7 +486,7 @@ export async function assertConversationSendAllowed(
 /**
  * Whether this conversation can use AI under the current-period
  * conversation quota. Used by the resume endpoint under
- * `AI_QUOTA_ENFORCEMENT`. Keeps the 093 gate semantics (the manual-send
+ * `ai_quota_enforcement`. Keeps the 093 gate semantics (the manual-send
  * kill switch does not disable it) but shares the upgrade-aware
  * evaluation: a blocked row with an unlimited plan or free capacity is
  * allowed again. On error → false (fail-closed).

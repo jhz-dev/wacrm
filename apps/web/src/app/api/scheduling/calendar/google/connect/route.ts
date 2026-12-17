@@ -39,7 +39,12 @@ export async function GET(request: Request) {
     const limited = enforceSchedulingRateLimit("google-connect", ctx.userId);
     if (limited) return limited;
 
-    if (!schedulingGoogleSyncEnabled()) {
+    if (
+      !(await schedulingGoogleSyncEnabled({
+        userId: ctx.userId,
+        accountId: ctx.accountId,
+      }))
+    ) {
       return jsonError(403, "disabled", "google_sync_disabled");
     }
     const configResult = getGoogleOAuthConfig();

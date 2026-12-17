@@ -4,7 +4,7 @@
 // Mismo contrato que tools/payment-link:
 //   - Schemas JSON mínimos + descripciones que guían al modelo.
 //   - Gating server-side fail-closed en CADA ejecución
-//     (SCHEDULING_ENABLED + hasModule('scheduling') fail-closed).
+//     (scheduling_enabled + hasModule('scheduling') fail-closed).
 //   - Contexto forzado del turno: accountId/contactId/conversationId
 //     vienen de deps (nunca del modelo). Citas de otro contacto o de
 //     otra cuenta se rechazan con error genérico sin fuga.
@@ -34,6 +34,7 @@ import {
   schedulingErrorMessage,
 } from '@/lib/scheduling/booking'
 import { isSchedulingAvailable } from '@/lib/scheduling/gate'
+import type { FeatureFlagChecker } from '@/lib/feature-flags/server'
 import {
   buildBookingConfirmationMessage,
   buildCancelConfirmationMessage,
@@ -292,6 +293,8 @@ export interface SchedulingToolDeps {
   env?: NodeJS.ProcessEnv
   /** Inyectable en tests (default hasModule de billing). */
   hasModule?: (accountId: string, module: 'scheduling') => Promise<boolean>
+  /** Injectable flag checker for tests (default server feature flags). */
+  isEnabled?: FeatureFlagChecker
 }
 
 export type SchedulingToolResult =
@@ -434,12 +437,11 @@ async function ensureSchedulingAllowed(
       'No hay contexto suficiente de la conversación para operar el agendamiento. Responde al cliente sin prometer citas.',
     )
   }
-  const env = deps.env ?? process.env
   let allowed = false
   try {
     allowed = await isSchedulingAvailable(deps.accountId, {
-      env,
       ...(deps.hasModule ? { hasModule: deps.hasModule } : {}),
+      ...(deps.isEnabled ? { isEnabled: deps.isEnabled } : {}),
     })
   } catch {
     allowed = false
@@ -1020,7 +1022,7 @@ async function handleBookAppointment(
     notes,
     idempotencyKey,
     now,
-    ...(deps.env ? { depositDeps: { env: deps.env } } : {}),
+    ...(deps.isEnabled ? { depositDeps: { isEnabled: deps.isEnabled } } : {}),
   })
   if (!result.ok) return mapBookingFailure(result.errorCode)
 

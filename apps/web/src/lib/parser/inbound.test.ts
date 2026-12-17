@@ -14,7 +14,6 @@ const MESSAGE = "55555555-5555-4555-8555-555555555555";
 const DURABLE_IMAGE = `/api/media/chat-media/account-${ACCOUNT}/inbound/123-image.jpg`;
 const DURABLE_XML = `/api/media/chat-media/account-${ACCOUNT}/inbound/123-factura.xml`;
 
-const ENV_ON = { PARSER_ENABLED: "true" } as unknown as NodeJS.ProcessEnv;
 const ALLOW_ALL = async () => true;
 
 function baseArgs(
@@ -30,8 +29,8 @@ function baseArgs(
     mediaType: "image/jpeg",
     filename: null,
     deps: {
-      env: ENV_ON,
       hasModule: ALLOW_ALL,
+      isEnabled: async () => true,
       now: () => new Date("2026-12-15T12:00:00.000Z"),
     },
     ...overrides,
@@ -118,8 +117,8 @@ describe("parser/inbound — maybeEnqueueParserFromWhatsApp", () => {
         baseArgs({
           db: fake.db,
           deps: {
-            env: {} as NodeJS.ProcessEnv,
             hasModule: ALLOW_ALL,
+            isEnabled: async () => false,
             now: () => new Date(),
           },
         }),
@@ -131,8 +130,8 @@ describe("parser/inbound — maybeEnqueueParserFromWhatsApp", () => {
         baseArgs({
           db: fake.db,
           deps: {
-            env: ENV_ON,
             hasModule: async () => false,
+            isEnabled: async () => true,
             now: () => new Date(),
           },
         }),
@@ -144,10 +143,10 @@ describe("parser/inbound — maybeEnqueueParserFromWhatsApp", () => {
         baseArgs({
           db: fake.db,
           deps: {
-            env: ENV_ON,
             hasModule: async () => {
               throw new Error("db down");
             },
+            isEnabled: async () => true,
             now: () => new Date(),
           },
         }),
@@ -234,10 +233,10 @@ describe("parser/inbound — maybeEnqueueParserFromWhatsApp", () => {
         mediaType: "application/xml",
         deps: {
           env: {
-            PARSER_ENABLED: "true",
             PARSER_XML_MONTHLY_CAP: "1",
           } as unknown as NodeJS.ProcessEnv,
           hasModule: ALLOW_ALL,
+          isEnabled: async () => true,
           now: () => new Date("2026-12-15T12:00:00.000Z"),
         },
       }),

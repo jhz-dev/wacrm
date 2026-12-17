@@ -2,6 +2,7 @@
 import { expect } from "vitest";
 
 import type { AccountRole } from "@/lib/auth/roles";
+import { __setFeatureFlagForTests } from "@/lib/feature-flags/server";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
 export interface AccountContextFixture {
@@ -23,6 +24,10 @@ export interface RouteResponseLike {
   headers?: Record<string, string>;
 }
 
+export function setTestFeatureFlag(enabled: boolean): void {
+  __setFeatureFlagForTests("dian_enabled", enabled);
+}
+
 export function makeCtx(
   role: AccountRole = "admin",
   accountId = "acc-1",
@@ -42,9 +47,9 @@ export async function expectDianGateDenials(
   call: () => Promise<{ status: number }>,
   minRole: "viewer" | "agent" | "admin",
 ): Promise<void> {
-  const previousFlag = process.env.DIAN_ENABLED;
   try {
     state.moduleAllowed = true;
+    setTestFeatureFlag(true);
 
     state.ctx = null;
     expect((await call()).status).toBe(401);
@@ -59,11 +64,10 @@ export async function expectDianGateDenials(
     expect((await call()).status).toBe(403);
 
     state.moduleAllowed = true;
-    process.env.DIAN_ENABLED = "false";
+    setTestFeatureFlag(false);
     expect((await call()).status).toBe(403);
   } finally {
-    if (previousFlag === undefined) delete process.env.DIAN_ENABLED;
-    else process.env.DIAN_ENABLED = previousFlag;
+    setTestFeatureFlag(true);
     state.moduleAllowed = true;
   }
 }

@@ -2,7 +2,7 @@
 // dian/api.ts — shared helpers for DIAN API routes.
 //
 // Fail-closed gate: session + `dian` module entitlement + minimum
-// role + global DIAN_ENABLED kill switch. Errors map to stable HTTP
+// role + global dian_enabled DB flag kill switch. Errors map to stable HTTP
 // statuses with localized copy under Api.dian.*
 // ============================================================
 
@@ -52,7 +52,12 @@ export async function requireDianContext(
       tAuth("requiresRole", { min: tAuth(`roleNames.${minRole}`) }),
     );
   }
-  if (!dianGloballyEnabled()) {
+  if (
+    !(await dianGloballyEnabled({
+      userId: ctx.userId,
+      accountId: ctx.accountId,
+    }))
+  ) {
     throw new ForbiddenError(t("moduleDisabled"));
   }
   return ctx;

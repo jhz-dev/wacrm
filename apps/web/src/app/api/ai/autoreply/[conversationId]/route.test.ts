@@ -57,6 +57,10 @@ vi.mock('@/lib/billing/admin-client', () => ({
 }))
 
 import { PATCH, POST } from './route'
+import {
+  __resetFeatureFlagsCacheForTests,
+  __setFeatureFlagForTests,
+} from '@/lib/feature-flags/server'
 
 type Res = { status: number; body: Record<string, unknown> }
 
@@ -142,7 +146,8 @@ function call(
 }
 
 beforeEach(() => {
-  vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'true')
+  __resetFeatureFlagsCacheForTests()
+  __setFeatureFlagForTests('ai_quota_enforcement', true)
   h.conv = {
     id: 'conv-1',
     ai_disable_reason: null,
@@ -154,6 +159,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  __resetFeatureFlagsCacheForTests()
   vi.unstubAllEnvs()
 })
 
@@ -368,7 +374,7 @@ describe('POST /api/ai/autoreply/[conversationId] — monthly quota enforcement'
   })
 
   it('legacy flag off keeps resetting ai_reply_count on resume even if quota is exhausted', async () => {
-    vi.stubEnv('AI_QUOTA_ENFORCEMENT', 'false')
+    __setFeatureFlagForTests('ai_quota_enforcement', false)
     h.conv = {
       id: 'conv-1',
       ai_disable_reason: 'quota',

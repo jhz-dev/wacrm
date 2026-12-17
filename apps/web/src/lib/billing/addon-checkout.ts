@@ -71,6 +71,8 @@ export interface RunAddonCheckoutArgs {
   db: SupabaseClient;
   gateway: PaymentGateway;
   accountId: string;
+  /** Optional actor user id for account/user flag targeting. */
+  userId?: string;
   /** Pack a comprar en una compra nueva. En resume se ignora: manda
    *  el `pack_id` persistido en la compra. */
   packId?: string;
@@ -306,7 +308,12 @@ export async function runAddonCheckout(
   } = args;
 
   try {
-    if (!isAiAddonPacksEnabled()) {
+    if (
+      !(await isAiAddonPacksEnabled({
+        accountId,
+        ...(args.userId ? { userId: args.userId } : {}),
+      }))
+    ) {
       throw new CheckoutError(409, t("addonPacksDisabled"));
     }
     if (!acceptanceToken || !acceptPersonalAuth) {
