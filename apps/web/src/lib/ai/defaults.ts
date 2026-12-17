@@ -31,6 +31,10 @@ export const HANDOFF_SENTINEL = '[[HANDOFF]]'
 export const PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION =
   'Payment links are not available for this account. Never offer, promise, or mention sending a payment link, online payment, or "enlace de pago", and never invent a payment URL. If the customer wants to pay, coordinate payment manually with the team instead of offering a link.'
 
+/** Added only when the bank transfer tool is offered this turn. */
+export const BANK_TRANSFER_AVAILABLE_INSTRUCTIONS =
+  'Bank transfer / Bre-B collection is available for this account. When the customer wants to pay and the amount is clear, call create_bank_transfer_request with amount_cents (integer COP cents) and an optional name (concept). The tool sends the business bank account instructions to the chat automatically. Never invent bank details, account numbers, or Bre-B keys; use only what the tool returns.'
+
 /**
  * Instruction injected when appointment scheduling tools are NOT being
  * offered this turn (module off, global flag off, not configured, or a
@@ -284,6 +288,8 @@ export function buildSystemPrompt(args: {
   /** True only when payment-link tooling is actually offered this turn.
    *  Omitted/false fails closed with a no-payment-link instruction. */
   paymentLinksAvailable?: boolean
+  /** True only when the bank transfer tool is offered this turn. */
+  bankTransferAvailable?: boolean
   /** True only when scheduling tools are actually offered this turn. */
   schedulingAvailable?: boolean
   /** Business-local current date/time line (e.g. "Fecha y hora actual en
@@ -310,6 +316,10 @@ export function buildSystemPrompt(args: {
 
   if (args.paymentLinksAvailable !== true) {
     parts.push(PAYMENT_LINKS_UNAVAILABLE_INSTRUCTION)
+  }
+
+  if (args.bankTransferAvailable === true) {
+    parts.push(BANK_TRANSFER_AVAILABLE_INSTRUCTIONS)
   }
 
   if (args.schedulingAvailable === true) {

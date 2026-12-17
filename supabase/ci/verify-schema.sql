@@ -2568,14 +2568,162 @@ BEGIN
         ('conversation_send_enforcement', true),
         ('ai_quota_enforcement', true),
         ('ai_breaker_enabled', true),
-        ('ai_addon_packs_enabled', true)
+        ('ai_addon_packs_enabled', true),
+        ('payments_bank_transfer_enabled', false),
+        ('payments_receipt_review_enabled', false)
       ) AS expected(key, default_enabled)
       LEFT JOIN public.feature_flags f ON f.key = expected.key
       WHERE f.key IS NULL
          OR f.status <> 'active'
          OR f.default_enabled IS DISTINCT FROM expected.default_enabled
     ) THEN
-      RAISE EXCEPTION 'feature_flags seed values are wrong — migration 112 did not apply';
+      RAISE EXCEPTION 'feature_flags seed values are wrong — migration 112/113 did not apply';
+    END IF;
+  END;
+
+  -- 113: manual payments (bank accounts, requests, receipts, parser
+  -- purpose columns, feature flag seeds).
+  DECLARE
+    v_mp_tbl text;
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM unnest(ARRAY[
+        'public.account_bank_accounts',
+        'public.manual_payment_requests',
+        'public.manual_payment_receipts'
+      ]) AS t(name)
+      WHERE to_regclass(t.name) IS NULL
+    ) THEN
+      RAISE EXCEPTION 'a manual-payments table is missing — migration 113 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'account_bank_accounts'
+        AND column_name IN (
+          'id', 'account_id', 'label', 'bank_name', 'account_type',
+          'account_number', 'id_type', 'id_number', 'holder_name',
+          'bre_b_key', 'is_default', 'created_by_user_id',
+          'created_at', 'updated_at'
+        )
+    ) <> 14 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'manual_payment_requests'
+        AND column_name IN (
+          'id', 'account_id', 'contact_id', 'conversation_id', 'deal_id',
+          'bank_account_id', 'bank_account_snapshot', 'amount_cents',
+          'currency', 'concept', 'status', 'request_id', 'created_by_user_id',
+          'sent_at', 'expires_at', 'confirmed_at', 'confirmed_by_user_id',
+          'rejected_at', 'rejection_reason', 'cancelled_at',
+          'created_at', 'updated_at'
+        )
+    ) <> 22 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'manual_payment_receipts'
+        AND column_name IN (
+          'id', 'account_id', 'payment_request_id', 'parser_document_id',
+          'contact_id', 'conversation_id', 'message_id', 'status',
+          'extracted', 'match', 'reviewed_by_user_id', 'reviewed_at',
+          'review_note', 'created_at', 'updated_at'
+        )
+    ) <> 15 OR (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'parser_documents'
+        AND column_name IN ('purpose', 'payment_request_id')
+    ) <> 2 THEN
+      RAISE EXCEPTION 'manual-payments columns are missing — migration 113 did not apply';
+    END IF;
+
+    IF (
+      SELECT COUNT(*) FROM pg_constraint
+      WHERE conname IN (
+        'account_bank_accounts_account_id_fkey',
+        'manual_payment_requests_account_id_fkey',
+        'manual_payment_receipts_payment_request_id_fkey',
+        'parser_documents_purpose_check',
+        'parser_documents_payment_request_id_fkey'
+      )
+    ) <> 5 THEN
+      RAISE EXCEPTION 'manual-payments constraints are missing — migration 113 did not apply';
+    END IF;
+
+    IF to_regclass('public.uq_account_bank_accounts_default') IS NULL
+       OR to_regclass('public.idx_account_bank_accounts_account') IS NULL
+       OR to_regclass('public.uq_manual_payment_requests_account_request') IS NULL
+       OR to_regclass('public.idx_manual_payment_requests_account_status') IS NULL
+       OR to_regclass('public.idx_manual_payment_requests_contact') IS NULL
+       OR to_regclass('public.idx_manual_payment_requests_conversation') IS NULL
+       OR to_regclass('public.idx_manual_payment_requests_expires') IS NULL
+       OR to_regclass('public.uq_manual_payment_receipts_parser_document') IS NULL
+       OR to_regclass('public.idx_manual_payment_receipts_account_status') IS NULL
+       OR to_regclass('public.idx_manual_payment_receipts_request') IS NULL
+       OR to_regclass('public.idx_parser_documents_account_purpose_status') IS NULL THEN
+      RAISE EXCEPTION 'manual-payments indexes are missing — migration 113 did not apply';
+    END IF;
+
+    FOREACH v_mp_tbl IN ARRAY ARRAY[
+      'account_bank_accounts', 'manual_payment_requests', 'manual_payment_receipts'
+    ] LOOP
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = v_mp_tbl AND c.relrowsecurity
+      ) THEN
+        RAISE EXCEPTION 'RLS is not enabled on % — migration 113 did not apply', v_mp_tbl;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = v_mp_tbl
+          AND cmd = 'SELECT' AND qual ILIKE '%is_account_member%'
+      ) THEN
+        RAISE EXCEPTION '% lacks member SELECT policy — migration 113 did not apply', v_mp_tbl;
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', v_mp_tbl), 'SELECT')
+         OR has_table_privilege('anon', format('public.%I', v_mp_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_mp_tbl), 'INSERT')
+         OR has_table_privilege('authenticated', format('public.%I', v_mp_tbl), 'UPDATE')
+         OR has_table_privilege('authenticated', format('public.%I', v_mp_tbl), 'DELETE') THEN
+        RAISE EXCEPTION '% grants are wrong — migration 113 did not apply', v_mp_tbl;
+      END IF;
+      IF NOT has_table_privilege('authenticated', format('public.%I', v_mp_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_mp_tbl), 'SELECT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_mp_tbl), 'INSERT')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_mp_tbl), 'UPDATE')
+         OR NOT has_table_privilege('service_role', format('public.%I', v_mp_tbl), 'DELETE') THEN
+        RAISE EXCEPTION '% grants are incomplete — migration 113 did not apply', v_mp_tbl;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'set_updated_at'
+          AND tgrelid = format('public.%I', v_mp_tbl)::regclass
+      ) THEN
+        RAISE EXCEPTION 'updated_at trigger is missing on % — migration 113 did not apply', v_mp_tbl;
+      END IF;
+    END LOOP;
+
+    IF pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%account_bank_accounts%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%manual_payment_requests%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%manual_payment_receipts%'
+       OR pg_get_functiondef('public.redeem_invitation(text)'::regprocedure)
+         NOT ILIKE '%account_feature_overrides%' THEN
+      RAISE EXCEPTION 'redeem_invitation guard is missing manual-payments tables — migration 113 did not apply';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM (VALUES
+        ('payments_bank_transfer_enabled', false),
+        ('payments_receipt_review_enabled', false)
+      ) AS expected(key, default_enabled)
+      LEFT JOIN public.feature_flags f ON f.key = expected.key
+      WHERE f.key IS NULL
+         OR f.status <> 'active'
+         OR f.default_enabled IS DISTINCT FROM expected.default_enabled
+    ) THEN
+      RAISE EXCEPTION 'manual-payments feature flag seeds are wrong — migration 113 did not apply';
     END IF;
   END;
 

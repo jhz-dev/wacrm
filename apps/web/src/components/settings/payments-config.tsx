@@ -42,6 +42,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { canEditSettings } from "@/lib/auth/roles";
 
+import { BankAccountsSettings } from "./bank-accounts-settings";
 import {
   connectionState,
   EMPTY_PAYMENTS_FORM,
@@ -404,6 +405,8 @@ export function PaymentsConfig() {
           </Card>
         </div>
       ) : null}
+
+      <BankAccountsSettings />
     </div>
   );
 }

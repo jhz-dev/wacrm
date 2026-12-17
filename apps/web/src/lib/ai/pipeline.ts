@@ -45,6 +45,12 @@ import {
   type PaymentLinkToolDeps,
 } from './tools/payment-link'
 import {
+  BANK_TRANSFER_REQUEST_TOOL,
+  executeCreateBankTransferRequest,
+  type BankTransferRequestToolDeps,
+} from './tools/bank-transfer-request'
+import { bankTransferEnabledForAccount } from '@/lib/payments/gate'
+import {
   SCHEDULING_TOOLS,
   SCHEDULING_TOOL_NAMES,
   executeSchedulingTool,
@@ -89,6 +95,8 @@ export interface AgentPipelineDeps {
   hasModule: (accountId: string, module: ModuleId) => Promise<boolean>
   getWompiConfig: typeof getWompiConfig
   executeCreatePaymentLink: typeof executeCreatePaymentLink
+  bankTransferEnabled: typeof bankTransferEnabledForAccount
+  executeCreateBankTransferRequest: typeof executeCreateBankTransferRequest
   schedulingGloballyEnabled: typeof schedulingGloballyEnabled
   loadSchedulingContext: typeof loadSchedulingContext
   executeSchedulingTool: typeof executeSchedulingTool
@@ -165,6 +173,8 @@ const DEFAULT_DEPS: AgentPipelineDeps = {
   hasModule,
   getWompiConfig,
   executeCreatePaymentLink,
+  bankTransferEnabled: bankTransferEnabledForAccount,
+  executeCreateBankTransferRequest,
   schedulingGloballyEnabled,
   loadSchedulingContext,
   executeSchedulingTool,
@@ -313,6 +323,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
   let executeTool: ExecuteToolFn | undefined
   let toolsEnabled = false
   let paymentLinksAvailable = false
+  let bankTransferAvailable = false
   let schedulingAvailable = false
   let schedulingNowContext: string | null = null
   if (
@@ -323,6 +334,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
   ) {
     const toolList: ToolDefinition[] = []
     let paymentToolDeps: PaymentLinkToolDeps | null = null
+    let bankTransferToolDeps: BankTransferRequestToolDeps | null = null
     let schedulingToolDeps: SchedulingToolDeps | null = null
 
     const collectionsOn = await deps
@@ -347,6 +359,25 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
         }
         toolList.push(PAYMENT_LINK_TOOL)
         paymentLinksAvailable = true
+      }
+
+      const bankTransferOn = await deps
+        .bankTransferEnabled(accountId, { userId: args.configOwnerUserId })
+        .catch(() => false)
+      if (bankTransferOn) {
+        bankTransferToolDeps = {
+          db,
+          accountId,
+          conversationId,
+          contactId: args.contactId,
+          senderUserId: args.configOwnerUserId,
+          inboundMessageId: args.inboundMessageId ?? null,
+          ...(args.inboundMessageId && args.hasNewerInbound
+            ? { hasNewerInbound: args.hasNewerInbound }
+            : {}),
+        }
+        toolList.push(BANK_TRANSFER_REQUEST_TOOL)
+        bankTransferAvailable = true
       }
     }
 
@@ -383,12 +414,20 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
 
     if (toolList.length > 0) {
       const paymentDeps = paymentToolDeps
+      const bankTransferDeps = bankTransferToolDeps
       const schedDeps = schedulingToolDeps
       tools = toolList
       toolsEnabled = true
       executeTool = async (name, toolArgs) => {
         if (name === PAYMENT_LINK_TOOL.name && paymentDeps) {
           return deps.executeCreatePaymentLink(paymentDeps, name, toolArgs)
+        }
+        if (name === BANK_TRANSFER_REQUEST_TOOL.name && bankTransferDeps) {
+          return deps.executeCreateBankTransferRequest(
+            bankTransferDeps,
+            name,
+            toolArgs,
+          )
         }
         if (SCHEDULING_TOOL_NAME_SET.has(name) && schedDeps) {
           return deps.executeSchedulingTool(schedDeps, name, toolArgs)
@@ -412,6 +451,7 @@ export async function runAgentTurn(args: AgentTurnArgs): Promise<AgentTurnResult
       contactFacts: mode === 'playground' ? [] : contactFacts,
       messageTokens: estimateMessagesTokens(messages),
       paymentLinksAvailable,
+      bankTransferAvailable,
       schedulingAvailable,
       schedulingNowContext,
     })

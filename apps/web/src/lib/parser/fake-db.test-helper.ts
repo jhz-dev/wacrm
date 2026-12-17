@@ -218,6 +218,8 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown; count?: 
         const row = { ...(input as Row) };
         if (typeof row.id !== "string") row.id = this.helper.nextId(this.table);
         if (this.table === "parser_documents") {
+          if (!row.purpose) row.purpose = "parser";
+          if (row.payment_request_id === undefined) row.payment_request_id = null;
           if (!row.created_at) row.created_at = new Date().toISOString();
           if (!row.updated_at) row.updated_at = row.created_at;
         }
@@ -313,9 +315,12 @@ class FakeParserDbHelper {
 
   constructor(options: FakeParserDbOptions = {}) {
     this.options = options;
-    const toRow = (row: unknown): Row => ({
-      ...(row as Row),
-    });
+    const toRow = (row: unknown): Row => {
+      const copy = { ...(row as Row) };
+      if (!copy.purpose) copy.purpose = "parser";
+      if (copy.payment_request_id === undefined) copy.payment_request_id = null;
+      return copy;
+    };
     this.tables = {
       parser_documents: (options.documents ?? []).map(toRow),
       parser_document_lines: (options.lines ?? []).map(toRow),
@@ -419,6 +424,8 @@ export function makeDocumentRow(
     input_kind: "xml",
     doc_type: "invoice",
     status: "parsed",
+    purpose: "parser",
+    payment_request_id: null,
     contact_id: null,
     conversation_id: null,
     message_id: null,

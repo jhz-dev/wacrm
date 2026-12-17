@@ -195,6 +195,7 @@ export async function maybeEnqueueParserFromWhatsApp(
       .from("parser_documents")
       .select("id")
       .eq("account_id", accountId)
+      .eq("purpose", "parser")
       .eq("message_id", messageId)
       .maybeSingle();
     if (existingErr) {
@@ -231,6 +232,7 @@ export async function maybeEnqueueParserFromWhatsApp(
       source_channel: "whatsapp_media" as ParserSourceChannel,
       input_kind: inputKind,
       status: "queued" as const,
+      purpose: "parser" as const,
       contact_id: contactId,
       conversation_id: conversationId,
       message_id: messageId,
