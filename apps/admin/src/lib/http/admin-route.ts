@@ -10,16 +10,58 @@ import { getAdminAuth, type AdminIdentity } from '@/lib/auth/guard';
 import type { MutationOutcome } from '@/lib/admin/types';
 import { isSameOriginRequest, requestPublicOrigin } from './same-origin';
 
+export type AdminFormPath = string | ((form: FormData) => string);
+
 export interface AdminFormRouteOptions {
-  /** Page to redirect back to (e.g. /flags or /admins). Fixed by the route. */
-  path: string;
+  /**
+   * Page to redirect back to (e.g. /flags or /admins). Static by default;
+   * routes that redirect to a row may pass a callback resolved from the
+   * parsed FormData once. Always validated by safeAdminPath.
+   */
+  path: AdminFormPath;
+  /** Safe destination used when a path callback cannot be resolved. */
+  fallbackPath?: string;
   authorize: (actor: AdminIdentity) => boolean;
   execute: (actor: AdminIdentity, form: FormData) => Promise<MutationOutcome>;
+}
+
+const SAFE_ADMIN_PATH_RE = /^\/[A-Za-z0-9\-._~%/]*$/;
+
+/**
+ * Restrict redirect targets to same-origin absolute paths without query,
+ * fragments, backslashes, control characters or protocol-relative forms.
+ */
+export function safeAdminPath(value: string, fallback = '/'): string {
+  const raw = value.trim();
+  if (!raw.startsWith('/') || raw.startsWith('//')) return fallback;
+  if (!SAFE_ADMIN_PATH_RE.test(raw)) return fallback;
+  const segments = raw.split('/');
+  if (segments.includes('..') || segments.includes('.')) return fallback;
+  try {
+    const url = new URL(raw, 'https://admin.invalid');
+    if (url.origin !== 'https://admin.invalid') return fallback;
+    return url.pathname;
+  } catch {
+    return fallback;
+  }
 }
 
 function sanitizeCode(value: string): string {
   const normalized = value.trim().toLowerCase();
   return /^[a-z0-9_]{1,64}$/.test(normalized) ? normalized : 'unexpected';
+}
+
+function resolvePath(options: AdminFormRouteOptions, form: FormData | null) {
+  const fallback = safeAdminPath(options.fallbackPath ?? '/', '/');
+  if (typeof options.path === 'string') {
+    return safeAdminPath(options.path, fallback);
+  }
+  if (!form) return fallback;
+  try {
+    return safeAdminPath(options.path(form), fallback);
+  } catch {
+    return fallback;
+  }
 }
 
 function redirectWithCode(
@@ -74,28 +116,34 @@ export async function runAdminFormAction(
   try {
     form = await request.formData();
   } catch {
-    return redirectWithCode(request, options.path, 'error', 'invalid_form');
+    return redirectWithCode(
+      request,
+      resolvePath(options, null),
+      'error',
+      'invalid_form'
+    );
   }
 
+  const path = resolvePath(options, form);
   try {
     const outcome = await options.execute(auth.admin, form);
     if (outcome.ok) {
       return redirectWithCode(
         request,
-        options.path,
+        path,
         'notice',
         outcome.notice ?? 'saved'
       );
     }
-    return redirectWithCode(request, options.path, 'error', outcome.error);
+    return redirectWithCode(request, path, 'error', outcome.error);
   } catch (err) {
     console.error(
       '[admin-route] action failed',
       JSON.stringify({
-        path: options.path,
+        path,
         code: err instanceof Error ? err.name : 'exception',
       })
     );
-    return redirectWithCode(request, options.path, 'error', 'unexpected');
+    return redirectWithCode(request, path, 'error', 'unexpected');
   }
 }

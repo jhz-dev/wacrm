@@ -7,22 +7,31 @@ import {
 } from '@/lib/auth/roles';
 import { isLastSuperadmin } from '@/lib/admin/last-superadmin';
 import type { PlatformAdminWithEmail } from '@/lib/admin/types';
+import { PageAlerts } from './page-alerts';
 import {
   badgeClass,
+  badgeEnabledClass,
   buttonClass,
-  cardClass,
+  cardPaddedClass,
   dangerButtonClass,
+  emptyStateClass,
+  fieldHintClass,
   formGridClass,
   inputClass,
+  inlineCodeClass,
   labelClass,
   monoClass,
   pageLeadClass,
   pageTitleClass,
+  secondaryButtonClass,
   sectionTitleClass,
   selectClass,
   tableClass,
+  tableWrapClass,
   tdClass,
+  tdMutedClass,
   thClass,
+  theadClass,
 } from './styles';
 
 export interface AdminsViewProps {
@@ -46,54 +55,51 @@ export function AdminsView({
 
   return (
     <div>
-      <h1 className={pageTitleClass}>Platform admins</h1>
-      <p className={pageLeadClass}>
-        {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Platform admins are
-        Supabase Auth users allow-listed in{' '}
-        <code className={monoClass}>platform_admins</code>. Tenant roles never
-        grant admin access.
+      <header>
+        <h1 className={pageTitleClass}>Platform admins</h1>
+        <p className={pageLeadClass}>
+          {email ?? 'Unknown user'} · {ROLE_LABELS[role]}. Platform admins are
+          Supabase Auth users allow-listed in{' '}
+          <code className={inlineCodeClass}>platform_admins</code>. Tenant roles
+          never grant admin access.
+        </p>
+      </header>
+
+      <PageAlerts notice={notice} error={error} />
+
+      <p className="text-muted-foreground mt-4 text-xs leading-5">
+        {ROLE_DESCRIPTIONS[role]}
       </p>
-
-      {notice ? (
-        <div
-          role="status"
-          className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
-        >
-          {notice}
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900"
-        >
-          {error}
-        </div>
-      ) : null}
-
-      <p className="mt-4 text-xs text-slate-500">{ROLE_DESCRIPTIONS[role]}</p>
 
       <section className="mt-8" aria-labelledby="admins-heading">
         <h2 id="admins-heading" className={sectionTitleClass}>
-          Admins ({admins.length}, {superadminCount}{' '}
-          {superadminCount === 1 ? 'superadmin' : 'superadmins'})
+          Admins{' '}
+          <span className="text-muted-foreground font-normal tabular-nums">
+            ({admins.length}, {superadminCount}{' '}
+            {superadminCount === 1 ? 'superadmin' : 'superadmins'})
+          </span>
         </h2>
-        <div className={`mt-3 overflow-x-auto ${cardClass}`}>
-          {admins.length === 0 ? (
-            <p className="text-sm text-slate-600">No platform admins yet.</p>
-          ) : (
+
+        {admins.length === 0 ? (
+          <div className="border-border bg-card mt-4 rounded-xl border">
+            <p className={emptyStateClass}>
+              No platform admins yet. Add a Supabase Auth user by email to
+              allow-list them for the console.
+            </p>
+          </div>
+        ) : (
+          <div className={tableWrapClass}>
             <table className={tableClass}>
-              <thead>
+              <thead className={theadClass}>
                 <tr>
-                  <th className={thClass}>Email</th>
+                  <th className={thClass}>Admin</th>
                   <th className={thClass}>Role</th>
                   <th className={thClass}>Notes</th>
-                  <th className={thClass}>User id</th>
                   <th className={thClass}>Updated (UTC)</th>
                   {canManage ? <th className={thClass}>Actions</th> : null}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-border divide-y">
                 {admins.map((admin) => {
                   const lastSuperadmin = isLastSuperadmin(
                     admins,
@@ -103,26 +109,32 @@ export function AdminsView({
                   return (
                     <tr key={admin.user_id} data-admin-id={admin.user_id}>
                       <td className={tdClass}>
-                        <span className="font-medium text-slate-900">
+                        <span className="text-foreground font-medium">
                           {admin.email ?? '(email unavailable)'}
+                        </span>
+                        <span className={`mt-1 block ${monoClass}`}>
+                          {admin.user_id}
                         </span>
                       </td>
                       <td className={tdClass}>
-                        <span className={badgeClass}>
+                        <span
+                          className={
+                            admin.role === 'superadmin'
+                              ? badgeEnabledClass
+                              : badgeClass
+                          }
+                        >
                           {ROLE_LABELS[admin.role]}
                         </span>
                       </td>
-                      <td className={tdClass}>{admin.notes ?? '—'}</td>
-                      <td className={`${tdClass} ${monoClass}`}>
-                        {admin.user_id}
+                      <td className={`${tdClass} text-muted-foreground`}>
+                        {admin.notes ?? '—'}
                       </td>
-                      <td className={`${tdClass} font-mono text-xs`}>
-                        {admin.updated_at}
-                      </td>
+                      <td className={tdMutedClass}>{admin.updated_at}</td>
                       {canManage ? (
                         <td className={tdClass}>
                           {lastSuperadmin ? (
-                            <p className="text-xs text-amber-800">
+                            <p className="text-status-warning text-xs leading-5">
                               Last superadmin — cannot be removed or demoted.
                             </p>
                           ) : (
@@ -140,7 +152,7 @@ export function AdminsView({
                                 <div>
                                   <label
                                     htmlFor={`admin-role-${idPrefix}`}
-                                    className={labelClass}
+                                    className="text-muted-foreground block text-xs font-medium"
                                   >
                                     Role
                                   </label>
@@ -148,7 +160,7 @@ export function AdminsView({
                                     id={`admin-role-${idPrefix}`}
                                     name="role"
                                     defaultValue={admin.role}
-                                    className={selectClass}
+                                    className={`${selectClass} w-32`}
                                   >
                                     {PLATFORM_ADMIN_ROLES.map((option) => (
                                       <option key={option} value={option}>
@@ -160,7 +172,7 @@ export function AdminsView({
                                 <div>
                                   <label
                                     htmlFor={`admin-notes-${idPrefix}`}
-                                    className={labelClass}
+                                    className="text-muted-foreground block text-xs font-medium"
                                   >
                                     Notes
                                   </label>
@@ -170,10 +182,13 @@ export function AdminsView({
                                     type="text"
                                     maxLength={500}
                                     defaultValue={admin.notes ?? ''}
-                                    className={inputClass}
+                                    className={`${inputClass} w-44`}
                                   />
                                 </div>
-                                <button type="submit" className={buttonClass}>
+                                <button
+                                  type="submit"
+                                  className={secondaryButtonClass}
+                                >
                                   Update
                                 </button>
                               </form>
@@ -199,22 +214,22 @@ export function AdminsView({
                 })}
               </tbody>
             </table>
-          )}
-        </div>
+          </div>
+        )}
         {!canManage ? (
-          <p className="mt-3 text-sm text-slate-500">
+          <p className="text-muted-foreground mt-3 text-sm">
             Only superadmins can add, update, or remove platform admins.
           </p>
         ) : null}
       </section>
 
       {canManage ? (
-        <section className="mt-8" aria-labelledby="add-admin-heading">
+        <section className="mt-10" aria-labelledby="add-admin-heading">
           <h2 id="add-admin-heading" className={sectionTitleClass}>
             Add platform admin
           </h2>
-          <div className={`mt-3 ${cardClass}`}>
-            <p className="text-xs text-slate-500">
+          <div className={`mt-4 ${cardPaddedClass}`}>
+            <p className={fieldHintClass}>
               The email must match an existing Supabase Auth user exactly. Ask
               the person to sign up in the CRM first if they do not have an
               account yet.
@@ -222,7 +237,7 @@ export function AdminsView({
             <form
               method="post"
               action="/api/admins/add"
-              className={`mt-3 ${formGridClass}`}
+              className={`mt-4 ${formGridClass}`}
             >
               <div>
                 <label htmlFor="add-admin-email" className={labelClass}>

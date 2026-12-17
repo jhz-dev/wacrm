@@ -150,21 +150,63 @@ docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
   < supabase/ci/admin-app-checks.sql
 ```
 
-## UI pages (Slice 1)
+## UI pages
 
-- `/` — overview: active/archived flags, rules, platform admins, feature
-  catalog count, overrides and recent audit (safe fields only).
-- `/flags` — flags with default/status (superadmin edit), targeting rules
-  grouped by flag (create/delete per role matrix), account feature
-  overrides list/upsert/delete (superadmin + support). Uses the
-  service role server-side, revalidates via no-store/dynamic rendering,
-  and audits each mutation.
+Theme: the admin app uses the Chatteo app's default dark + emerald design
+tokens (copied into `apps/admin/src/app/globals.css` with `@theme inline`
+mappings: neutral `oklch` surfaces, primary `#065F46`, hover `#054A36`,
+primary-soft tints, radii `0.625rem`, status tokens, Inter via
+`next/font`). Semantic utilities (`bg-background`, `bg-card`, `bg-muted`,
+`border-border`, `text-foreground`, `text-muted-foreground`,
+`bg-primary`/`text-primary-foreground`, `bg-primary-soft`, `ring-ring`,
+`status-*`) are used throughout; admin stays dark-only with no theme
+picker.
+
+Layout: protected routes share a left sidebar on desktop (`Chatteo` +
+`Admin` marker, navigation pills, account email/role and sign-out form at
+the bottom) and a horizontal-scroll top nav with account controls on
+mobile. Content is constrained to `max-w-6xl` with consistent page
+headers (title + lead).
+
+- `/` — overview: compact summary panel (active/archived flags, targeting
+  rules, account overrides, platform admins, feature catalog) with quick
+  links to Flags/Overrides/Admins/Audit and the latest 10 audit entries
+  (safe fields only).
+- `/flags` — scannable flag list only (key, name, default on/off, status,
+  rules count, updated); each row links to `/flags/[key]`. Supports
+  optional `?status=active|archived|all` and `?q=` GET filters with
+  counts. Links to `/overrides`; non-superadmins see a role-aware
+  read-only note.
+- `/flags/[key]` — flag detail: breadcrumb back to Flags, header with
+  name/key/description and default/status/rule-count badges. Superadmins
+  get the default/status edit form (`POST /api/flags/update`); targeting
+  rules for this flag are listed/created/deleted per the role matrix
+  (rule form locks the flag key via a hidden `flag_key`; delete forms
+  carry `rule_id` + hidden `flag_key`); links to `/audit?source=flags`.
+  Unknown keys render a clean "Flag not found" error state.
+- `/overrides` — account feature overrides list/create/update/delete
+  (superadmin + support; viewer read-only) using the features catalog
+  and plans count; forms post to `/api/overrides/upsert` and
+  `/api/overrides/delete`.
 - `/admins` — platform admins list joined with auth emails server-side;
   superadmin add/update/remove with last-superadmin guard.
 - `/audit` — newest 100 `admin_audit_log` entries and newest 100
   `feature_flag_audit` entries, read-only, with escaped JSON snapshots.
-- `/login` — email/password login, `not_admin` / `unavailable` banners,
-  sign-out form.
+  Source tabs (`?source=admin|flags`, default `admin`) render one table
+  at a time; snapshots stay in `<details>` with a tokenized dark code
+  panel.
+- `/login` — email/password login on the dark/emerald theme,
+  `not_admin` / `unavailable` banners, sign-out form.
+
+Action redirects (all via `runAdminFormAction` 303 with safe notice/error
+codes; path callbacks are validated by `safeAdminPath` and fall back to
+`/flags` when unsafe):
+
+- `/api/flags/update` → `/flags/[submitted key]` (fallback `/flags`).
+- `/api/flags/rules/create` and `/api/flags/rules/delete` →
+  `/flags/[flag_key]` from the form (fallback `/flags`).
+- `/api/overrides/upsert` and `/api/overrides/delete` → `/overrides`.
+- `/api/admins/*` → `/admins`.
 
 The admin UI copy is English-only (internal tool); all app UI is
 server-rendered forms with progressive enhancement (no client data

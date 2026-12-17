@@ -6,7 +6,7 @@ vi.mock('@/lib/auth/guard', () => ({
 }));
 
 import { getAdminAuth } from '@/lib/auth/guard';
-import { runAdminFormAction } from './admin-route';
+import { runAdminFormAction, safeAdminPath } from './admin-route';
 
 const ACTOR = {
   userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -207,5 +207,132 @@ describe('runAdminFormAction', () => {
       }
     );
     expect(res.status).toBe(405);
+  });
+
+  it('resolves a path callback from parsed FormData exactly once', async () => {
+    const path = vi.fn(
+      (form: FormData) => `/flags/${String(form.get('key') ?? '')}`
+    );
+    const res = await runAdminFormAction(
+      makeRequest(
+        'https://admin.test/api/flags/update',
+        undefined,
+        'key=scheduling_enabled'
+      ),
+      {
+        path,
+        fallbackPath: '/flags',
+        authorize: () => true,
+        execute,
+      }
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags/scheduling_enabled?notice=flag_updated'
+    );
+    expect(path).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(ACTOR, expect.any(FormData));
+  });
+
+  it('falls back to a safe path when a callback returns an unsafe target', async () => {
+    for (const unsafe of [
+      '//evil.example/phish',
+      'https://evil.example/phish',
+      '/\\evil.example',
+      '/flags?next=https://evil.example',
+      '/flags/../admins',
+    ]) {
+      const res = await runAdminFormAction(makeRequest(), {
+        path: () => unsafe,
+        fallbackPath: '/flags',
+        authorize: () => true,
+        execute,
+      });
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(
+        'https://admin.test/flags?notice=flag_updated'
+      );
+    }
+  });
+
+  it('uses the fallback path for invalid forms without invoking a path callback', async () => {
+    const path = vi.fn(() => '/flags/scheduling_enabled');
+    const invalidForm = new Request('https://admin.test/api/flags/update', {
+      method: 'POST',
+      headers: {
+        origin: 'https://admin.test',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    });
+    const res = await runAdminFormAction(invalidForm, {
+      path,
+      fallbackPath: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags?error=invalid_form'
+    );
+    expect(path).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not run a path callback before authorization passes', async () => {
+    const path = vi.fn(() => '/flags/scheduling_enabled');
+    const res = await runAdminFormAction(makeRequest(), {
+      path,
+      fallbackPath: '/flags',
+      authorize: () => false,
+      execute,
+    });
+    expect(res.status).toBe(403);
+    expect(path).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('logs the resolved callback path on unexpected errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    execute.mockRejectedValue(new Error('secret detail'));
+    const res = await runAdminFormAction(
+      makeRequest(
+        'https://admin.test/api/flags/update',
+        undefined,
+        'key=scheduling_enabled'
+      ),
+      {
+        path: () => '/flags/scheduling_enabled',
+        fallbackPath: '/flags',
+        authorize: () => true,
+        execute,
+      }
+    );
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags/scheduling_enabled?error=unexpected'
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[admin-route] action failed',
+      JSON.stringify({ path: '/flags/scheduling_enabled', code: 'Error' })
+    );
+    errorSpy.mockRestore();
+  });
+});
+
+describe('safeAdminPath', () => {
+  it('keeps internal paths and rejects unsafe redirect targets', () => {
+    expect(safeAdminPath('/flags/scheduling_enabled')).toBe(
+      '/flags/scheduling_enabled'
+    );
+    expect(safeAdminPath('/overrides')).toBe('/overrides');
+    expect(safeAdminPath('', '/flags')).toBe('/flags');
+    expect(safeAdminPath('//evil.example/phish', '/flags')).toBe('/flags');
+    expect(safeAdminPath('https://evil.example/phish', '/flags')).toBe(
+      '/flags'
+    );
+    expect(safeAdminPath('/\\evil.example', '/flags')).toBe('/flags');
+    expect(safeAdminPath('/flags?x=1', '/flags')).toBe('/flags');
+    expect(safeAdminPath('/flags/../admins', '/flags')).toBe('/flags');
   });
 });

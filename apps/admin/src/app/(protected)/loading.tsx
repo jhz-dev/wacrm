@@ -1,14 +1,18 @@
 export default function Loading() {
   return (
     <div aria-busy="true" aria-live="polite" className="animate-pulse">
-      <div className="h-8 w-48 rounded bg-slate-200" />
-      <div className="mt-4 h-4 w-96 max-w-full rounded bg-slate-200" />
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="h-28 rounded-lg border border-slate-200 bg-white" />
-        <div className="h-28 rounded-lg border border-slate-200 bg-white" />
-        <div className="h-28 rounded-lg border border-slate-200 bg-white" />
+      <div className="bg-muted h-8 w-48 rounded-lg" />
+      <div className="bg-muted mt-3 h-4 w-96 max-w-full rounded" />
+      <div className="border-border bg-card mt-8 rounded-xl border">
+        <div className="border-border h-12 border-b" />
+        <div className="space-y-3 p-5">
+          <div className="bg-muted h-4 w-full max-w-md rounded" />
+          <div className="bg-muted h-4 w-full max-w-sm rounded" />
+          <div className="bg-muted h-4 w-full max-w-xs rounded" />
+        </div>
       </div>
-      <p className="mt-4 text-sm text-slate-500">Loading…</p>
+      <div className="border-border bg-card mt-8 h-48 rounded-xl border" />
+      <p className="text-muted-foreground mt-4 text-sm">Loading…</p>
     </div>
   );
 }
