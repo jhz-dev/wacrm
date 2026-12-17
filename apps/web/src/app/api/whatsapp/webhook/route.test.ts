@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   dispatchWebhookEvent: vi.fn(),
   applyMessageStatus: vi.fn(),
   maybeEnqueueParserFromWhatsApp: vi.fn(),
+  maybeEnqueuePaymentReceiptFromWhatsApp: vi.fn(),
   state: {
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
@@ -341,9 +342,13 @@ vi.mock('@/lib/whatsapp/message-status-sync', () => ({
 vi.mock('@/lib/parser/inbound', () => ({
   maybeEnqueueParserFromWhatsApp: h.maybeEnqueueParserFromWhatsApp,
 }))
+vi.mock('@/lib/payments/receipt-inbound', () => ({
+  maybeEnqueuePaymentReceiptFromWhatsApp: h.maybeEnqueuePaymentReceiptFromWhatsApp,
+}))
 
 import { POST } from './route'
 import { maybeEnqueueParserFromWhatsApp } from '@/lib/parser/inbound'
+import { maybeEnqueuePaymentReceiptFromWhatsApp } from '@/lib/payments/receipt-inbound'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { findExistingContact } from '@/lib/contacts/dedupe'
 import { handleTemplateWebhookChange } from '@/lib/whatsapp/template-webhook'
@@ -463,6 +468,11 @@ beforeEach(() => {
   h.state.recipientUpdates = []
   h.maybeEnqueueParserFromWhatsApp.mockReset()
   h.maybeEnqueueParserFromWhatsApp.mockResolvedValue({
+    enqueued: false,
+    reason: 'unavailable',
+  })
+  h.maybeEnqueuePaymentReceiptFromWhatsApp.mockReset()
+  h.maybeEnqueuePaymentReceiptFromWhatsApp.mockResolvedValue({
     enqueued: false,
     reason: 'unavailable',
   })
@@ -1063,6 +1073,63 @@ describe('inbound webhook: parser hook (M3 S3)', () => {
     )
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith('[webhook] parser enqueue failed')
+    warn.mockRestore()
+  })
+})
+
+describe('inbound webhook: payment receipt hook before parser hook', () => {
+  const IMAGE_MESSAGE = {
+    id: 'wamid.RECEIPTIMG',
+    from: '15551230000',
+    timestamp: '1700000000',
+    type: 'image',
+    image: { id: '1234567890123456', mime_type: 'image/jpeg', caption: 'comprobante' },
+  }
+
+  it('skips the parser hook when the receipt hook enqueues the message', async () => {
+    const receiptHook = vi.mocked(maybeEnqueuePaymentReceiptFromWhatsApp)
+    const parserHook = vi.mocked(maybeEnqueueParserFromWhatsApp)
+    receiptHook.mockResolvedValueOnce({
+      enqueued: true,
+      receiptId: 'r-1',
+      documentId: 'd-1',
+    })
+    await runWebhook(IMAGE_MESSAGE)
+    expect(receiptHook).toHaveBeenCalledTimes(1)
+    expect(receiptHook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acc-1',
+        conversationId: 'conv-1',
+        contactId: 'contact-1',
+        messageId: 'msg-1',
+        mediaType: 'image/jpeg',
+        filename: null,
+      }),
+    )
+    expect(parserHook).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the parser hook when the receipt hook does not enqueue', async () => {
+    const receiptHook = vi.mocked(maybeEnqueuePaymentReceiptFromWhatsApp)
+    const parserHook = vi.mocked(maybeEnqueueParserFromWhatsApp)
+    await runWebhook(IMAGE_MESSAGE)
+    expect(receiptHook).toHaveBeenCalledTimes(1)
+    expect(parserHook).toHaveBeenCalledTimes(1)
+  })
+
+  it('a receipt hook error still runs the parser hook and never breaks the webhook', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(maybeEnqueuePaymentReceiptFromWhatsApp).mockRejectedValueOnce(
+      new Error('receipt boom'),
+    )
+    const res = (await runWebhook(IMAGE_MESSAGE)) as unknown as {
+      init: { status: number }
+    }
+    expect(res.init.status).toBe(200)
+    expect(maybeEnqueueParserFromWhatsApp).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      '[webhook] payment receipt enqueue failed',
+    )
     warn.mockRestore()
   })
 })

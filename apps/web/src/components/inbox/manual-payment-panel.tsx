@@ -50,6 +50,47 @@ export interface ManualPaymentPrefill {
   concept: string;
 }
 
+export interface ManualReceiptStatusItem {
+  id: string;
+  paymentRequestId: string;
+  status: string;
+  createdAt?: string;
+}
+
+/** Latest receipt status per payment request (API returns newest first). */
+export function latestReceiptStatusByRequest(
+  receipts: readonly ManualReceiptStatusItem[],
+): Record<string, string> {
+  const sorted = [...receipts].sort((a, b) =>
+    String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+  );
+  const out: Record<string, string> = {};
+  for (const receipt of sorted) {
+    if (!receipt.paymentRequestId) continue;
+    if (!out[receipt.paymentRequestId]) {
+      out[receipt.paymentRequestId] = receipt.status;
+    }
+  }
+  return out;
+}
+
+function receiptStatusCopyKey(status: string): string | null {
+  switch (status) {
+    case "processing":
+      return "receiptStatusProcessing";
+    case "needs_review":
+      return "receiptStatusNeedsReview";
+    case "failed":
+      return "receiptStatusFailed";
+    case "confirmed":
+      return "receiptStatusConfirmed";
+    case "rejected":
+      return "receiptStatusRejected";
+    default:
+      return null;
+  }
+}
+
 export function buildManualPaymentPrefill(
   deals: Deal[],
   displayName: string,
@@ -85,11 +126,13 @@ export function ManualPaymentRequestsList({
   onCancel,
   cancellingId = null,
   canCancel = true,
+  receiptStatusByRequestId = {},
 }: {
   requests: ManualPaymentRequestItem[];
   onCancel: (id: string) => void | Promise<void>;
   cancellingId?: string | null;
   canCancel?: boolean;
+  receiptStatusByRequestId?: Record<string, string>;
 }) {
   const t = useTranslations("Collections.manual");
   const locale = useLocale();
@@ -123,6 +166,10 @@ export function ManualPaymentRequestsList({
           request.bankAccountSnapshot?.label ??
           request.bankAccountSnapshot?.bankName ??
           "";
+        const receiptStatus = receiptStatusByRequestId[request.id];
+        const receiptCopyKey = receiptStatus
+          ? receiptStatusCopyKey(receiptStatus)
+          : null;
         return (
           <div
             key={request.id}
@@ -157,6 +204,15 @@ export function ManualPaymentRequestsList({
                 </button>
               ) : null}
             </div>
+            {receiptStatus ? (
+              <div
+                className="mt-1 truncate text-[11px] text-muted-foreground"
+                data-receipt-status={receiptStatus}
+              >
+                {t("receiptLabel")}:{" "}
+                {receiptCopyKey ? t(receiptCopyKey) : receiptStatus}
+              </div>
+            ) : null}
           </div>
         );
       })}
@@ -177,11 +233,15 @@ export function ManualPaymentPanel({
   const enabled = useFeature("payments.bank_transfer");
   const flagOn = useFeatureFlag("payments_bank_transfer_enabled");
   const visible = enabled && flagOn;
+  const receiptFeature = useFeature("payments.receipt_review");
+  const receiptFlag = useFeatureFlag("payments_receipt_review_enabled");
+  const receiptReviewEnabled = receiptFeature && receiptFlag;
   const { accountId } = useAuth();
 
   const [accounts, setAccounts] = useState<BankAccountDto[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [requests, setRequests] = useState<ManualPaymentRequestItem[]>([]);
+  const [receipts, setReceipts] = useState<ManualReceiptStatusItem[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState("");
@@ -243,6 +303,35 @@ export function ManualPaymentPanel({
     }
   }, [contactId]);
 
+  const loadReceipts = useCallback(async () => {
+    if (!contactId) return;
+    try {
+      const res = await fetch(
+        `/api/payments/receipts?contact_id=${encodeURIComponent(contactId)}&limit=50`,
+      );
+      const data = (await res.json().catch(() => null)) as
+        | { receipts?: Array<Record<string, unknown>> }
+        | null;
+      if (res.ok && Array.isArray(data?.receipts)) {
+        setReceipts(
+          data.receipts
+            .map((row) => ({
+              id: typeof row.id === "string" ? row.id : "",
+              paymentRequestId:
+                typeof row.paymentRequestId === "string"
+                  ? row.paymentRequestId
+                  : "",
+              status: typeof row.status === "string" ? row.status : "",
+              createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+            }))
+            .filter((row) => row.id && row.paymentRequestId && row.status),
+        );
+      }
+    } catch {
+      // Best-effort receipt state; never breaks the payment request form.
+    }
+  }, [contactId]);
+
   useEffect(() => {
     if (!visible || !accountId) return;
     void loadAccounts();
@@ -252,6 +341,11 @@ export function ManualPaymentPanel({
     if (!visible || !contactId) return;
     void loadRequests();
   }, [visible, contactId, loadRequests]);
+
+  useEffect(() => {
+    if (!visible || !receiptReviewEnabled || !contactId) return;
+    void loadReceipts();
+  }, [visible, receiptReviewEnabled, contactId, loadReceipts]);
 
   if (!visible || !contact) return null;
 
@@ -319,6 +413,7 @@ export function ManualPaymentPanel({
       setOpen(false);
       toast.success(sent ? t("sentToChat") : t("created"));
       void loadRequests();
+      if (receiptReviewEnabled) void loadReceipts();
     } catch {
       toast.error(t("createFailed"));
     } finally {
@@ -383,6 +478,16 @@ export function ManualPaymentPanel({
           </Button>
         ) : null}
       </div>
+
+      {receiptReviewEnabled ? (
+        <a
+          href="/pagos"
+          className="mt-2 inline-flex items-center gap-1 px-1 text-xs font-medium text-primary underline"
+          data-receipt-review-link
+        >
+          {t("receiptReviewLink")}
+        </a>
+      ) : null}
 
       {accountsLoading ? (
         <p className="mt-2 px-1 text-xs text-muted-foreground">{t("loading")}</p>
@@ -501,6 +606,7 @@ export function ManualPaymentPanel({
         requests={requests.slice(0, 5)}
         onCancel={handleCancelRequest}
         cancellingId={cancellingId}
+        receiptStatusByRequestId={latestReceiptStatusByRequest(receipts)}
       />
     </div>
   );

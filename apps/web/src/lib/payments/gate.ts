@@ -39,6 +39,7 @@ export interface PaymentsGateContext {
 
 const tAuth = getT("LibErrors.auth");
 const tPayments = getT("Payments.bankAccounts");
+const tReceipts = getT("Payments.receipts");
 
 async function paymentGate(input: {
   accountId: string;
@@ -109,6 +110,32 @@ export async function requireManualPaymentsContext(
   );
   if (!allowed) {
     throw new ForbiddenError(tPayments("featureDisabled"));
+  }
+  return ctx;
+}
+
+/**
+ * Receipt review routes gate on `payments.receipt_review` + the
+ * `payments_receipt_review_enabled` flag (not the bank-transfer gate:
+ * reviewing receipts must not require the transfer instruction flag to
+ * be on simultaneously). Fail-closed, same 401/403 contract.
+ */
+export async function requireReceiptReviewContext(
+  minRole: AccountRole = "viewer",
+): Promise<AccountContext> {
+  const { getCurrentAccount, ForbiddenError } = await import("@/lib/auth/account");
+  const ctx = await getCurrentAccount();
+  if (!hasMinRole(ctx.role, minRole)) {
+    throw new ForbiddenError(
+      tAuth("requiresRole", { min: tAuth(`roleNames.${minRole}`) }),
+    );
+  }
+  const allowed = await receiptReviewEnabledForAccount(
+    ctx.accountId,
+    { userId: ctx.userId },
+  );
+  if (!allowed) {
+    throw new ForbiddenError(tReceipts("featureDisabled"));
   }
   return ctx;
 }

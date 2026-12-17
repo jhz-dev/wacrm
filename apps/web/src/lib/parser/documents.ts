@@ -37,6 +37,7 @@ import {
   PARSER_SOURCE_CHANNELS,
   PARSER_STATUSES,
   ParserError,
+  isCanonicalReceipt,
   type CanonicalDocument,
   type ParserDocType,
   type ParserDocumentLineRow,
@@ -644,7 +645,10 @@ export async function updateDocumentExtracted(
     return { ok: false, code: "invalid_status" };
   }
 
-  let canonical: CanonicalDocument | null = doc.extracted ?? null;
+  let canonical: CanonicalDocument | null =
+    doc.extracted && !isCanonicalReceipt(doc.extracted)
+      ? doc.extracted
+      : null;
   let canonicalChanged = false;
 
   try {

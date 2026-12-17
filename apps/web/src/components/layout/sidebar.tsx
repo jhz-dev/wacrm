@@ -9,6 +9,10 @@ import { useTotalUnread } from "@/hooks/use-total-unread";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
 import { useModuleGrant } from "@/hooks/use-module-grant";
 import {
+  useFeature,
+  useFeatureFlag,
+} from "@/components/providers/feature-flags-provider";
+import {
   Bell,
   Bot,
   CalendarDays,
@@ -96,6 +100,8 @@ interface NavItem {
   beta?: boolean;
   /** Optional plan module required to surface the link (fail-closed). */
   module?: ModuleId;
+  /** Manual payment receipt review also requires feature + DB flag. */
+  receiptReview?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -104,6 +110,13 @@ const navItems: NavItem[] = [
   { href: "/agenda", labelKey: "agenda", icon: CalendarDays, module: "scheduling" },
   { href: "/documentos", labelKey: "documents", icon: FileText, module: "parser" },
   { href: "/facturacion", labelKey: "invoicesDian", icon: ReceiptText, module: "dian" },
+  {
+    href: "/pagos",
+    labelKey: "payments",
+    icon: Wallet,
+    module: "collections",
+    receiptReview: true,
+  },
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
@@ -134,14 +147,25 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const schedulingGranted = useModuleGrant("scheduling");
   const parserGranted = useModuleGrant("parser");
   const dianGranted = useModuleGrant("dian");
+  const collectionsGranted = useModuleGrant("collections");
+  const receiptReviewFeature = useFeature("payments.receipt_review");
+  const receiptReviewFlag = useFeatureFlag("payments_receipt_review_enabled");
   const moduleGrants: Partial<Record<ModuleId, boolean>> = {
     scheduling: schedulingGranted,
     parser: parserGranted,
     dian: dianGranted,
+    collections: collectionsGranted,
   };
-  const visibleNavItems = navItems.filter(
-    (item) => !item.module || moduleGrants[item.module] === true,
-  );
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.module && moduleGrants[item.module] !== true) return false;
+    if (
+      item.receiptReview &&
+      !(receiptReviewFeature && receiptReviewFlag)
+    ) {
+      return false;
+    }
+    return true;
+  });
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it

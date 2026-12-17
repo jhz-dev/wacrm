@@ -24,7 +24,13 @@ interface FakeCall {
   filters: Record<string, unknown>;
 }
 
-function createFakeDb(options: { failUpdateAt?: number; error?: unknown } = {}) {
+function createFakeDb(
+  options: {
+    failUpdateAt?: number;
+    error?: unknown;
+    paymentRequest?: Record<string, unknown> | null;
+  } = {},
+) {
   const calls: FakeCall[] = [];
   let updateCount = 0;
   let failed = false;
@@ -73,6 +79,26 @@ function createFakeDb(options: { failUpdateAt?: number; error?: unknown } = {}) 
         },
         insert(payload: unknown) {
           return makeBuilder({ op: "insert", table, payload, filters: {} });
+        },
+        select() {
+          const call: FakeCall = { op: "select", table, filters: {} };
+          const builder = {
+            eq(column: string, value: unknown) {
+              call.filters[column] = value;
+              return builder;
+            },
+            maybeSingle() {
+              calls.push(call);
+              if (table === "manual_payment_requests") {
+                return Promise.resolve({
+                  data: options.paymentRequest ?? null,
+                  error: null,
+                });
+              }
+              return Promise.resolve({ data: null, error: null });
+            },
+          };
+          return builder;
         },
       };
     },
@@ -158,7 +184,11 @@ async function run(
   options: {
     doc?: Partial<ParserDocumentRow>;
     deps?: Partial<ProcessDeps>;
-    dbOptions?: { failUpdateAt?: number; error?: unknown };
+    dbOptions?: {
+      failUpdateAt?: number;
+      error?: unknown;
+      paymentRequest?: Record<string, unknown> | null;
+    };
   } = {},
 ) {
   const { db, calls } = createFakeDb(options.dbOptions);
@@ -492,5 +522,247 @@ describe("parser/process — PDF/image AI branch", () => {
       errorCode: "invalid_path",
     });
     expect(downloadSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("parser/process — payment_receipt purpose branch", () => {
+  const REQUEST_ID = "req-1";
+  const EXPECTED_REQUEST = { amount_cents: 5_000_000, currency: "COP" };
+
+  function receiptResult(overrides: { amount?: string | null } = {}) {
+    return {
+      receipt: {
+        amount: overrides.amount === undefined ? "50000.00" : overrides.amount,
+        currency: "COP",
+        paid_at: "2026-12-15T10:00:00-05:00",
+        reference: "REF-1",
+        sender_name: "Ana",
+        recipient_name: "Comercio",
+        recipient_account_last4: "7890",
+        bank_name: "Bancolombia",
+      },
+      usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+      modelUsed: "deepseek/deepseek-v4-flash",
+      providerUsed: "openrouter",
+      sourceUsed: "platform" as const,
+    };
+  }
+
+  function receiptUpdates(calls: FakeCall[]): Record<string, unknown>[] {
+    return calls
+      .filter(
+        (c) =>
+          c.op === "update" && c.table === "manual_payment_receipts",
+      )
+      .map((c) => c.payload as Record<string, unknown>);
+  }
+
+  function receiptDoc(overrides: Partial<ParserDocumentRow> = {}) {
+    return {
+      purpose: "payment_receipt" as const,
+      input_kind: "pdf" as const,
+      doc_type: null,
+      payment_request_id: REQUEST_ID,
+      storage_path: "account-acc-1/documents/doc-1.pdf",
+      original_filename: "comprobante.pdf",
+      ...overrides,
+    };
+  }
+
+  it("PDF receipt ends needs_review, persists extracted/cost and syncs receipt+match", async () => {
+    const extractPdfText = vi.fn(async () => ({
+      text: "Comprobante de transferencia bancaria por 50000 COP. ".repeat(4),
+      pages: 1,
+    }));
+    const extractReceiptFromPdfText = vi.fn(async () => receiptResult());
+    const { outcome, calls } = await run(
+      xmlBytes("%PDF-1.4 fake receipt pdf"),
+      {
+        doc: receiptDoc(),
+        dbOptions: { paymentRequest: EXPECTED_REQUEST },
+        deps: {
+          extractPdfText,
+          extractReceiptFromPdfText: extractReceiptFromPdfText as never,
+          extractReceiptFromImage: vi.fn() as never,
+          extractFromPdfText: vi.fn() as never,
+          extractFromImage: vi.fn() as never,
+        },
+      },
+    );
+    expect(outcome).toMatchObject({
+      status: "needs_review",
+      documentId: "doc-1",
+    });
+    expect(extractReceiptFromPdfText).toHaveBeenCalled();
+    expect(lineInserts(calls)).toHaveLength(0);
+    const finalDoc = updatesFor(calls).at(-1)!;
+    expect(finalDoc).toMatchObject({
+      input_kind: "pdf",
+      detected_mime: "application/pdf",
+      doc_type: null,
+      status: "needs_review",
+      extraction_method: "llm_text",
+      provider: "openrouter",
+      model: "deepseek/deepseek-v4-flash",
+      prompt_tokens: 100,
+      completion_tokens: 50,
+      validation: null,
+      error_code: null,
+    });
+    expect(finalDoc.extracted).toMatchObject({
+      amount: "50000.00",
+      currency: "COP",
+      reference: "REF-1",
+      recipient_account_last4: "7890",
+    });
+    expect(finalDoc.cost_usd as number).toBeGreaterThan(0);
+    const recUpdates = receiptUpdates(calls);
+    expect(recUpdates).toHaveLength(1);
+    expect(recUpdates[0]).toMatchObject({
+      status: "needs_review",
+      extracted: expect.objectContaining({ amount: "50000.00" }),
+      match: {
+        amount_matches: true,
+        expected_amount_cents: 5_000_000,
+        extracted_amount_cents: 5_000_000,
+        delta_cents: 0,
+      },
+    });
+  });
+
+  it("image receipt mismatch records amount_matches=false with delta", async () => {
+    const extractReceiptFromImage = vi.fn(async () =>
+      receiptResult({ amount: "45000.00" }),
+    );
+    const { outcome, calls } = await run(
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+      {
+        doc: receiptDoc({
+          input_kind: "image",
+          storage_path: "account-acc-1/documents/doc-1.jpg",
+          original_filename: "comprobante.jpg",
+        }),
+        dbOptions: { paymentRequest: EXPECTED_REQUEST },
+        deps: {
+          extractReceiptFromImage: extractReceiptFromImage as never,
+          extractReceiptFromPdfText: vi.fn() as never,
+        },
+      },
+    );
+    expect(outcome.status).toBe("needs_review");
+    expect(extractReceiptFromImage).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      "image/jpeg",
+      expect.anything(),
+    );
+    expect(updatesFor(calls).at(-1)).toMatchObject({
+      extraction_method: "llm_vision",
+      status: "needs_review",
+    });
+    expect(receiptUpdates(calls)[0]).toMatchObject({
+      status: "needs_review",
+      match: {
+        amount_matches: false,
+        expected_amount_cents: 5_000_000,
+        extracted_amount_cents: 4_500_000,
+        delta_cents: -500_000,
+      },
+    });
+  });
+
+  it("rejects XML/ZIP inputs for receipts and marks receipt failed", async () => {
+    const { outcome, calls } = await run(xmlBytes(invoiceXml()), {
+      doc: receiptDoc({ input_kind: "xml" }),
+      dbOptions: { paymentRequest: EXPECTED_REQUEST },
+    });
+    expect(outcome).toMatchObject({
+      status: "failed",
+      errorCode: "unsupported_type",
+    });
+    expect(receiptUpdates(calls)[0]).toMatchObject({ status: "failed" });
+    expect(updatesFor(calls).at(-1)).toMatchObject({
+      status: "failed",
+      error_code: "unsupported_type",
+    });
+  });
+
+  it("transient failure requeues and leaves the receipt processing, exhausted fails receipt", async () => {
+    const extractPdfText = vi.fn(async () => ({
+      text: "Comprobante de transferencia bancaria por 50000 COP. ".repeat(4),
+      pages: 1,
+    }));
+    const timeout = new AiError("timeout", { code: "timeout", status: 504 });
+    const extractReceiptFromPdfText = vi.fn(async () => {
+      throw timeout;
+    });
+    const first = await run(xmlBytes("%PDF-1.4 fake"), {
+      doc: receiptDoc({ attempts: 1 }),
+      dbOptions: { paymentRequest: EXPECTED_REQUEST },
+      deps: {
+        extractPdfText,
+        extractReceiptFromPdfText: extractReceiptFromPdfText as never,
+      },
+    });
+    expect(first.outcome).toMatchObject({
+      status: "requeued",
+      errorCode: "timeout",
+    });
+    expect(updatesFor(first.calls).at(-1)).toMatchObject({
+      status: "queued",
+      error_code: "timeout",
+    });
+    expect(receiptUpdates(first.calls)).toHaveLength(0);
+
+    const last = await run(xmlBytes("%PDF-1.4 fake"), {
+      doc: receiptDoc({ attempts: 3 }),
+      dbOptions: { paymentRequest: EXPECTED_REQUEST },
+      deps: {
+        extractPdfText,
+        extractReceiptFromPdfText: extractReceiptFromPdfText as never,
+      },
+    });
+    expect(last.outcome.status).toBe("failed");
+    expect(updatesFor(last.calls).at(-1)).toMatchObject({
+      status: "failed",
+      error_code: "extraction_failed",
+    });
+    expect(receiptUpdates(last.calls)[0]).toMatchObject({ status: "failed" });
+  });
+
+  it("permanent failure (missing request/AI unavailable) marks receipt failed", async () => {
+    const missingRequest = await run(xmlBytes("%PDF-1.4 fake"), {
+      doc: receiptDoc(),
+      dbOptions: { paymentRequest: null },
+    });
+    expect(missingRequest.outcome).toMatchObject({
+      status: "failed",
+      errorCode: "extraction_failed",
+    });
+    expect(receiptUpdates(missingRequest.calls)[0]).toMatchObject({
+      status: "failed",
+    });
+
+    const extractPdfText = vi.fn(async () => ({
+      text: "Comprobante de transferencia bancaria por 50000 COP. ".repeat(4),
+      pages: 1,
+    }));
+    const extractReceiptFromPdfText = vi.fn(async () => {
+      throw new ParserError("ai_unavailable", "Platform AI is not configured");
+    });
+    const unavailable = await run(xmlBytes("%PDF-1.4 fake"), {
+      doc: receiptDoc(),
+      dbOptions: { paymentRequest: EXPECTED_REQUEST },
+      deps: {
+        extractPdfText,
+        extractReceiptFromPdfText: extractReceiptFromPdfText as never,
+      },
+    });
+    expect(unavailable.outcome).toMatchObject({
+      status: "failed",
+      errorCode: "ai_unavailable",
+    });
+    expect(receiptUpdates(unavailable.calls)[0]).toMatchObject({
+      status: "failed",
+    });
   });
 });

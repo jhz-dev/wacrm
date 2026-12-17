@@ -367,8 +367,24 @@ describe("parser/export — dedupe and eligibility", () => {
       cufe: "7".repeat(96),
       status: "approved",
     });
+    const receipt = makeDocumentRow({
+      id: "77777777-7777-4777-8777-777777777777",
+      account_id: ACCOUNT,
+      purpose: "payment_receipt",
+      input_kind: "pdf",
+      status: "needs_review",
+      doc_type: null,
+    });
     const fake = createFakeParserDb({
-      documents: [parsed, approved, exported, needsReview, failed, foreign],
+      documents: [
+        parsed,
+        approved,
+        exported,
+        needsReview,
+        failed,
+        foreign,
+        receipt,
+      ],
     });
 
     const all = await queryExportData(fake.db, ACCOUNT, {});
@@ -380,6 +396,7 @@ describe("parser/export — dedupe and eligibility", () => {
       approved.id,
     ]);
     expect(all.documents.some((doc) => doc.account_id !== ACCOUNT)).toBe(false);
+    expect(all.documents.some((doc) => doc.id === receipt.id)).toBe(false);
 
     const filtered = await queryExportData(fake.db, ACCOUNT, {
       status: ["exported", "needs_review"],

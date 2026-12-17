@@ -278,7 +278,7 @@ transfers; see [manual-payments.md](./manual-payments.md).
 | `ai_breaker_enabled` | `breakerEnabled` in `lib/ai/resilience.ts`, resolved asynchronously once per generate/embeddings call chain and passed to the sync circuit state helpers. |
 | `ai_addon_packs_enabled` | `lib/billing/addons.ts` status/checkout sale gate (already-paid packs stay honored). |
 | `payments_bank_transfer_enabled` | `lib/payments/gate.ts` (+ routes, AI tool pipeline): manual transfer/Bre-B accounts, requests, UI and `create_bank_transfer_request`, also requires `payments.bank_transfer`. |
-| `payments_receipt_review_enabled` | Reserved for manual-payments Slice 2 receipt capture/review (also requires `payments.receipt_review`); seeded OFF. |
+| `payments_receipt_review_enabled` | `lib/payments/gate.ts` + `receipt-inbound.ts` / receipt APIs / `/pagos` / CollectionsPanel: manual-payment receipt capture/review (also requires `payments.receipt_review`); seeded OFF. |
 
 Provider/secret/timeout/cron env vars (`AI_PLATFORM_ENABLED`, provider
 keys/URLs/models, `DIAN_EMAIL_FROM`, `*_CRON_SECRET`,
@@ -305,4 +305,6 @@ are documented in [manual-payments.md](./manual-payments.md).
 
 **Pending:** admin UI for managing flags, rules, plan features and
 account overrides (until then administration is SQL/service-role as
-shown above); receipt capture/review pipeline (manual-payments Slice 2).
+shown above). Manual-payments Slice 2 receipt capture/review is
+implemented in code behind `payments_receipt_review_enabled` (seeded
+OFF).

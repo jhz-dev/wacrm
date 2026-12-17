@@ -17,6 +17,7 @@ import {
   ZIP_MAX_BYTES,
   parserKindLimit,
 } from "./limits";
+import { isCanonicalReceipt } from "./types";
 import type {
   CanonicalDocument,
   CanonicalLine,
@@ -456,9 +457,15 @@ export function hasPendingParserDocuments(
   );
 }
 
+function invoiceExtracted(doc: ParserDocumentRow): CanonicalDocument | null {
+  const value = doc.extracted;
+  return value && !isCanonicalReceipt(value) ? value : null;
+}
+
 export function parserDocumentNumber(doc: ParserDocumentRow): string {
-  const prefix = doc.extracted?.prefix?.trim() ?? "";
-  const number = doc.extracted?.number?.trim() ?? "";
+  const extracted = invoiceExtracted(doc);
+  const prefix = extracted?.prefix?.trim() ?? "";
+  const number = extracted?.number?.trim() ?? "";
   if (prefix && number) {
     return number.toLowerCase().startsWith(prefix.toLowerCase())
       ? number
@@ -468,7 +475,7 @@ export function parserDocumentNumber(doc: ParserDocumentRow): string {
 }
 
 export function parserDocumentSupplier(doc: ParserDocumentRow): string {
-  const supplier = doc.extracted?.supplier;
+  const supplier = invoiceExtracted(doc)?.supplier;
   const name = supplier?.name?.trim();
   if (name) return name;
   const id = supplier?.id_number?.trim();
@@ -477,9 +484,10 @@ export function parserDocumentSupplier(doc: ParserDocumentRow): string {
 }
 
 export function parserDocumentTotal(doc: ParserDocumentRow): string {
-  const payable = doc.extracted?.totals?.payable_amount?.trim();
+  const extracted = invoiceExtracted(doc);
+  const payable = extracted?.totals?.payable_amount?.trim();
   if (!payable) return "—";
-  const currency = doc.extracted?.currency?.trim();
+  const currency = extracted?.currency?.trim();
   return currency ? `${payable} ${currency}` : payable;
 }
 

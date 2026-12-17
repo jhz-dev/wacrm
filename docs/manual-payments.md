@@ -1,10 +1,12 @@
 # Manual payments (bank transfer / Bre-B)
 
-Status: **Slice 1 complete** (migration `113_manual_payments.sql`).
-Slice 1 ships per-account bank accounts, manual payment requests, the
-settings/inbox UI, and the AI tool `create_bank_transfer_request`.
-Receipt capture, parser extraction and human review (`/pagos`) are
-**pending Slice 2**; the tables/columns/flags for them already exist.
+Status: **Slice 2 complete** (no new migration; builds on
+`113_manual_payments.sql`). Slice 1 ships per-account bank accounts,
+manual payment requests, the settings/inbox UI, and the AI tool
+`create_bank_transfer_request`. Slice 2 ships WhatsApp receipt capture,
+parser extraction/routing, human review APIs, post-payment confirmation
+effects and the `/pagos` UI. Slice 3 (landing/billing copy) remains
+optional follow-up.
 
 Wompi BYOA payment links stay unchanged and continue to work alongside
 manual transfers.
@@ -26,16 +28,21 @@ manual transfers.
   timestamps. Contact/conversation/deal/bank-account FKs are
   `ON DELETE SET NULL`; the snapshot survives edits/deletes.
   Members read; writes `service_role` only.
-- `manual_payment_receipts` — schema only in Slice 1: links a request to
-  a `parser_documents` row plus contact/conversation/message, status
+- `manual_payment_receipts` — links a request to a `parser_documents`
+  row plus contact/conversation/message, status
   (`processing|needs_review|failed|confirmed|rejected`), `extracted` /
-  `match` JSONB, review fields. Members read; writes `service_role` only.
-- `parser_documents` — new `purpose` (`parser|payment_receipt`, default
+  `match` JSONB (canonical receipt + amount match), review fields.
+  Members read; writes `service_role` only. `parser_document_id` is
+  unique partial and `ON DELETE SET NULL`; a missing/deleted document
+  leaves the receipt manually reviewable (file preview unavailable).
+- `parser_documents` — `purpose` (`parser|payment_receipt`, default
   `parser`) and nullable `payment_request_id`, index
-  `(account_id, purpose, status)`. Existing rows stay `parser`. Parser
-  list/count/limits/exports/detail queries now filter
-  `purpose = 'parser'` so future receipt documents never leak into the
-  parser module or consume its quota.
+  `(account_id, purpose, status)`. Existing rows stay `parser`.
+  Parser list/count/limits/exports/detail/PATCH/approve/retry/delete/
+  file/inbound queries filter `purpose = 'parser'`, so receipt documents
+  never leak into the parser module, its UI/API or consume its quota.
+  The parser queue claim RPC and cron worker are purpose-agnostic and
+  drain both purposes **without** the parser module/flag gate.
 - `redeem_invitation` is redeclared from 112 with all prior data-guards,
   seat revalidation and `account_feature_overrides`, adding the three new
   tables.
@@ -55,17 +62,19 @@ Manual transfer features require **both** layers, fail-closed:
 
 `apps/web/src/lib/payments/gate.ts` exposes
 `bankTransferEnabledForAccount`, `receiptReviewEnabledForAccount`
-(reserved for Slice 2: `payments.receipt_review` +
-`payments_receipt_review_enabled`) and `requireManualPaymentsContext`.
-Any error resolves to denied. No new environment variables/flags were
-added; both are DB-only.
+(`payments.receipt_review` + `payments_receipt_review_enabled`),
+`requireManualPaymentsContext` and `requireReceiptReviewContext`
+(fail-closed receipt review routes). Any error resolves to denied. No
+new environment variables/flags were added; both are DB-only.
 
 Role policy (mirrored in UI and server):
 
 - Reads (`GET /api/payments/bank-accounts`, `GET /api/payments/manual-requests`,
-  `GET /api/payments/manual-requests/[id]`): **viewer+**.
+  `GET /api/payments/manual-requests/[id]`, `GET /api/payments/receipts*`):
+  **viewer+**.
 - Mutations (create/update/delete bank accounts, create/cancel requests,
-  AI tool): **admin+** on the HTTP routes (`hasMinRole(role, "admin")`);
+  confirm/reject receipts, AI tool): **admin+** on the HTTP routes
+  (`hasMinRole(role, "admin")`);
   the AI tool runs server-side on behalf of the account's auto-reply
   config owner and is gated by feature+flag, not by an interactive role.
 - The settings UI hides mutations for non-admins; the inbox panel is
@@ -92,8 +101,12 @@ WHERE key = 'payments_bank_transfer_enabled';
 
 Disable by flipping the rule to `false`/deleting it or setting the flag's
 `default_enabled = false`. Entitlement overrides still work through
-`account_feature_overrides` (`payments.bank_transfer`). Keep
-`payments_receipt_review_enabled` OFF until Slice 2 is deployed.
+`account_feature_overrides` (`payments.bank_transfer` /
+`payments.receipt_review`). Receipt review uses the same SQL pattern
+with `payments_receipt_review_enabled` and remains OFF until explicitly
+approved; enabling receipt review does not require the bank-transfer
+flag to be on for review APIs (capture still needs both flags for the
+receipt feature).
 
 ## Services (`apps/web/src/lib/payments/`)
 
@@ -119,6 +132,17 @@ Disable by flipping the rule to `false`/deleting it or setting the flag's
   `getManualRequest`, `cancelManualRequest` (conditional
   `pending → cancelled`).
 - `api-helpers.ts` — stable validation-code → HTTP 400 mapping.
+- `receipts.ts` — pure canonical receipt amount→cents conversion
+  (`parseDecimalToMinorUnits`, never floats), amount match builder
+  `{amount_matches, expected_amount_cents, extracted_amount_cents,
+  delta_cents}` (`delta = extracted - expected`) and
+  `syncReceiptReviewState` used by the parser worker to update the
+  linked receipt (`needs_review` + extracted/match or `failed`).
+- `receipt-inbound.ts` — best-effort WhatsApp media hook
+  (`maybeEnqueuePaymentReceiptFromWhatsApp`).
+- `receipt-review.ts` — account-scoped receipt list/detail/file-metadata
+  queries plus `confirmReceipt` / `rejectReceipt` state machines and
+  best-effort post-payment effects.
 
 Stable API failure codes: `invalid_amount`, `amount_too_large`,
 `invalid_concept`, `invalid_request_id`, `config_required` (HTTP 409),
@@ -143,9 +167,89 @@ limited with `RATE_LIMITS.adminAction` per user; reads use
 | `/api/payments/manual-requests` | POST | admin+ | body `contactId`, optional `conversationId`/`dealId`/`bankAccountId`/`requestId`, `amountCents`, `concept`; returns `{ request, sent, instructionsText }`; 201 new / 200 replay |
 | `/api/payments/manual-requests/[id]` | GET | viewer+ | account-scoped detail |
 | `/api/payments/manual-requests/[id]/cancel` | POST | admin+ | only `pending` → `cancelled`; 409 otherwise |
+| `/api/payments/receipts` | GET | viewer+ | filters `status` (comma or repeated; default all), `payment_request_id`, `contact_id`, `limit≤100`; newest first; request summary, extracted/match/review, `contactName`, `detectedMime`, `fileAvailable`; no cross-tenant rows |
+| `/api/payments/receipts/[id]` | GET | viewer+ | account-scoped detail |
+| `/api/payments/receipts/[id]/file` | GET | viewer+ | authenticated original proxy from the linked `parser_documents` bucket/path scoped to account; inline image/PDF, `no-store`/`nosniff`, sanitized `Content-Disposition`; 404 cross-tenant/missing doc/file |
+| `/api/payments/receipts/[id]/confirm` | POST | admin+ | body optional `{note}` ≤1000; receipt `needs_review|failed` → `confirmed`, request `pending` → `confirmed`; runs effects best-effort; returns `{receipt, request, confirmation_sent}`; 409 conflicts |
+| `/api/payments/receipts/[id]/reject` | POST | admin+ | body optional `{reason}` ≤1000; receipt `needs_review|failed` → `rejected`; request stays `pending` |
 
-All routes require session + `requireManualPaymentsContext(minRole)`:
-401 unauthenticated, 403 role/feature/flag denied.
+Manual-request/bank-account routes require session +
+`requireManualPaymentsContext(minRole)`; receipt routes require
+`requireReceiptReviewContext(minRole)` (`payments.receipt_review` +
+`payments_receipt_review_enabled`). Both return 401 unauthenticated and
+403 role/feature/flag denied. Mutating routes use
+`RATE_LIMITS.adminAction`; reads/files use `RATE_LIMITS.billingRead`.
+
+## Receipt capture and parser extraction (Slice 2)
+
+- **WhatsApp inbound hook**: after the webhook persists a non-replay
+  `image`/`document` message, it calls
+  `maybeEnqueuePaymentReceiptFromWhatsApp` first. If it enqueues, the
+  normal parser hook is skipped; otherwise the parser hook runs
+  unchanged. Both hooks never throw/block the webhook.
+- Hook conditions: `payments.receipt_review` entitlement AND
+  `payments_receipt_review_enabled` flag; durable `chat-media` URL owned
+  by the account (`parseMediaUrl` + `assertAccountPath`); input kind
+  PDF/JPEG/PNG/WEBP only (XML/ZIP rejected); latest pending non-expired
+  `manual_payment_requests` for the account+contact preferring a
+  matching `conversation_id` (newest `created_at` first); dedupe by
+  `message_id` across parser documents/receipts plus the unique index.
+  It inserts `parser_documents` (`purpose='payment_receipt'`,
+  `doc_type=null`, `source_channel='whatsapp_media'`, storage
+  `chat-media`/path, `status='queued'`, `size_bytes=0`,
+  `payment_request_id`) and `manual_payment_receipts`
+  (`status='processing'`, ids). If the receipt insert fails, the parser
+  row is deleted best-effort and the hook returns a safe failure reason.
+  It never enforces the parser module cap/flag.
+- **Parser worker**: `processParserDocument` branches on
+  `doc.purpose`. Receipt documents allow only PDF/image inputs; PDF text
+  uses the platform AI text model, images use the platform vision model
+  (no BYOK, no CRM/contact data in the prompt). Extraction returns the
+  canonical receipt fields (`amount` decimal string, `currency`,
+  `paid_at`, `reference`, `sender_name`, `recipient_name`,
+  `recipient_account_last4`, `bank_name`), normalizes the amount to
+  integer cents with parser/money helpers and stores `match` vs the
+  linked request amount. The parser document always ends
+  `needs_review` (never auto-approved) and the receipt row is synced to
+  `needs_review` with `extracted`/`match`. Transient failures requeue
+  the parser doc with backoff while the receipt stays `processing`;
+  permanent failures or exhausted attempts mark the parser doc
+  `failed` and the receipt `failed` (still manually reviewable/confirmable
+  with its original). Cost/tokens/model/provider are stored on
+  `parser_documents` like parser docs. Cron/worker drain both purposes
+  without requiring the parser module or `parser_enabled`.
+- **Verification**: parser module list/detail/PATCH/approve/retry/
+  delete/file/export/limits only see/accept `purpose='parser'`;
+  payment_receipt docs resolve 404/409 or are excluded.
+
+## Confirmation effects and idempotency
+
+`POST /api/payments/receipts/[id]/confirm`:
+
+1. Loads the account-scoped receipt; allowed only from `needs_review` or
+   `failed` (confirmed → 409 `already_confirmed`, rejected → 409
+   `already_processed`, processing → 409 `invalid_status`).
+2. Loads the linked request; requires `status='pending'` and
+   `expires_at > now` (confirmed → 409 `already_confirmed`, other
+   terminal → 409 `already_processed`, expired → 409 `request_expired`).
+3. Conditionally updates receipt `.in(status,[needs_review,failed])` to
+   `confirmed` with `reviewed_by/at/note`, then conditionally updates the
+   request `.eq(status,'pending')` to `confirmed` with
+   `confirmed_at/by`. If the request update loses the race, the receipt
+   transition is rolled back best-effort and the response is
+   409 `already_confirmed`/`already_processed` with **no effects**.
+4. Best-effort effects (never revert the confirmed payment): if
+   `deal_id`, set `deals.status='won'` (account-scoped) and call
+   `cancelCollectionReminders(..., reason='deal_won')`; if an existing
+   conversation exists (request `conversation_id` or the contact's
+   conversation, never creating a new chat), send the Spanish
+   confirmation text via `sendMessageToConversation` with
+   `senderId: null` and `bypassConversationQuota: true`. Failures log
+   only ids/codes. Response includes `confirmation_sent`.
+
+Reject keeps the request `pending` so another receipt can be submitted.
+Never log receipt contents, extracted fields, account numbers or
+confirmation text; only ids/codes/status.
 
 ## UI
 
@@ -168,9 +272,34 @@ All routes require session + `requireManualPaymentsContext(minRole)`:
   with status/amount/concept/account/sent state and cancel for pending.
   With no configured accounts it shows a CTA to `/settings/payments`.
   Feature/flag off hides the entire block.
+- **`/pagos` "Pagos por confirmar"** (`app/(dashboard)/pagos/page.tsx`,
+  `components/payments/payment-review-view.tsx`): client-gated by
+  `useFeature("payments.receipt_review")` AND
+  `useFeatureFlag("payments_receipt_review_enabled")` (off → unavailable
+  state, no fetch) and wrapped in `RequireModule module="collections"`.
+  Default list fetches pending receipts
+  (`status=processing,needs_review,failed`), with a recent/all toggle
+  and refresh. Cards show concept, expected amount, contact, request/
+  receipt status, extracted amount/date/reference/sender/recipient/
+  bank/last4, match badge (coincide/no coincide/sin monto), image/iframe
+  preview through the authenticated file endpoint, and admin+ inline
+  confirm (with warning/confirmation + optional note) / reject (with
+  optional reason). Loading/empty/error/retry and toasts included; no
+  console logs with PII.
+- **Sidebar**: `Pagos` link (`/pagos`) visible only when the
+  `collections` module is granted plus receipt feature+flag; header
+  title `payments`; `/pagos` is in middleware `protectedPaths`.
+- **Inbox `ManualPaymentPanel`**: when receipt feature+flag are on,
+  shows a "Revisar comprobantes en Pagos" link, fetches the contact's
+  receipts (`/api/payments/receipts?contact_id=...`) and shows the
+  latest receipt status under each request; refreshes after creating a
+  request. With the receipt flag off it does not fetch receipts.
 - Copy lives in all four locales (`messages/{es,en,pt,ko}.json`) under
-  `Payments.bankAccounts`, `Payments.manualRequests.api` and
-  `Collections.manual` (plus `Collections.panel` for the existing links).
+  `Payments.bankAccounts`, `Payments.manualRequests.api`,
+  `Payments.receipts` (UI + API errors), `Collections.manual` and
+  `Sidebar`/`Header` `payments` (plus `Collections.panel` for the
+  existing links). Client confirmation text is hardcoded Spanish
+  (mirrors Wompi).
 
 ## AI tool
 
@@ -209,16 +338,11 @@ All routes require session + `requireManualPaymentsContext(minRole)`:
   `supabase/ci/manual-payments-checks.sql`).
 - `.env.example` unchanged: no new env flags; DB flags only.
 
-## Slice 2 (pending)
+## Slice 3 (pending / optional)
 
-Receipt capture from WhatsApp media (`parser_documents.purpose =
-'payment_receipt'` + `manual_payment_receipts`), parser receipt
-extraction/prompt/vision, worker routing that drains receipts without
-requiring the parser module/flag, `/api/payments/receipts*` review
-endpoints (list/detail/private file confirm/reject, admin+, idempotent
-post-payment effects), `/pagos` "Pagos por confirmar" UI + sidebar, and
-landing/copy updates. Do not enable
-`payments_receipt_review_enabled` until that slice is deployed.
+Landing pricing/mock/FAQ copy mentioning Wompi link or transfer/Bre-B
+with receipt review (all 4 locales), without changing prices/limits/
+modules.
 
 ## Local verification
 

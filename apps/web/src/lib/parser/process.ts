@@ -13,10 +13,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractText, getDocumentProxy } from "unpdf";
 
 import { estimateChatCost } from "@/lib/ai/pricing";
+import {
+  buildReceiptMatch,
+  syncReceiptReviewState,
+} from "@/lib/payments/receipts";
 
 import {
   extractFromImage,
   extractFromPdfText,
+  extractReceiptFromImage,
+  extractReceiptFromPdfText,
   type LlmExtractionDeps,
 } from "./extract-llm";
 import {
@@ -68,6 +74,8 @@ export interface ProcessDeps {
   ) => Promise<PdfTextResult>;
   extractFromPdfText?: typeof extractFromPdfText;
   extractFromImage?: typeof extractFromImage;
+  extractReceiptFromPdfText?: typeof extractReceiptFromPdfText;
+  extractReceiptFromImage?: typeof extractReceiptFromImage;
   maxAttempts?: number;
   maxPdfPages?: number;
   now?: () => Date;
@@ -293,6 +301,142 @@ async function persistExtraction(args: {
   await replaceDocumentLines(db, doc, canonical.lines);
 }
 
+const EMPTY_COSTS = {
+  prompt_tokens: null,
+  completion_tokens: null,
+  cost_usd: null,
+  cost_cop: null,
+  usd_cop_rate: null,
+} as const;
+
+async function processPaymentReceipt(args: {
+  db: SupabaseClient;
+  doc: ParserDocumentRow;
+  bytes: Uint8Array;
+  sniff: ReturnType<typeof sniffBytes>;
+  ownMeta: {
+    input_kind: string;
+    detected_mime: string;
+    size_bytes: number;
+    sha256: string;
+  };
+  env: NodeJS.ProcessEnv;
+  now: Date;
+  extractPdf: (
+    bytes: Uint8Array,
+    maxPages: number,
+  ) => Promise<{ text: string; pages: number }>;
+  maxPdfPages: number;
+  extractReceiptText: typeof extractReceiptFromPdfText;
+  extractReceiptImage: typeof extractReceiptFromImage;
+}): Promise<ProcessOutcome> {
+  const {
+    db,
+    doc,
+    bytes,
+    sniff,
+    ownMeta,
+    env,
+    now,
+    extractPdf,
+    maxPdfPages,
+    extractReceiptText,
+    extractReceiptImage,
+  } = args;
+
+  if (!doc.payment_request_id) {
+    throw new ParserError(
+      "extraction_failed",
+      "Payment request not found for receipt",
+    );
+  }
+  const { data: requestRow, error: requestError } = await db
+    .from("manual_payment_requests")
+    .select("amount_cents, currency")
+    .eq("id", doc.payment_request_id)
+    .eq("account_id", doc.account_id)
+    .maybeSingle();
+  if (requestError) {
+    throw new ParserError("processing_error", "Could not load payment request", {
+      transient: true,
+    });
+  }
+  const expected = requestRow as { amount_cents?: unknown } | null;
+  if (
+    !expected ||
+    typeof expected.amount_cents !== "number" ||
+    !Number.isInteger(expected.amount_cents) ||
+    expected.amount_cents <= 0
+  ) {
+    throw new ParserError(
+      "extraction_failed",
+      "Payment request not found for receipt",
+    );
+  }
+  const expectedAmountCents = expected.amount_cents;
+
+  const llmDeps: LlmExtractionDeps = { env };
+  let llm: Awaited<ReturnType<typeof extractReceiptFromPdfText>>;
+  let extractionMethod: "llm_text" | "llm_vision";
+  if (sniff.kind === "pdf") {
+    const extractedPdf = await extractPdf(bytes, maxPdfPages);
+    if (extractedPdf.text.trim().length < PDF_MIN_TEXT_CHARS) {
+      throw new ParserError("pdf_no_text", "PDF has no extractable text");
+    }
+    llm = await extractReceiptText(
+      extractedPdf.text.slice(0, PDF_MAX_TEXT_CHARS),
+      { pages: extractedPdf.pages, ...llmDeps },
+    );
+    extractionMethod = "llm_text";
+  } else {
+    llm = await extractReceiptImage(bytes, sniff.mime, llmDeps);
+    extractionMethod = "llm_vision";
+  }
+
+  const match = buildReceiptMatch(llm.receipt, expectedAmountCents);
+  const costs = llm.usage
+    ? costFields(llm.modelUsed, llm.usage)
+    : EMPTY_COSTS;
+  const { error } = await updateParserDocument(db, doc, {
+    ...ownMeta,
+    doc_type: null,
+    status: "needs_review",
+    extraction_method: extractionMethod,
+    provider: llm.providerUsed,
+    model: llm.modelUsed,
+    ...costs,
+    cufe: null,
+    extracted: llm.receipt,
+    validation: null,
+    error_code: null,
+    error_message: null,
+    locked_at: null,
+    locked_by: null,
+    lease_until: null,
+    updated_at: now.toISOString(),
+  });
+  if (error) {
+    throw new ParserError("processing_error", "Could not persist document", {
+      transient: true,
+    });
+  }
+  const synced = await syncReceiptReviewState({
+    db,
+    accountId: doc.account_id,
+    parserDocumentId: doc.id,
+    status: "needs_review",
+    extracted: llm.receipt,
+    match,
+    now,
+  });
+  if (!synced.ok) {
+    throw new ParserError("processing_error", "Could not sync receipt", {
+      transient: true,
+    });
+  }
+  return { status: "needs_review", documentId: doc.id };
+}
+
 export async function processParserDocument(
   db: SupabaseClient,
   doc: ParserDocumentRow,
@@ -305,9 +449,23 @@ export async function processParserDocument(
   const extractPdf = deps.extractPdfText ?? extractPdfText;
   const extractTextFn = deps.extractFromPdfText ?? extractFromPdfText;
   const extractImageFn = deps.extractFromImage ?? extractFromImage;
+  const extractReceiptTextFn =
+    deps.extractReceiptFromPdfText ?? extractReceiptFromPdfText;
+  const extractReceiptImageFn =
+    deps.extractReceiptFromImage ?? extractReceiptFromImage;
   const llmDeps: LlmExtractionDeps = { env };
 
   try {
+    if (
+      doc.purpose === "payment_receipt" &&
+      doc.input_kind !== "pdf" &&
+      doc.input_kind !== "image"
+    ) {
+      throw new ParserError(
+        "unsupported_type",
+        "Receipt must be a PDF or image",
+      );
+    }
     assertAccountPath(doc.storage_path, doc.account_id);
     const bytes = await download(
       db as unknown as ParserStorageClient,
@@ -334,6 +492,28 @@ export async function processParserDocument(
     if (metaUpdate.error) {
       throw new ParserError("processing_error", "Could not update metadata", {
         transient: true,
+      });
+    }
+
+    if (doc.purpose === "payment_receipt") {
+      if (actualKind !== "pdf" && actualKind !== "image") {
+        throw new ParserError(
+          "unsupported_type",
+          "Receipt must be a PDF or image",
+        );
+      }
+      return await processPaymentReceipt({
+        db,
+        doc,
+        bytes,
+        sniff,
+        ownMeta,
+        env,
+        now: now(),
+        extractPdf,
+        maxPdfPages: deps.maxPdfPages ?? parserMaxPdfPages(env),
+        extractReceiptText: extractReceiptTextFn,
+        extractReceiptImage: extractReceiptImageFn,
       });
     }
 
@@ -408,16 +588,27 @@ export async function processParserDocument(
   } catch (err) {
     const failure = classifyParserFailure(err);
     try {
+      const failureNow = now();
       const nextStatus = await markFailure(db, doc, failure, {
         maxAttempts,
-        now: now(),
+        now: failureNow,
       });
       if (nextStatus === "queued") {
+        // Receipt rows stay 'processing' while the parser retries.
         return {
           status: "requeued",
           documentId: doc.id,
           errorCode: failure.code,
         };
+      }
+      if (doc.purpose === "payment_receipt") {
+        await syncReceiptReviewState({
+          db,
+          accountId: doc.account_id,
+          parserDocumentId: doc.id,
+          status: "failed",
+          now: failureNow,
+        });
       }
       return {
         status: "failed",

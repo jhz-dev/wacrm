@@ -28,6 +28,8 @@ import {
 import {
   PARSER_DOC_TYPES,
   PARSER_STATUSES,
+  isCanonicalReceipt,
+  type CanonicalDocument,
   type CanonicalTax,
   type ParserDocType,
   type ParserDocumentLineRow,
@@ -42,6 +44,13 @@ import {
   type ParserStorageClient,
 } from "./storage";
 import { isValidDateOnly, isPlainObject, type ParseResult } from "./api";
+
+/** Parser exports only include purpose='parser' rows; receipts are
+ * guarded out at query time, and this narrows the shared row type. */
+function invoiceExtracted(doc: ParserDocumentRow): CanonicalDocument | null {
+  const value = doc.extracted;
+  return value && !isCanonicalReceipt(value) ? value : null;
+}
 
 export const EXPORT_FORMAT_XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -170,7 +179,7 @@ function text(value: unknown): string {
 }
 
 function docTypeOf(doc: ParserDocumentRow): string {
-  return doc.extracted?.document_type ?? doc.doc_type ?? "";
+  return invoiceExtracted(doc)?.document_type ?? doc.doc_type ?? "";
 }
 
 function signFor(doc: ParserDocumentRow): 1 | -1 {
@@ -182,12 +191,12 @@ export function isCreditNote(doc: ParserDocumentRow): boolean {
 }
 
 function cufeOf(doc: ParserDocumentRow): string {
-  return (doc.cufe ?? doc.extracted?.cufe ?? "").toLowerCase();
+  return (doc.cufe ?? invoiceExtracted(doc)?.cufe ?? "").toLowerCase();
 }
 
 function documentLabel(doc: ParserDocumentRow): string {
-  const prefix = doc.extracted?.prefix?.trim() ?? "";
-  const number = doc.extracted?.number?.trim() ?? "";
+  const prefix = invoiceExtracted(doc)?.prefix?.trim() ?? "";
+  const number = invoiceExtracted(doc)?.number?.trim() ?? "";
   if (prefix && number) {
     return number.toUpperCase().startsWith(prefix.toUpperCase())
       ? number
@@ -266,7 +275,7 @@ interface SignedDocumentTotals {
 
 function signedDocumentTotals(doc: ParserDocumentRow): SignedDocumentTotals {
   const sign = signFor(doc);
-  const extracted = doc.extracted;
+  const extracted = invoiceExtracted(doc);
   const totals = extracted?.totals;
   let iva = 0;
   let inc = 0;
@@ -323,7 +332,7 @@ export function buildDocumentsRows(docs: ParserDocumentRow[]): ExportSheet {
   });
 
   for (const doc of docs) {
-    const extracted = doc.extracted;
+    const extracted = invoiceExtracted(doc);
     const supplier = extracted?.supplier ?? null;
     const customer = extracted?.customer ?? null;
     const currency = extracted?.currency ?? "";
@@ -480,7 +489,7 @@ function linesByDocument(
       result.set(doc.id, dbLines);
       continue;
     }
-    const extractedLines = doc.extracted?.lines ?? [];
+    const extractedLines = invoiceExtracted(doc)?.lines ?? [];
     result.set(
       doc.id,
       extractedLines.map((line) => ({
@@ -548,7 +557,7 @@ export function buildTaxesRows(
     const sign = signFor(doc);
     const label = documentLabel(doc);
     const cufe = cufeOf(doc);
-    const extracted = doc.extracted;
+    const extracted = invoiceExtracted(doc);
 
     for (const tax of extracted?.taxes ?? []) {
       rows.push([
@@ -733,8 +742,8 @@ function sortDocumentsForExport(
   docs: ParserDocumentRow[],
 ): ParserDocumentRow[] {
   return [...docs].sort((a, b) => {
-    const dateA = a.extracted?.issue_date || "9999-12-31";
-    const dateB = b.extracted?.issue_date || "9999-12-31";
+    const dateA = invoiceExtracted(a)?.issue_date || "9999-12-31";
+    const dateB = invoiceExtracted(b)?.issue_date || "9999-12-31";
     if (dateA !== dateB) return dateA < dateB ? -1 : 1;
     const createdCompare = String(a.created_at ?? "").localeCompare(
       String(b.created_at ?? ""),
@@ -761,7 +770,7 @@ function effectiveLineCount(
   let total = 0;
   for (const doc of docs) {
     const dbCount = counts.get(doc.id);
-    total += dbCount && dbCount > 0 ? dbCount : (doc.extracted?.lines.length ?? 0);
+    total += dbCount && dbCount > 0 ? dbCount : (invoiceExtracted(doc)?.lines.length ?? 0);
   }
   return total;
 }

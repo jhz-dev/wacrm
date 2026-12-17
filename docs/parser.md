@@ -141,7 +141,8 @@ remueve el objeto subido best-effort.
 
 `apps/web/src/lib/parser/inbound.ts` (`maybeEnqueueParserFromWhatsApp`) se
 invoca en el webhook tras persistir un mensaje `image`/`document` no
-replay. Es best-effort y nunca lanza ni bloquea el webhook:
+replay (después del hook de comprobantes de pago, que puede consumir el
+mensaje). Es best-effort y nunca lanza ni bloquea el webhook:
 
 - exige flag `parser_enabled` encendido + `hasModule('parser')` (fail-closed);
 - solo acepta `media_url` durable `parseMediaUrl` con bucket

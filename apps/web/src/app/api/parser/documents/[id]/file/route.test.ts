@@ -123,6 +123,16 @@ beforeEach(() => {
         account_id: "acc-2",
         storage_path: "account-acc-2/documents/x.pdf",
       }),
+      makeDocumentRow({
+        id: "44444444-4444-4444-8444-444444444444",
+        account_id: ACCOUNT,
+        purpose: "payment_receipt",
+        input_kind: "pdf",
+        doc_type: null,
+        storage_path: `account-${ACCOUNT}/documents/receipt.pdf`,
+        detected_mime: "application/pdf",
+        original_filename: "comprobante.pdf",
+      }),
     ],
   });
   fake.storageMap.set(
@@ -177,6 +187,8 @@ describe("GET /api/parser/documents/[id]/file", () => {
   it("returns 404 generic for invalid ids, foreign rows and unsafe paths", async () => {
     expect((await get("not-a-uuid")).status).toBe(404);
     expect((await get("33333333-3333-4333-8333-333333333333")).status).toBe(404);
+    // payment_receipt purpose docs never leak through the parser file proxy.
+    expect((await get("44444444-4444-4444-8444-444444444444")).status).toBe(404);
     expect(fake.uploads).toHaveLength(0);
 
     const evil = createFakeParserDb({
