@@ -6,7 +6,6 @@ import { Check, LayoutTemplate, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { templateStatusConfig } from "@/lib/template-status";
 import {
@@ -68,9 +67,8 @@ export function SuggestedTemplatesBody({
     tCat.has(`statuses.${status}`) ? tCat(`statuses.${status}`) : status;
 
   return (
-    <Card data-suggested-templates>
-      <CardContent className="space-y-4 pt-4">
-        <div>
+    <div className="space-y-4" data-suggested-templates>
+      <div>
           <h3 className="text-sm font-semibold text-foreground">
             {t("title")}
           </h3>
@@ -190,8 +188,7 @@ export function SuggestedTemplatesBody({
             </div>
           </>
         ) : null}
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 

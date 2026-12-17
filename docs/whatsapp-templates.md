@@ -254,8 +254,12 @@ timestamp).
 ## Settings → Templates: Suggested templates
 
 `apps/web/src/components/settings/suggested-templates.tsx` renders the
-**Plantillas sugeridas / Suggested templates** card inside
-`TemplateManager` (`/settings?tab=templates`). It:
+**Plantillas sugeridas / Suggested templates** panel inside
+`TemplateManager` (`/settings?tab=templates`). The settings section is
+split into two tabs: **Created / pending** (the account's existing
+templates and their statuses) and **Suggested** (the catalog below; it is
+mounted only when its tab is opened, so the catalog request is deferred).
+The Suggested panel:
 
 - Loads `GET /api/whatsapp/templates/catalog?locale=<current locale>`
   and lists the active starter templates with preview, category and, when

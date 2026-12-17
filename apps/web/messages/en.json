@@ -2157,6 +2157,10 @@
         "title": "Suggested templates",
         "description": "Ready-to-use templates you can send to Meta. Pick the ones you want to create; Meta reviews them before you can use them.",
         "adminsOnly": "Only account admins can create templates in Meta."
+      },
+      "tabs": {
+        "created": "Created / pending",
+        "suggested": "Suggested"
       }
     },
     "roles": {
