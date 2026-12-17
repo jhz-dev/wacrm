@@ -2,23 +2,24 @@ import { getTranslations } from 'next-intl/server';
 import { BadgeCheck, Banknote } from 'lucide-react';
 
 // ============================================================
-// Ventana de conversación ilustrativa del hero — la evidencia de
-// producto que la landing necesita: cómo se ve vender con Chatteo
-// (la IA responde, el link de pago vive en el chat y el pago se
-// confirma sin salir de la conversación).
+// Illustrative hero conversation mock — product evidence for the
+// landing: how selling with Chatteo looks (AI replies, the payment
+// link or bank transfer/Bre-B option lives in the chat, the customer
+// sends the receipt and the business confirms the payment).
 //
-// Es markup puro, sin imágenes ni marcas: nada de #25D366 ni del
-// logo de WhatsApp, solo la paleta de marca (#065F46, #92400E,
-// #FFFBEB, #D97706). Los valores ($45.000, el contacto) son
-// ilustrativos y el figcaption lo dice explícitamente.
+// Pure markup, no images or third-party marks: no #25D366 or
+// WhatsApp logo, only the brand palette (#065F46, #92400E,
+// #FFFBEB, #D97706). Values ($45.000, contact) are illustrative and
+// the figcaption says so explicitly.
 //
-// Motion: un solo momento coreografiado — los mensajes entran
-// escalonados (opacity + translate + blur, ease-out exponencial).
-// Con prefers-reduced-motion todo queda visible y estático.
+// Motion: one choreographed moment — messages enter staggered
+// (opacity + translate + blur, exponential ease-out). With
+// prefers-reduced-motion everything stays visible and static.
 // ============================================================
 
-// Retardos de la coreografía (segundos): cliente pregunta, la IA
-// responde con el link, el cliente paga y el pago se confirma.
+// Choreography delays (seconds): customer asks, AI replies with the
+// payment options, customer pays and sends the receipt, business
+// confirms the payment after review.
 const DELAYS = ['0.1s', '0.45s', '0.8s', '1.15s', '1.5s'] as const;
 
 const MOTION_CSS = `

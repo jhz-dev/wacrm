@@ -2,10 +2,10 @@ import { getTranslations } from 'next-intl/server';
 import { Link2, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react';
 
 // ============================================================
-// Strip compacto del flujo de producto cerca de /pricing:
-// mensaje de WhatsApp → la IA responde con tu información → link de
-// pago en el chat → Wompi confirma el pago. Server component, solo
-// iconos + copy localizado en los 4 idiomas.
+// Compact product-flow strip near /pricing:
+// WhatsApp message → AI replies with your information → payment link
+// or bank transfer/Bre-B → receipt reviewed and payment confirmed.
+// Server component, icons + localized copy in all 4 locales only.
 // ============================================================
 
 const STEPS = [

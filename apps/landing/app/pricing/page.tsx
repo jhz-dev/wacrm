@@ -44,6 +44,7 @@ const FAQ_ITEMS = [
   { id: 'q5', question: 'pricing.faq.q5', answer: 'pricing.faq.a5', open: false },
   { id: 'q6', question: 'pricing.faq.q6', answer: 'pricing.faq.a6', open: true },
   { id: 'q7', question: 'pricing.faq.q7', answer: 'pricing.faq.a7', open: false },
+  { id: 'q8', question: 'pricing.faq.q8', answer: 'pricing.faq.a8', open: false },
 ] as const;
 
 export async function generateMetadata(): Promise<Metadata> {

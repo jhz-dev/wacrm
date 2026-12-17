@@ -117,10 +117,73 @@ describe('páginas legales públicas', () => {
     expect(body).toContain('no automatic charge');
     expect(body).toContain('15 days on Starter and 20 days on Pro and Business');
     expect(body).toContain('renew every year until you cancel');
+    expect(body).toContain('its own Wompi account (payment link)');
+    expect(body).toContain('bank transfer or Bre-B');
+    expect(body).toContain('reviews the receipt and confirms the payment');
+    expect(body).toContain('does not hold these funds');
+    expect(body).toContain(
+      'responsible for its account, its details and for verifying each payment',
+    );
     expect(html).toContain('article 476, numeral 21');
     expect(html).toContain('VAT does not apply');
     expect(html).toContain('11 months plus the 12th month free');
     expect(html).toContain('no automatic charge');
+  });
+
+  it('los términos describen cobros con Wompi o transferencia/Bre-B y revisión humana en los 4 idiomas', () => {
+    const locales = ['es', 'en', 'pt', 'ko'] as const;
+    const expected = {
+      es: {
+        receipt: 'comprobante',
+        review: 'revisa el comprobante y confirma el pago',
+        custody: 'no retiene esos fondos',
+        responsible: 'responsable de su cuenta',
+      },
+      en: {
+        receipt: 'receipt',
+        review: 'reviews the receipt and confirms the payment',
+        custody: 'does not hold these funds',
+        responsible: 'responsible for its account',
+      },
+      pt: {
+        receipt: 'comprovante',
+        review: 'revisa o comprovante e confirma o pagamento',
+        custody: 'não retém esses fundos',
+        responsible: 'responsável por sua conta',
+      },
+      ko: {
+        receipt: '입금 증빙',
+        review: '입금 증빙을 검토하고 결제를 확정합니다',
+        custody: '보관하지 않으며',
+        responsible: '책임이 있습니다',
+      },
+    } as const;
+    for (const locale of locales) {
+      const catalogue = JSON.parse(
+        readFileSync(
+          join(process.cwd(), 'messages', `${locale}.json`),
+          'utf8',
+        ),
+      ) as {
+        Legal: { terms: { intro: string; sections: { payments: { body: string } } } };
+      };
+      const body = catalogue.Legal.terms.sections.payments.body;
+      expect(catalogue.Legal.terms.intro, `${locale} terms intro`).toContain(
+        'Wompi',
+      );
+      expect(catalogue.Legal.terms.intro, `${locale} terms intro`).toContain(
+        'Bre-B',
+      );
+      expect(body, `${locale} terms payments`).toContain('Wompi');
+      expect(body, `${locale} terms payments`).toContain('Bre-B');
+      expect(body, `${locale} terms payments`).toContain('WhatsApp');
+      expect(body, `${locale} terms payments`).toContain(expected[locale].receipt);
+      expect(body, `${locale} terms payments`).toContain(expected[locale].review);
+      expect(body, `${locale} terms payments`).toContain(expected[locale].custody);
+      expect(body, `${locale} terms payments`).toContain(
+        expected[locale].responsible,
+      );
+    }
   });
 
   it('renderiza la página de eliminación de datos con el correo y Meta', async () => {

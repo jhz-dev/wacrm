@@ -74,12 +74,15 @@ describe('/pricing (pública)', () => {
     expect(html).toContain(pricing.comparisonTitle);
     expect(html).toContain('<table');
     expect(html).toContain(pricing.faq.title);
-    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'] as const) {
+    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
-    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'] as const) {
+    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
+    expect(pricing.flow.step3).toMatch(/Bre-B/);
+    expect(pricing.flow.step4).not.toMatch(/wompi/i);
+    expect(pricing.faq.a8).toMatch(/Bre-B/);
     expect(html).toContain('$990.000');
     expect(html).toContain('$1.650.000');
     expect(html).toContain('$2.739.000');
@@ -89,7 +92,7 @@ describe('/pricing (pública)', () => {
 
   it('abre q2 y q6 por defecto, numera los anchors faq-qN y enlaza términos/contacto', async () => {
     const html = renderToStaticMarkup(await PricingPage());
-    for (let i = 1; i <= 7; i++) {
+    for (let i = 1; i <= 8; i++) {
       expect(html).toContain(`id="faq-q${i}"`);
     }
     expect(html).toMatch(/<details[^>]*id="faq-q2"[^>]*open/);
@@ -99,6 +102,7 @@ describe('/pricing (pública)', () => {
     expect(html).not.toMatch(/<details[^>]*id="faq-q4"[^>]*open/);
     expect(html).not.toMatch(/<details[^>]*id="faq-q5"[^>]*open/);
     expect(html).not.toMatch(/<details[^>]*id="faq-q7"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q8"[^>]*open/);
     expect(html).toContain(pricing.faq.q7);
     expect(html).toContain(pricing.faq.a7);
     expect(html).toContain(pricing.faq.a2);
