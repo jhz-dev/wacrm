@@ -17,6 +17,8 @@ import {
   StickyNote,
   Plus,
   X,
+  MessageCircle,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
-import { contactHandle } from "@/lib/whatsapp/wa-identity";
+import {
+  buildWhatsAppContactUrl,
+  contactHandle,
+} from "@/lib/whatsapp/wa-identity";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
 import { CollectionsPanel } from "@/components/inbox/collections-panel";
 import { SchedulingPanel } from "@/components/inbox/scheduling-panel";
@@ -176,6 +181,7 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
 
   const displayName = contact.name || contactHandle(contact);
   const initials = displayName.charAt(0).toUpperCase();
+  const whatsappUrl = buildWhatsAppContactUrl(contact);
 
   return (
     <div className="flex h-full w-70 flex-col border-l border-border bg-card">
@@ -219,6 +225,29 @@ export function ContactSidebar({ contact, conversationId = null }: ContactSideba
                 <Copy className="h-3 w-3 text-muted-foreground" />
               )}
             </button>
+
+            {whatsappUrl && (
+              <div>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="flex-1 text-left">
+                    {tSidebar("openWhatsApp")}
+                  </span>
+                  <ExternalLink
+                    className="h-3 w-3 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </a>
+                <p className="px-3 pb-1 text-[11px] leading-snug text-muted-foreground">
+                  {tSidebar("openWhatsAppHint")}
+                </p>
+              </div>
+            )}
 
             {contact.email && (
               <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground">

@@ -781,7 +781,9 @@
       "removeTag": "Remover {tag}",
       "tagUpdateFailed": "Não foi possível atualizar as tags do contato.",
       "noDeals": "Sem negócios",
-      "addNotePlaceholder": "Adicionar uma nota..."
+      "addNotePlaceholder": "Adicionar uma nota...",
+      "openWhatsApp": "Abrir no WhatsApp",
+      "openWhatsAppHint": "Abre o WhatsApp fora do Chatteo: a mensagem não fica salva no CRM nem conta para sua cota ou IA."
     },
     "aiBanner": {
       "pausedTitle": "O assistente de IA está pausado aqui",

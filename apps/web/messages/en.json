@@ -781,7 +781,9 @@
       "removeTag": "Remove {tag}",
       "tagUpdateFailed": "Could not update contact tags.",
       "noDeals": "No deals",
-      "addNotePlaceholder": "Add a note..."
+      "addNotePlaceholder": "Add a note...",
+      "openWhatsApp": "Open in WhatsApp",
+      "openWhatsAppHint": "Opens WhatsApp outside Chatteo: the message is not saved in the CRM and does not count toward your quota or AI."
     },
     "aiBanner": {
       "pausedTitle": "AI assistant is paused here",
