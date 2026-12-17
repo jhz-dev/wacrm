@@ -125,7 +125,7 @@ describe('subconjunto de mensajes del landing', () => {
         'aiReplies',
         'trial',
       ].map((row) => `Marketing.pricing.rows.${row}`),
-      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].flatMap((n) => [
+      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8'].flatMap((n) => [
         `Marketing.pricing.faq.${n}`,
         `Marketing.pricing.faq.a${n.slice(1)}`,
       ]),
@@ -210,6 +210,74 @@ describe('subconjunto de mensajes del landing', () => {
         expect(value, `${locale} ${key} debe mencionar 15`).toContain('15');
         expect(value, `${locale} ${key} debe mencionar 20`).toContain('20');
       }
+    }
+  });
+
+  it('explica cobros con link Wompi o transferencia/Bre-B y revisión humana en los 4 idiomas', () => {
+    const breBKeys = [
+      'Marketing.meta.landingDescription',
+      'Marketing.hero.mockLabel',
+      'Marketing.hero.mockMsg2',
+      'Marketing.hero.mockPayTitle',
+      'Marketing.valueProps.collections.description',
+      'Marketing.howItWorks.step3Description',
+      'Marketing.pricing.flow.step3',
+      'Marketing.pricing.faq.a8',
+      'Legal.terms.sections.payments.body',
+    ];
+    const receiptWord = {
+      en: 'receipt',
+      es: 'comprobante',
+      pt: 'comprovante',
+      ko: '증빙',
+    } as const;
+    const noFundsCustody = {
+      en: 'does not hold these funds',
+      es: 'no retiene esos fondos',
+      pt: 'não retém esses fundos',
+      ko: '보관하지 않으며',
+    } as const;
+    const responsible = {
+      en: 'responsible for its account',
+      es: 'responsable de su cuenta',
+      pt: 'responsável por sua conta',
+      ko: '책임이 있습니다',
+    } as const;
+
+    for (const locale of LOCALES) {
+      const leaves = loadLeaves(locale);
+      for (const key of breBKeys) {
+        const value = leaves.get(key) ?? '';
+        expect(value, `${locale} ${key} debe mencionar Bre-B`).toContain(
+          'Bre-B',
+        );
+      }
+      expect(
+        leaves.get('Marketing.pricing.faq.a8'),
+        `${locale} faq.a8 debe mencionar Wompi`,
+      ).toContain('Wompi');
+      expect(
+        leaves.get('Marketing.pricing.flow.step4'),
+        `${locale} flow.step4 no debe prometer confirmación automática de Wompi`,
+      ).not.toMatch(/wompi/i);
+
+      const terms = leaves.get('Legal.terms.sections.payments.body') ?? '';
+      expect(terms, `${locale} terms debe mencionar Wompi`).toContain('Wompi');
+      expect(terms, `${locale} terms debe mencionar WhatsApp`).toContain(
+        'WhatsApp',
+      );
+      expect(
+        terms.toLowerCase(),
+        `${locale} terms debe mencionar el comprobante`,
+      ).toContain(receiptWord[locale]);
+      expect(
+        terms,
+        `${locale} terms debe aclarar que Chatteo no retiene fondos`,
+      ).toContain(noFundsCustody[locale]);
+      expect(
+        terms,
+        `${locale} terms debe responsabilizar al negocio de su cuenta`,
+      ).toContain(responsible[locale]);
     }
   });
 

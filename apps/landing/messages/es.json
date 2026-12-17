@@ -2,7 +2,7 @@
   "Marketing": {
     "meta": {
       "landingTitle": "Chatteo — Del primer mensaje al dinero en tu bolsillo",
-      "landingDescription": "Chatteo es el CRM y la plataforma de cobranza por WhatsApp para negocios en Colombia: IA que responde, links de pago en el chat y todo en pesos colombianos.",
+      "landingDescription": "Chatteo es el CRM y la plataforma de cobranza por WhatsApp para negocios en Colombia: IA que responde, link de pago Wompi o transferencia/Bre-B con comprobante revisado y todo en pesos colombianos.",
       "pricingTitle": "Precios en COP — Chatteo",
       "pricingDescription": "Precios claros en COP, mensuales o anuales con 1 mes gratis. IVA no aplica. Empieza tu prueba gratis, sin tarjeta de crédito."
     },
@@ -19,21 +19,21 @@
     },
     "hero": {
       "title": "Del primer mensaje al dinero en tu bolsillo, sin salir de WhatsApp",
-      "subtitle": "Chatteo convierte tus chats en un negocio ordenado: la IA responde, la cobranza corre por WhatsApp y todo está en pesos colombianos. Todo en el mismo lugar.",
+      "subtitle": "Chatteo convierte tus chats en un negocio ordenado: la IA responde, la cobranza corre por WhatsApp con link de pago o transferencia/Bre-B y todo está en pesos colombianos. Todo en el mismo lugar.",
       "ctaPrimary": "Prueba gratis de 15 a 20 días",
       "ctaSecondary": "Ver precios",
       "noCard": "Sin tarjeta de crédito. Cancela cuando quieras.",
-      "mockLabel": "Ejemplo de una conversación de venta con IA y link de pago",
+      "mockLabel": "Ejemplo de una conversación de venta con IA, link de pago o transferencia/Bre-B",
       "mockContact": "Luisa · Pastelería La Espiga",
       "mockCaption": "Ejemplo ilustrativo de una conversación con Chatteo.",
       "mockStatus": "en línea",
       "mockSender": "IA de Chatteo",
       "mockMsg1": "Hola, ¿cuánto vale la torta de chocolate?",
-      "mockMsg2": "¡Hola! La torta de chocolate vale $45.000 y la tenemos disponible hoy. Acá mismo te dejo el link de pago.",
-      "mockPayTitle": "Link de pago",
+      "mockMsg2": "¡Hola! La torta de chocolate vale $45.000 y la tenemos disponible hoy. Puedes pagar con el link de pago o por transferencia/Bre-B.",
+      "mockPayTitle": "Link de pago o transferencia/Bre-B",
       "mockPayAmount": "$45.000",
-      "mockMsg3": "¡Listo, ya pagué!",
-      "mockConfirmed": "Pago confirmado"
+      "mockMsg3": "¡Listo, ya pagué! Te envío el comprobante.",
+      "mockConfirmed": "Pago confirmado tras revisión"
     },
     "valueProps": {
       "title": "Todo tu negocio en un solo lugar",
@@ -43,7 +43,7 @@
       },
       "collections": {
         "title": "Cobranza por WhatsApp",
-        "description": "Envía links de pago y recordatorios automáticos, y sabe quién pagó sin salir del chat. Menos excusas, más pagos a tiempo."
+        "description": "Envía link de pago o datos de transferencia/Bre-B con recordatorios automáticos, recibe el comprobante por WhatsApp y revisa y confirma cada pago. Menos excusas, más pagos a tiempo."
       },
       "cop": {
         "title": "Pensado en pesos colombianos",
@@ -107,7 +107,9 @@
         "footerNote": "¿Dudas sobre cobros o facturación?",
         "contactEmail": "jonathan.udem@gmail.com",
         "q7": "¿Los precios incluyen IVA?",
-        "a7": "No. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano, por lo que los precios en COP no incluyen ni cobran IVA. Si la normativa cambia, actualizaremos esta información y los términos del servicio."
+        "a7": "No. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano, por lo que los precios en COP no incluyen ni cobran IVA. Si la normativa cambia, actualizaremos esta información y los términos del servicio.",
+        "q8": "¿Cómo cobra mi negocio a sus clientes?",
+        "a8": "Con la cobranza por WhatsApp puedes enviar un link de pago con tu propia cuenta de Wompi o los datos de transferencia bancaria o Bre-B. Tu cliente responde por el mismo chat con el comprobante, y tu equipo lo revisa y confirma el pago. Chatteo no retiene los fondos."
       },
       "featured": "Más popular",
       "freePrice": "Gratis",
@@ -126,7 +128,7 @@
       "comparisonRegionLabel": "Comparación de planes",
       "planColumnLabel": "Plan",
       "scrollHint": "Desliza para comparar →",
-      "reassurance": "Sin tarjeta de crédito en la prueba · Cancela cuando quieras · Pagos seguros con Wompi en COP",
+      "reassurance": "Sin tarjeta de crédito en la prueba · Cancela cuando quieras · Pagos seguros de tu suscripción en COP",
       "taxNote": "Precios en COP · IVA no aplica (servicio excluido de IVA)",
       "aiConversationHelp": "¿Qué es una conversación con IA?",
       "seatsIncluded": "{included} usuarios incluidos",
@@ -146,8 +148,8 @@
         "title": "Así funciona en tu WhatsApp",
         "step1": "Mensaje de WhatsApp",
         "step2": "La IA responde con tu información",
-        "step3": "Link de pago en el chat",
-        "step4": "Wompi confirma el pago"
+        "step3": "Link de pago o transferencia/Bre-B",
+        "step4": "Revisas el comprobante y confirmas el pago"
       }
     },
     "modules": {
@@ -171,7 +173,7 @@
       "step2Title": "La IA responde por ti",
       "step2Description": "Cada conversación queda registrada con su contacto y su negocio, con seguimiento automático.",
       "step3Title": "Cobra en el mismo chat",
-      "step3Description": "Envía links de pago y recordatorios automáticos, y sabe quién pagó sin salir de la conversación."
+      "step3Description": "Envía link de pago o datos de transferencia/Bre-B, recibe el comprobante por WhatsApp y revisa y confirma cada pago sin salir de la conversación."
     },
     "notFound": {
       "title": "Esta página no existe",
@@ -206,7 +208,7 @@
             "account": "Datos de la cuenta: nombre, correo electrónico e información de inicio de sesión de las personas que usan Chatteo.",
             "business": "Datos del negocio: nombre, configuración, planes, contactos, pipeline y contenidos que el negocio crea o carga en la plataforma.",
             "whatsapp": "Mensajes y medios de WhatsApp: los mensajes, archivos y metadatos que las personas clientes del negocio envían o reciben a través del número conectado, tratados para operar el inbox, las automatizaciones y las respuestas con IA.",
-            "payments": "Datos de pago: la información necesaria para gestionar suscripciones y cobros se procesa a través de Wompi. Chatteo no almacena los datos completos de tu tarjeta.",
+            "payments": "Datos de pago: la información necesaria para gestionar suscripciones se procesa a través de Wompi; los comprobantes de transferencia que el negocio recibe por WhatsApp se procesan para extraer los datos del pago. Chatteo no almacena los datos completos de tu tarjeta.",
             "logs": "Registros de uso y seguridad: datos técnicos como dirección IP, tipo de dispositivo, eventos de la aplicación y registros de errores, usados para operar y proteger el servicio."
           }
         },
@@ -227,7 +229,7 @@
             "render": "Render: alojamiento e infraestructura de cómputo de la landing y la aplicación.",
             "cloudflare": "Cloudflare: DNS, red de entrega de contenido (CDN), reenvío de correo y protección de seguridad y anti-abuso para el sitio y el servicio.",
             "resend": "Resend: envío de correos transaccionales.",
-            "wompi": "Wompi: procesamiento de pagos en pesos colombianos. El negocio puede conectar además su propia cuenta de Wompi.",
+            "wompi": "Wompi: procesamiento de pagos en pesos colombianos para las suscripciones de Chatteo y los links de pago del negocio. El negocio también puede configurar cuentas bancarias para transferencia/Bre-B.",
             "meta": "Meta / WhatsApp: canal de mensajería mediante la WhatsApp Cloud API. El negocio conecta su propia cuenta de WhatsApp Business (WABA) y número.",
             "ai": "Clave propia de proveedor (BYOK, modo avanzado opcional): si el titular de la cuenta configura su propia clave de API, las solicitudes se envían directamente al proveedor que elija bajo su propia cuenta y acuerdo, en lugar de usar los proveedores de IA incluidos. Chatteo no usa claves de plataforma como respaldo en este modo.",
             "openrouter": "OpenRouter: puerta de enlace principal de inferencia de IA para respuestas de chat, comprensión de imágenes, transcripción de audio (modelos Whisper) y, opcionalmente, embeddings. Recibe los mensajes, el conocimiento del negocio y los medios necesarios para cada tarea, y puede enrutar solicitudes a sus propios subproveedores de IA. Opera desde Estados Unidos, por lo que los datos pueden procesarse fuera de Colombia.",
@@ -265,7 +267,7 @@
         "description": "Condiciones de uso de Chatteo, el CRM y la plataforma de cobranza por WhatsApp para negocios en Colombia."
       },
       "title": "Términos del Servicio",
-      "intro": "Estos términos regulan el uso de Chatteo, un CRM para WhatsApp que incluye inbox compartido, contactos, pipeline, respuestas con IA y cobros con Wompi. Al crear una cuenta o usar el servicio aceptas estas condiciones.",
+      "intro": "Estos términos regulan el uso de Chatteo, un CRM para WhatsApp que incluye inbox compartido, contactos, pipeline, respuestas con IA y cobros con Wompi o transferencia/Bre-B. Al crear una cuenta o usar el servicio aceptas estas condiciones.",
       "sections": {
         "service": {
           "title": "El servicio",
@@ -287,7 +289,7 @@
         },
         "payments": {
           "title": "Pagos, suscripciones y trial",
-          "body": "Los planes y precios se publican en /pricing y se cobran en pesos colombianos (COP) mediante Wompi. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano; los precios están en COP y el IVA no aplica. Si la normativa cambia, actualizaremos esta información y los términos aplicables. El plan Free es gratis para siempre. Los planes pagos incluyen una prueba gratuita sin tarjeta de crédito de 15 días en Starter y 20 días en Pro y Business; al terminar la prueba no se hace ningún cobro automático y debes activar un plan pago para continuar. Los planes mensuales se renuevan cada mes. Los planes anuales cobran hoy el total anual por 12 meses (11 meses y el 12.º mes gratis) y se renuevan cada año hasta que canceles; en Business, el asiento adicional tiene su propio precio mensual o anual (también con 1 mes gratis en la opción anual). Puedes cancelar cuando quieras: la cancelación evita las renovaciones siguientes y el acceso se mantiene hasta el final del periodo ya pagado. Los cobros que el negocio haga a sus propios clientes usan la cuenta de Wompi que el negocio conecte y son responsabilidad del negocio."
+          "body": "Los planes y precios se publican en /pricing y se cobran en pesos colombianos (COP) mediante Wompi. Chatteo es un servicio de computación en la nube (SaaS) excluido de IVA según el artículo 476, numeral 21, del Estatuto Tributario colombiano; los precios están en COP y el IVA no aplica. Si la normativa cambia, actualizaremos esta información y los términos aplicables. El plan Free es gratis para siempre. Los planes pagos incluyen una prueba gratuita sin tarjeta de crédito de 15 días en Starter y 20 días en Pro y Business; al terminar la prueba no se hace ningún cobro automático y debes activar un plan pago para continuar. Los planes mensuales se renuevan cada mes. Los planes anuales cobran hoy el total anual por 12 meses (11 meses y el 12.º mes gratis) y se renuevan cada año hasta que canceles; en Business, el asiento adicional tiene su propio precio mensual o anual (también con 1 mes gratis en la opción anual). Puedes cancelar cuando quieras: la cancelación evita las renovaciones siguientes y el acceso se mantiene hasta el final del periodo ya pagado. Los cobros que el negocio haga a sus propios clientes pueden hacerse con su propia cuenta de Wompi (link de pago) o por transferencia bancaria o Bre-B con los datos que configure; Chatteo envía las instrucciones por WhatsApp y el negocio revisa el comprobante y confirma el pago. Chatteo no retiene esos fondos y el negocio es responsable de su cuenta, sus datos y de verificar cada pago."
         },
         "cancellation": {
           "title": "Cancelación",
@@ -340,7 +342,7 @@
           "items": {
             "account": "Los datos de tu cuenta y de los miembros que hayas creado.",
             "business": "Los datos del negocio: contactos, inbox, conversaciones, pipeline, automatizaciones y archivos asociados.",
-            "integrations": "Las credenciales y configuraciones conectadas, como el número de WhatsApp, la cuenta de Wompi y la configuración de IA.",
+            "integrations": "Las credenciales y configuraciones conectadas, como el número de WhatsApp, la cuenta de Wompi, las cuentas bancarias y la configuración de IA.",
             "exceptions": "Podemos conservar por un tiempo los registros que exija la ley (por ejemplo, facturación) o que sean necesarios para resolver disputas o prevenir fraude."
           }
         },
