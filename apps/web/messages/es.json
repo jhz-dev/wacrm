@@ -562,6 +562,7 @@
     "composer": {
       "draftHint": "Toca ✨ para redactar una respuesta con IA; puedes editarla antes de enviarla",
       "sessionExpiredHint": "Meta solo permite responder con texto libre dentro de las 24 horas posteriores al último mensaje del cliente. Pasado ese plazo, la sesión expira: usá una plantilla aprobada para retomar el contacto.",
+      "sessionExpiredAction": "Enviar plantilla",
       "templates": "Plantillas",
       "readOnlyPlaceholder": "Solo lectura: los observadores pueden navegar, pero no responder",
       "sessionExpiredPlaceholder": "Sesión de 24 h expirada - usa una plantilla",

@@ -562,6 +562,7 @@
     "composer": {
       "draftHint": "Toque em ✨ para redigir uma resposta com IA — você pode editá-la antes de enviar",
       "sessionExpiredHint": "A Meta só permite respostas de texto livre em até 24 horas após a última mensagem do cliente. Depois desse prazo, a sessão expira: use um modelo aprovado para retomar o contato.",
+      "sessionExpiredAction": "Enviar modelo",
       "templates": "Modelos",
       "readOnlyPlaceholder": "Somente leitura — visualizadores podem navegar, mas não responder",
       "sessionExpiredPlaceholder": "Sessão de 24 h expirada - use um modelo",

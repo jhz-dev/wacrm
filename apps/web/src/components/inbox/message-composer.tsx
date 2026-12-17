@@ -22,6 +22,7 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -569,19 +570,24 @@ export function MessageComposer({
         </div>
       )}
       {sessionExpired && (
-        <div className="mb-2 flex items-center justify-between rounded-lg bg-amber-500/10 px-3 py-2">
-          <p className="text-xs text-amber-400">
-            {t("sessionExpiredHint")}
-          </p>
+        <div className="mb-2 flex flex-col gap-2.5 rounded-xl border border-status-warning/25 bg-status-warning/10 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2">
+            <Clock
+              className="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
+              aria-hidden="true"
+            />
+            <p className="text-xs leading-relaxed text-foreground">
+              {t("sessionExpiredHint")}
+            </p>
+          </div>
           <Button
-            variant="ghost"
             size="sm"
-            className="h-7 text-xs text-amber-400 hover:text-amber-300"
+            className="shrink-0 self-start bg-status-warning font-semibold text-background hover:bg-status-warning/90 sm:self-auto"
             disabled={quotaDisabled}
             onClick={onOpenTemplates}
           >
-            <LayoutTemplate className="mr-1 h-3 w-3" />
-            {t("templates")}
+            <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("sessionExpiredAction")}
           </Button>
         </div>
       )}

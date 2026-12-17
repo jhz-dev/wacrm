@@ -562,6 +562,7 @@
     "composer": {
       "draftHint": "Tap the ✨ to draft a reply with AI — you can edit it before sending",
       "sessionExpiredHint": "Meta only allows free-form replies within 24 hours of the customer's last message. After that, the session expires: use an approved template to re-engage.",
+      "sessionExpiredAction": "Send template",
       "templates": "Templates",
       "readOnlyPlaceholder": "Read-only — viewers can browse but not reply",
       "sessionExpiredPlaceholder": "24 h session expired - use a template",
