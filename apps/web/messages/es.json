@@ -2152,6 +2152,11 @@
         "Marketing": "Marketing",
         "Utility": "Utilidad",
         "Authentication": "Autenticación"
+      },
+      "suggested": {
+        "title": "Plantillas sugeridas",
+        "description": "Plantillas listas para enviar a Meta. Elige las que quieras crear; Meta las revisa antes de que puedas usarlas.",
+        "adminsOnly": "Solo los administradores de la cuenta pueden crear plantillas en Meta."
       }
     },
     "roles": {

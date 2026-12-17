@@ -2152,6 +2152,11 @@
         "Marketing": "Marketing",
         "Utility": "Utilidade",
         "Authentication": "Autenticação"
+      },
+      "suggested": {
+        "title": "Modelos sugeridos",
+        "description": "Modelos prontos para enviar à Meta. Escolha os que quiser criar; a Meta os revisa antes de que você possa usá-los.",
+        "adminsOnly": "Somente administradores da conta podem criar modelos na Meta."
       }
     },
     "roles": {

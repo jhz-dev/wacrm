@@ -34,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
+import { SuggestedTemplatesPanel } from './suggested-templates';
 import {
   Dialog,
   DialogContent,
@@ -210,6 +211,14 @@ export function TemplateManager() {
       toast.error(t('toastLoadFailed'));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function refreshTemplatesSilently(acctId: string) {
+    try {
+      setTemplates(await fetchAccountTemplates(supabase, acctId));
+    } catch (err) {
+      console.error('Failed to refresh templates:', err);
     }
   }
 
@@ -541,6 +550,12 @@ export function TemplateManager() {
             </Button>
           </div>
         }
+      />
+
+      <SuggestedTemplatesPanel
+        onTemplatesChanged={() => {
+          if (accountId) void refreshTemplatesSilently(accountId);
+        }}
       />
 
       {templates.length === 0 ? (
