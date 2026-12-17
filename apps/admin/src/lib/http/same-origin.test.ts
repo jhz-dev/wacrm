@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { isSameOriginRequest, normalizeOrigin } from './same-origin';
+import {
+  isSameOriginRequest,
+  normalizeOrigin,
+  requestPublicOrigin,
+} from './same-origin';
 
 function requestWithHeaders(
   url: string,
@@ -86,5 +90,40 @@ describe('same-origin CSRF helper', () => {
       }
     );
     expect(isSameOriginRequest(req)).toBe(false);
+  });
+
+  it('resolves the public origin from canonical env, then proxy headers, not the internal bind URL', () => {
+    const internal = new Request(
+      'http://0.0.0.0:10000/api/auth/logout',
+      {
+        method: 'POST',
+        headers: {
+          host: '0.0.0.0:10000',
+          'x-forwarded-host': 'admin.chatteo.co',
+          'x-forwarded-proto': 'https',
+        },
+      }
+    );
+    expect(requestPublicOrigin(internal)).toBe('https://admin.chatteo.co');
+    expect(
+      requestPublicOrigin(internal, {
+        canonicalOrigin: 'https://admin.chatteo.co/',
+      })
+    ).toBe('https://admin.chatteo.co');
+    expect(
+      isSameOriginRequest(internal, {
+        allowedOrigins: ['https://admin.chatteo.co'],
+      })
+    ).toBe(false);
+    const withOrigin = requestWithHeaders(
+      'http://0.0.0.0:10000/api/flags/update',
+      {
+        host: '0.0.0.0:10000',
+        'x-forwarded-host': 'admin.chatteo.co',
+        'x-forwarded-proto': 'https',
+        origin: 'https://admin.chatteo.co',
+      }
+    );
+    expect(isSameOriginRequest(withOrigin)).toBe(true);
   });
 });

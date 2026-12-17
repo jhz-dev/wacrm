@@ -109,6 +109,26 @@ describe('runAdminFormAction', () => {
     expect(execute).toHaveBeenCalledWith(ACTOR, expect.any(FormData));
   });
 
+  it('redirects using the forwarded public origin behind the Render proxy', async () => {
+    const res = await runAdminFormAction(
+      makeRequest('http://0.0.0.0:10000/api/flags/update', {
+        host: '0.0.0.0:10000',
+        'x-forwarded-host': 'admin.chatteo.co',
+        'x-forwarded-proto': 'https',
+        origin: 'https://admin.chatteo.co',
+      }),
+      {
+        path: '/flags',
+        authorize: () => true,
+        execute,
+      }
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.chatteo.co/flags?notice=flag_updated'
+    );
+  });
+
   it('redirects 303 with error codes for failed outcomes and invalid forms', async () => {
     execute.mockResolvedValue({ ok: false, error: 'last_superadmin' });
     let res = await runAdminFormAction(

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { isSameOriginRequest } from '@/lib/http/same-origin';
+import { isSameOriginRequest, requestPublicOrigin } from '@/lib/http/same-origin';
 import { createClient } from '@/lib/supabase/server';
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -27,5 +27,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  return NextResponse.redirect(new URL('/login', request.url), 303);
+  const origin = requestPublicOrigin(request, {
+    canonicalOrigin: process.env.NEXT_PUBLIC_ADMIN_URL,
+  });
+  return NextResponse.redirect(new URL('/login', origin), 303);
 }
