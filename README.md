@@ -124,7 +124,9 @@ The UI ships in English, Korean, Brazilian Portuguese and Spanish — set
 
 For the full local stack (Supabase CLI + Docker, landing, QA mocks) see
 [docs/local-development.md](./docs/local-development.md). Monorepo layout and commands:
-[docs/monorepo.md](./docs/monorepo.md). Prefer containers?
+[docs/monorepo.md](./docs/monorepo.md). The internal platform admin console
+(`apps/admin`, feature flags/admins/audit) is documented in
+[docs/admin-app.md](./docs/admin-app.md). Prefer containers?
 See [docs/docker.md](./docs/docker.md) for the Dockerfile + Docker Compose setup.
 
 ## 🚀 Deploy on Hostinger (recommended)

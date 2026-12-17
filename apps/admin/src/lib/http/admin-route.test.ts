@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MutationOutcome } from '@/lib/admin/types';
+
+vi.mock('@/lib/auth/guard', () => ({
+  getAdminAuth: vi.fn(),
+}));
+
+import { getAdminAuth } from '@/lib/auth/guard';
+import { runAdminFormAction } from './admin-route';
+
+const ACTOR = {
+  userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  email: 'admin@example.com',
+  role: 'superadmin' as const,
+};
+
+function makeRequest(
+  url = 'https://admin.test/api/flags/update',
+  headers: Record<string, string> = { origin: 'https://admin.test' },
+  body = 'a=1'
+): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...headers,
+    },
+    body,
+  });
+}
+
+const execute = vi.fn<() => Promise<MutationOutcome>>();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getAdminAuth).mockResolvedValue({ status: 'ok', admin: ACTOR });
+  execute.mockResolvedValue({ ok: true, notice: 'flag_updated' });
+});
+
+describe('runAdminFormAction', () => {
+  it('rejects cross-origin and missing-origin requests before auth', async () => {
+    const cross = await runAdminFormAction(
+      makeRequest('https://admin.test/api/x', {
+        origin: 'https://evil.example',
+      }),
+      { path: '/flags', authorize: () => true, execute }
+    );
+    expect(cross.status).toBe(403);
+    expect(await cross.json()).toEqual({ error: 'forbidden_origin' });
+    expect(getAdminAuth).not.toHaveBeenCalled();
+
+    const missing = await runAdminFormAction(
+      new Request('https://admin.test/api/x', { method: 'POST', body: 'a=1' }),
+      { path: '/flags', authorize: () => true, execute }
+    );
+    expect(missing.status).toBe(403);
+  });
+
+  it('maps auth states to 401/403/503 JSON', async () => {
+    vi.mocked(getAdminAuth).mockResolvedValue({ status: 'unauthenticated' });
+    let res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'unauthenticated' });
+
+    vi.mocked(getAdminAuth).mockResolvedValue({ status: 'not_admin' });
+    res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'not_admin' });
+
+    vi.mocked(getAdminAuth).mockResolvedValue({ status: 'error' });
+    res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'unavailable' });
+  });
+
+  it('enforces the route authorize callback', async () => {
+    const res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => false,
+      execute,
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden' });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('redirects 303 with the notice code after a successful mutation', async () => {
+    const res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags?notice=flag_updated'
+    );
+    expect(execute).toHaveBeenCalledWith(ACTOR, expect.any(FormData));
+  });
+
+  it('redirects 303 with error codes for failed outcomes and invalid forms', async () => {
+    execute.mockResolvedValue({ ok: false, error: 'last_superadmin' });
+    let res = await runAdminFormAction(
+      makeRequest('https://admin.test/api/admins/remove'),
+      {
+        path: '/admins',
+        authorize: () => true,
+        execute,
+      }
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/admins?error=last_superadmin'
+    );
+
+    const invalidForm = new Request('https://admin.test/api/flags/update', {
+      method: 'POST',
+      headers: {
+        origin: 'https://admin.test',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    });
+    res = await runAdminFormAction(invalidForm, {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags?error=invalid_form'
+    );
+  });
+
+  it('catches unexpected errors, logs only the error name and redirects safely', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    execute.mockRejectedValue(new Error('secret detail'));
+    const res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags?error=unexpected'
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[admin-route] action failed',
+      JSON.stringify({ path: '/flags', code: 'Error' })
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('sanitizes unsafe codes before writing the query string', async () => {
+    execute.mockResolvedValue({
+      ok: false,
+      error: '<script>alert(1)</script>',
+    });
+    const res = await runAdminFormAction(makeRequest(), {
+      path: '/flags',
+      authorize: () => true,
+      execute,
+    });
+    expect(res.headers.get('location')).toBe(
+      'https://admin.test/flags?error=unexpected'
+    );
+  });
+
+  it('returns 405 for non-POST requests', async () => {
+    const res = await runAdminFormAction(
+      new Request('https://admin.test/api/x'),
+      {
+        path: '/flags',
+        authorize: () => true,
+        execute,
+      }
+    );
+    expect(res.status).toBe(405);
+  });
+});
