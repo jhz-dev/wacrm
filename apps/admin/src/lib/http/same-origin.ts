@@ -25,6 +25,49 @@ export function normalizeOrigin(
 export interface SameOriginOptions {
   /** Extra origins accepted in addition to the request URL origin. */
   allowedOrigins?: readonly (string | null | undefined)[];
+  /** Canonical public origin (e.g. NEXT_PUBLIC_ADMIN_URL) preferred for redirects. */
+  canonicalOrigin?: string | null;
+}
+
+/**
+ * Resolve the public origin for redirects.
+ *
+ * Behind Render's reverse proxy, `request.url` can be built from the internal
+ * bind address (`http://0.0.0.0:10000`) when HOSTNAME/PORT are set for the
+ * standalone server. The canonical public origin (if configured) wins;
+ * otherwise use the proxy's forwarded host/proto or Host header, falling back
+ * to request.url. The returned value is always a normalized http(s) origin.
+ */
+export function requestPublicOrigin(
+  request: Request,
+  options: SameOriginOptions = {}
+): string {
+  const canonical = normalizeOrigin(options.canonicalOrigin);
+  if (canonical) return canonical;
+
+  const forwardedHost = request.headers
+    .get('x-forwarded-host')
+    ?.split(',')[0]
+    ?.trim();
+  const host = forwardedHost || request.headers.get('host')?.trim() || '';
+  if (/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(host)) {
+    const forwardedProto = request.headers
+      .get('x-forwarded-proto')
+      ?.split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    const fallbackProto = normalizeOrigin(request.url)?.startsWith('http:')
+      ? 'http'
+      : 'https';
+    const proto =
+      forwardedProto === 'http' || forwardedProto === 'https'
+        ? forwardedProto
+        : fallbackProto;
+    const viaHeaders = normalizeOrigin(`${proto}://${host}`);
+    if (viaHeaders) return viaHeaders;
+  }
+
+  return normalizeOrigin(request.url) ?? 'http://localhost:3002';
 }
 
 export function isSameOriginRequest(
@@ -34,7 +77,10 @@ export function isSameOriginRequest(
   const requestOrigin = normalizeOrigin(request.url);
   if (!requestOrigin) return false;
 
-  const allowed = new Set<string>([requestOrigin]);
+  const allowed = new Set<string>([
+    requestOrigin,
+    requestPublicOrigin(request, options),
+  ]);
   for (const candidate of options.allowedOrigins ?? []) {
     const normalized = normalizeOrigin(candidate);
     if (normalized) allowed.add(normalized);

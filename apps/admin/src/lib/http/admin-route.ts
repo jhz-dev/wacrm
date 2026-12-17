@@ -8,7 +8,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminAuth, type AdminIdentity } from '@/lib/auth/guard';
 import type { MutationOutcome } from '@/lib/admin/types';
-import { isSameOriginRequest } from './same-origin';
+import { isSameOriginRequest, requestPublicOrigin } from './same-origin';
 
 export interface AdminFormRouteOptions {
   /** Page to redirect back to (e.g. /flags or /admins). Fixed by the route. */
@@ -28,7 +28,10 @@ function redirectWithCode(
   key: 'notice' | 'error',
   code: string
 ): NextResponse {
-  const url = new URL(path, request.url);
+  const origin = requestPublicOrigin(request, {
+    canonicalOrigin: process.env.NEXT_PUBLIC_ADMIN_URL,
+  });
+  const url = new URL(path, origin);
   url.search = '';
   url.searchParams.set(key, sanitizeCode(code));
   return NextResponse.redirect(url, 303);
