@@ -1,36 +1,27 @@
 /**
- * SignupPage — precios COP del selector de plan (fix F4/S1).
+ * SignupPage — precios COP del selector de plan (fix F4/S1) +
+ * deep-link ?plan=&interval= desde /pricing con resumen del plan.
  *
  * La página sufría un hydration mismatch en CADA carga: los botones de
  * plan renderizaban el precio con `formatCurrency`, que formatea con
  * `Intl.NumberFormat(undefined, …)` — el locale default del runtime.
- * El server (Node, en-US) rendía "COP 90,000" y el browser (es-CO)
- * "$ 90.000": texto distinto → React aborta la hidratación y
- * re-renderiza cliente-side con warning en consola.
- *
  * El fix usa `formatCop` (locale es-CO pineado), igual que la UI
  * pública de /pricing (pricing-tiers.tsx). Este test pinea el markup
- * SSR: si alguien vuelve a un formateador locale-dependiente en esta
- * página, el snapshot estable se rompe acá y no en el browser del
- * usuario.
- *
- * Molde del repo (wizard-body.test.tsx): renderToStaticMarkup +
- * NextIntlClientProvider con messages/es.json importado — el suite
- * pinea `en` (vitest.config), así que este archivo prueba el copy
- * español real contra el catálogo.
+ * SSR y el resumen de plan/ciclo.
  */
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import esMessages from "../../../../messages/es.json";
 
+const nav = vi.hoisted(() => ({ search: "" }));
+
 // useSearchParams necesita el contexto del App Router; fuera de él
-// devolvemos params vacíos (signup sin invitación — el caso que
-// muestra el selector de plan).
+// devolvemos los params de prueba.
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
 // La página construye el cliente Supabase al renderizar; el markup
@@ -48,6 +39,10 @@ function renderSignup(): string {
     </NextIntlClientProvider>,
   );
 }
+
+afterEach(() => {
+  nav.search = "";
+});
 
 describe("SignupPage — selector de plan (F4: hydration-safe)", () => {
   it("renderiza los precios COP con formato es-CO determinista, no el del locale del runtime", () => {
@@ -82,11 +77,60 @@ describe("SignupPage — selector de plan (F4: hydration-safe)", () => {
     expect(html).toContain("15 días de prueba gratis");
     expect(html).toContain("20 días de prueba gratis");
     expect(html).toContain(esMessages.Billing.settings.perMonth);
+    // Precio anual visible en los botones de planes pagos.
+    expect(html).toContain("$990.000/año");
+    expect(html).toContain("$1.650.000/año");
+    expect(html).toContain("$2.739.000/año");
+    // Resumen por defecto: Free.
+    expect(html).toContain(esMessages.SignupPage.summaryFree);
+    expect(html).toContain(esMessages.SignupPage.summaryFreeNote);
     // 4 botones de plan y el preseleccionado es Free (aria-pressed=true).
     expect(html.match(/aria-pressed="(true|false)"/g)).toHaveLength(4);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     const freeIdx = html.indexOf(">Free</span>");
     expect(freeIdx).toBeGreaterThan(-1);
     expect(html.indexOf('aria-pressed="true"')).toBeLessThan(freeIdx);
+  });
+
+  it("preselecciona el plan y ciclo del query y muestra el resumen con trial y nota de IVA", () => {
+    nav.search = "plan=pro&interval=yearly";
+    const html = renderSignup();
+    expect(html).toContain(
+      esMessages.SignupPage.summaryYearly.replace("{plan}", "Pro"),
+    );
+    expect(html).toContain(
+      esMessages.SignupPage.summaryTrialNote.replace("{days}", "20"),
+    );
+    expect(html).toContain(esMessages.Billing.settings.taxNote);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>[\s\S]*?>Pro<\/span>/);
+    expect(html.indexOf('aria-pressed="true"')).toBeGreaterThan(
+      html.indexOf(">Starter</span>"),
+    );
+  });
+
+  it("muestra ciclo mensual cuando el plan pago viene sin interval", () => {
+    nav.search = "plan=business";
+    const html = renderSignup();
+    expect(html).toContain(
+      esMessages.SignupPage.summaryMonthly.replace("{plan}", "Business"),
+    );
+    expect(html).toContain("$2.739.000/año");
+  });
+
+  it("plan o interval inválidos caen a Free / gratis", () => {
+    nav.search = "plan=gold&interval=weekly";
+    const html = renderSignup();
+    expect(html).toContain(esMessages.SignupPage.summaryFree);
+    expect(html).not.toContain(esMessages.SignupPage.summaryMonthly);
+    expect(html).not.toContain(esMessages.SignupPage.summaryYearly);
+  });
+
+  it("con invitación ignora plan/interval y oculta el selector y el resumen", () => {
+    nav.search = "invite=tok_123&plan=business&interval=yearly";
+    const html = renderSignup();
+    expect(html).not.toContain('aria-pressed="true"');
+    expect(html).not.toContain(esMessages.SignupPage.summaryYearly);
+    expect(html).not.toContain(esMessages.SignupPage.summaryFree);
+    expect(html).toContain(esMessages.SignupPage.titleJoin);
   });
 });

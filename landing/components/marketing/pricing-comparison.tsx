@@ -4,21 +4,25 @@ import { Check, X } from 'lucide-react';
 import { MODULE_IDS } from '@/lib/billing/types';
 import {
   COMPARISON_LIMIT_ROWS,
+  COMPARISON_PRICING_ROWS,
+  comparisonPricingRowMessage,
   comparisonRowMessage,
   localizePricingValues,
 } from '@/lib/marketing/pricing-format';
 import type { PricingTier } from '@/lib/marketing/pricing';
 
 // ============================================================
-// Tabla comparativa semántica de /pricing: límites (usuarios del
-// equipo, conversaciones de WhatsApp/mes, conversaciones con IA/mes,
-// respuestas por conversación, trial) y módulos incluidos por tier.
+// Tabla comparativa semántica de /pricing: precios (mensual, anual,
+// ahorro y asiento adicional), límites (usuarios del equipo,
+// conversaciones de WhatsApp/mes, conversaciones con IA/mes,
+// respuestas por chat, prueba) y módulos incluidos por tier.
 //
-// Accesibilidad: table con caption sr-only, th scope=col para planes,
-// th scope=row para cada límite/módulo, th scope=rowgroup para el
-// grupo de módulos, y texto visible o sr-only junto a Check/X
-// (íconos aria-hidden). En móvil el wrapper overflow-x-auto + min-w
-// contiene el scroll sin romper el viewport.
+// Accesibilidad: table con caption sr-only, th scope=col para planes
+// (con label sr-only en la esquina), th scope=row para cada fila,
+// th scope=rowgroup para el grupo de módulos, y texto sr-only junto a
+// Check/X (íconos aria-hidden). El wrapper de scroll es una region
+// enfocable por teclado; la primera columna queda sticky con fondo
+// opaco y en móvil hay una pista de scroll.
 // ============================================================
 
 export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
@@ -33,14 +37,27 @@ export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
       >
         {t('pricing.comparisonTitle')}
       </h2>
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-[#065F46]/15 bg-[#FFFBEB]">
-        <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+      <p className="mt-2 text-center text-xs text-[#92400E] sm:hidden">
+        {t('pricing.scrollHint')}
+      </p>
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label={t('pricing.comparisonRegionLabel')}
+        className="mt-6 overflow-x-auto rounded-2xl border border-[#065F46]/15 bg-[#FFFBEB]"
+      >
+        <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
           <caption className="sr-only">
             {t('pricing.comparisonTitle')}
           </caption>
           <thead>
             <tr className="border-b border-[#065F46]/15">
-              <th scope="col" className="p-4" />
+              <th
+                scope="col"
+                className="sticky left-0 z-10 bg-[#FFFBEB] p-4"
+              >
+                <span className="sr-only">{t('pricing.planColumnLabel')}</span>
+              </th>
               {tiers.map((tier) => (
                 <th
                   key={tier.id}
@@ -53,9 +70,42 @@ export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
             </tr>
           </thead>
           <tbody>
+            {COMPARISON_PRICING_ROWS.map((row) => (
+              <tr key={row} className="border-b border-[#065F46]/10">
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-[#FFFBEB] p-4 font-medium text-[#065F46]"
+                >
+                  {t(`pricing.rows.${row}`)}
+                </th>
+                {tiers.map((tier) => {
+                  const message = comparisonPricingRowMessage(row, tier);
+                  return (
+                    <td key={tier.id} className="p-4 align-top text-[#92400E]">
+                      {message ? (
+                        t(
+                          message.key,
+                          localizePricingValues(message.values, locale)
+                        )
+                      ) : (
+                        <>
+                          <span aria-hidden>—</span>
+                          <span className="sr-only">
+                            {t('pricing.notSpecified')}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
             {COMPARISON_LIMIT_ROWS.map((row) => (
               <tr key={row} className="border-b border-[#065F46]/10">
-                <th scope="row" className="p-4 font-medium text-[#065F46]">
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-[#FFFBEB] p-4 font-medium text-[#065F46]"
+                >
                   {t(`pricing.rows.${row}`)}
                 </th>
                 {tiers.map((tier) => {
@@ -91,7 +141,7 @@ export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
                 colSpan={tiers.length + 1}
                 className="p-4 text-xs font-semibold tracking-wide text-[#92400E] uppercase"
               >
-                {t('pricing.modulesTitle')}
+                {t('pricing.comparisonModulesTitle')}
               </th>
             </tr>
             {MODULE_IDS.map((mod) => (
@@ -99,7 +149,10 @@ export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
                 key={mod}
                 className="border-b border-[#065F46]/10 last:border-b-0"
               >
-                <th scope="row" className="p-4 font-medium text-[#065F46]">
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-[#FFFBEB] p-4 font-medium text-[#065F46]"
+                >
                   {t(`modules.${mod}`)}
                 </th>
                 {tiers.map((tier) => {
@@ -114,7 +167,7 @@ export async function PricingComparison({ tiers }: { tiers: PricingTier[] }) {
                           />
                         ) : (
                           <X
-                            className="h-4 w-4 shrink-0 text-[#92400E]/60"
+                            className="h-4 w-4 shrink-0 text-[#92400E]"
                             aria-hidden
                           />
                         )}

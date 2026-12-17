@@ -115,7 +115,10 @@ describe("BillingSubscriptionCard — inline CTA", () => {
     const html = render(sub, { canManageSeats: true, seatsUsed: 2 });
     expect(html).toContain("3 asientos contratados");
     expect(html).toContain(copy.manageSeats);
-    expect(html).toContain("Incluye 2 asientos en el precio base");
+    expect(html).toContain(
+      "Incluye 2 usuarios · usuario adicional $69.000/mes",
+    );
+    expect(html).not.toContain("Incluye 2 asientos en el precio base");
   });
 
   it("Business sin permiso admin no muestra Gestionar asientos", () => {
@@ -153,7 +156,9 @@ describe("BillingSubscriptionCard — inline CTA", () => {
         plan: BUSINESS_PLAN,
       }),
     );
-    expect(html).toContain("$759.000/año");
+    expect(html).toContain(
+      "Incluye 2 usuarios · usuario adicional $759.000/año",
+    );
     expect(html).not.toContain("$69.000/mes");
   });
 

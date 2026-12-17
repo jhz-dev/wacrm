@@ -39,6 +39,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { BillingIntervalToggle } from "@/components/billing/interval-toggle";
+import { CheckoutChargeDisclosure } from "./charge-disclosure";
 import { getDateLocale } from "@/i18n/date-locale";
 import { formatCop } from "@/lib/currency";
 import {
@@ -528,6 +529,10 @@ function CheckoutPageInner() {
               </span>
               <span>{periodLabel}</span>
             </CardDescription>
+            <CheckoutChargeDisclosure
+              interval={billingInterval}
+              totalCop={totalAmountCop}
+            />
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">

@@ -108,6 +108,21 @@ describe('páginas legales públicas', () => {
     expect(html).toContain('href="/eliminacion-datos"');
   });
 
+  it('los términos explican IVA (art. 476 num. 21 ET), pago anual 11+1 y trial sin cobro automático', async () => {
+    const html = renderToStaticMarkup(await TerminosPage());
+    const body = enMessages.Legal.terms.sections.payments.body;
+    expect(body).toContain('article 476, numeral 21');
+    expect(body).toContain('VAT does not apply');
+    expect(body).toContain('11 months plus the 12th month free');
+    expect(body).toContain('no automatic charge');
+    expect(body).toContain('15 days on Starter and 20 days on Pro and Business');
+    expect(body).toContain('renew every year until you cancel');
+    expect(html).toContain('article 476, numeral 21');
+    expect(html).toContain('VAT does not apply');
+    expect(html).toContain('11 months plus the 12th month free');
+    expect(html).toContain('no automatic charge');
+  });
+
   it('renderiza la página de eliminación de datos con el correo y Meta', async () => {
     const html = renderToStaticMarkup(await EliminacionDatosPage());
     expect(html).toContain('<h1');

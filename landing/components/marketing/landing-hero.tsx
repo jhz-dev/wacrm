@@ -33,7 +33,7 @@ export async function LandingHero() {
           </p>
           <div className="mt-8 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
             <a
-              href={appUrl('/signup')}
+              href={appUrl('/signup?plan=free')}
               className="rounded-lg bg-[#065F46] px-6 py-3 text-center text-base font-semibold text-[#FFFBEB] shadow-sm transition-colors hover:bg-[#065F46]/90"
             >
               {t('hero.ctaPrimary')}

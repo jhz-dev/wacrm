@@ -44,14 +44,63 @@ export function localizePricingValues(
   );
 }
 
+export interface AnnualPricingSummary {
+  /** Equivalente mensual aproximado (priceCopYearly / 12, redondeado). */
+  monthlyEquivalent: number;
+  /** Ahorro absoluto frente a 12 meses pagando mensual. */
+  annualSavings: number;
+}
+
+/**
+ * Deriva la equivalencia mensual y el ahorro anual del precio anual.
+ * Nunca hardcodea cifras: sale de los precios del tier (catálogo DB o
+ * espejo TS). Devuelve null si no hay precio anual válido.
+ */
+export function annualPricingSummary(
+  monthly: number,
+  yearly: number | null | undefined
+): AnnualPricingSummary | null {
+  if (
+    yearly == null ||
+    !Number.isFinite(monthly) ||
+    !Number.isFinite(yearly) ||
+    monthly < 0 ||
+    yearly <= 0
+  ) {
+    return null;
+  }
+  return {
+    monthlyEquivalent: Math.round(yearly / 12),
+    annualSavings: Math.max(monthly * 12 - yearly, 0),
+  };
+}
+
+export function tierAnnualSummary(
+  tier: PricingTier
+): AnnualPricingSummary | null {
+  return annualPricingSummary(tier.priceCopMonthly, tier.priceCopYearly);
+}
+
+export function tierExtraSeatAnnualSummary(
+  tier: PricingTier
+): AnnualPricingSummary | null {
+  if (
+    tier.extraSeatPriceCopMonthly == null ||
+    tier.extraSeatPriceCopYearly == null
+  ) {
+    return null;
+  }
+  return annualPricingSummary(
+    tier.extraSeatPriceCopMonthly,
+    tier.extraSeatPriceCopYearly
+  );
+}
+
 export function seatsMessage(tier: PricingTier): PricingMessage {
   if (tier.extraSeatPriceCopMonthly != null) {
     return {
-      key: 'pricing.seatsIncludedWithExtra',
-      values: {
-        included: tier.includedSeats,
-        extra: formatCop(tier.extraSeatPriceCopMonthly),
-      },
+      key: 'pricing.seatsIncluded',
+      values: { included: tier.includedSeats },
     };
   }
   if (tier.maxAgents == null) return { key: 'pricing.seatsUnlimited' };
@@ -103,22 +152,80 @@ export function trialMessage(tier: PricingTier): PricingMessage {
   return { key: 'pricing.trialNote', values: { days: tier.trialDays } };
 }
 
-/** Límites visibles de una card: asientos, WhatsApp, IA y respuestas. */
+/**
+ * Límites visibles de una card: asientos (salvo Business, que los
+ * muestra en el bloque único de asiento bajo el precio), WhatsApp, IA
+ * y respuestas. BYOK vive en el footnote y en la FAQ.
+ */
 export function tierLimitMessages(tier: PricingTier): PricingMessage[] {
-  const messages = [
-    seatsMessage(tier),
-    whatsappConversationsMessage(tier),
-    aiConversationsMessage(tier),
-  ];
+  const messages: PricingMessage[] = [];
+  if (tier.extraSeatPriceCopMonthly == null) {
+    messages.push(seatsMessage(tier));
+  }
+  messages.push(whatsappConversationsMessage(tier));
+  messages.push(aiConversationsMessage(tier));
   const replies = aiRepliesMessage(tier);
   if (replies) messages.push(replies);
-  if (tier.allowByok) messages.push({ key: 'pricing.byokIncluded' });
   return messages;
 }
 
 /** La nota fair-use se muestra si algún tier tiene IA ilimitada. */
 export function hasFairUse(tiers: PricingTier[]): boolean {
   return tiers.some((tier) => tier.aiConversationsMo == null);
+}
+
+export const COMPARISON_PRICING_ROWS = [
+  'monthlyPrice',
+  'annualPrice',
+  'annualSavings',
+  'extraSeat',
+] as const;
+
+export type ComparisonPricingRow = (typeof COMPARISON_PRICING_ROWS)[number];
+
+export function comparisonPricingRowMessage(
+  row: ComparisonPricingRow,
+  tier: PricingTier
+): PricingMessage | null {
+  switch (row) {
+    case 'monthlyPrice':
+      if (tier.isFree) return { key: 'pricing.freePrice' };
+      return {
+        key: 'pricing.monthlyPriceValue',
+        values: { price: formatCop(tier.priceCopMonthly) },
+      };
+    case 'annualPrice': {
+      if (tier.isFree) return { key: 'pricing.notApplicable' };
+      if (tier.priceCopYearly == null) return null;
+      return {
+        key: 'pricing.annualPriceValue',
+        values: { price: formatCop(tier.priceCopYearly) },
+      };
+    }
+    case 'annualSavings': {
+      if (tier.isFree) return { key: 'pricing.notApplicable' };
+      const summary = tierAnnualSummary(tier);
+      if (!summary) return null;
+      return {
+        key: 'pricing.annualSavingsValue',
+        values: { savings: formatCop(summary.annualSavings) },
+      };
+    }
+    case 'extraSeat':
+      if (
+        tier.extraSeatPriceCopMonthly == null ||
+        tier.extraSeatPriceCopYearly == null
+      ) {
+        return { key: 'pricing.notApplicable' };
+      }
+      return {
+        key: 'pricing.extraSeatValue',
+        values: {
+          monthly: formatCop(tier.extraSeatPriceCopMonthly),
+          yearly: formatCop(tier.extraSeatPriceCopYearly),
+        },
+      };
+  }
 }
 
 export const COMPARISON_LIMIT_ROWS = [
@@ -146,7 +253,7 @@ export function comparisonRowMessage(
       return aiRepliesMessage(tier);
     case 'trial':
       if (tier.isFree || tier.trialDays <= 0) {
-        return { key: 'pricing.freeForever' };
+        return { key: 'pricing.trialNotApplicable' };
       }
       return {
         key: 'pricing.trialDaysValue',

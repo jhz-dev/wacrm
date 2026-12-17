@@ -4,12 +4,12 @@
       "landingTitle": "Chatteo — From the first message to money in your pocket",
       "landingDescription": "Chatteo is the WhatsApp CRM and collections platform for Colombian businesses: AI that replies, payment links in chat, and everything priced in COP.",
       "pricingTitle": "Pricing in COP — Chatteo",
-      "pricingDescription": "Clear monthly pricing in Colombian pesos. Start your free trial — no credit card required."
+      "pricingDescription": "Clear pricing in COP, monthly or annual with 1 month free. VAT does not apply. Start your free trial — no credit card required."
     },
     "nav": {
       "pricing": "Pricing",
       "login": "Log in",
-      "cta": "Start free trial"
+      "cta": "Start for free"
     },
     "a11y": {
       "skipToContent": "Skip to main content",
@@ -60,20 +60,19 @@
     },
     "pricing": {
       "title": "Clear pricing, in pesos",
-      "subtitle": "Pick your plan: free forever or a 15–20-day free trial. Change plans whenever you want.",
+      "subtitle": "Pick your plan: free forever or a 15–20-day free trial. Save 1 month with annual billing and change plans whenever you want.",
       "perMonth": "/mo",
       "yearlyNote": "or {price} per year (1 month free)",
       "trialNote": "{days}-day free trial",
       "trialDaysValue": "{days} days",
-      "modulesTitle": "Includes",
       "seatsValue": "{max} team users",
       "seatsUnlimited": "Unlimited users",
       "conversationsValue": "{max} WhatsApp conversations per month",
       "conversationsUnlimited": "Unlimited WhatsApp conversations",
       "aiConversationsValue": "{max} AI conversations per month",
       "aiConversationsUnlimited": "Unlimited AI conversations (fair use)",
-      "aiRepliesValue": "{max} replies per conversation",
-      "aiRepliesConfigurable": "Configurable replies per conversation ({default} by default)",
+      "aiRepliesValue": "Up to {max} AI replies per chat",
+      "aiRepliesConfigurable": "Configurable AI replies per chat ({default} by default)",
       "fairUseNote": "On Business, AI conversations are unlimited under a fair-use policy.",
       "seeAllDetails": "See all the details",
       "comparisonTitle": "Compare plans",
@@ -85,14 +84,18 @@
         "whatsappConversations": "WhatsApp conversations per month",
         "aiConversations": "AI conversations per month",
         "aiReplies": "Replies per conversation",
-        "trial": "Free trial days"
+        "trial": "Free trial",
+        "monthlyPrice": "Monthly price",
+        "annualPrice": "Annual price",
+        "annualSavings": "Annual savings",
+        "extraSeat": "Additional seat"
       },
       "faq": {
         "title": "Frequently asked questions",
         "q1": "What plans does Chatteo offer and can I change whenever I want?",
         "a1": "Chatteo has 4 plans: Free (free forever), Starter, Pro and Business. You can change plans whenever you need; the modules and limits included adjust to the plan you choose.",
         "q2": "Does the free trial require a credit card?",
-        "a2": "No. The Free plan is free forever and needs no card or trial. Paid plans include a free trial of 15 days on Starter and 20 days on Pro and Business, with no credit card required, and you can cancel anytime.",
+        "a2": "No. The Free plan is free forever and needs no card or trial. Paid plans include a free trial of 15 days on Starter and 20 days on Pro and Business, with no credit card required. At the end of the trial there is no automatic charge: to continue you must activate a paid plan. You can cancel anytime.",
         "q3": "What is an AI conversation?",
         "a3": "It is a distinct conversation in which the AI sends at least one reply to your customer during the month. It is counted separately from the WhatsApp conversations included in your plan.",
         "q4": "What does fair use mean on Business?",
@@ -100,18 +103,52 @@
         "q5": "Can I use my own AI key (BYOK)?",
         "a5": "BYOK is available only on the Business plan. On Free, Starter and Pro, Chatteo AI is included in the plan with no need to configure your own keys.",
         "q6": "How does annual billing work?",
-        "a6": "With annual billing you pay for 11 months and the 12th month is free: Starter $990.000/year, Pro $1.650.000/year and Business $2.739.000/year (includes 2 users; additional user $759.000/year). You can choose monthly or annual at checkout."
+        "a6": "With annual billing you pay 11 months and the 12th month is free. You are charged the full annual total for 12 months today and it renews every year until you cancel. Starter $990.000 per year, Pro $1.650.000 per year and Business $2.739.000 per year (includes 2 users; additional user $69.000/mo or $759.000 per year, also 11 months + 1 free month, saving $69.000 a year). The (1 month free) applies to the plan base price and to Business annual additional seat. You can choose monthly or annual at checkout.",
+        "footerNote": "Questions about charges or billing?",
+        "contactEmail": "jonathan.udem@gmail.com",
+        "q7": "Do prices include VAT?",
+        "a7": "No. Chatteo is a cloud computing (SaaS) service excluded from VAT under article 476, numeral 21, of the Colombian Tax Statute, so prices in COP do not include or charge VAT. If the regulation changes, we will update this information and the terms of service."
       },
-      "cta": "Start free trial",
       "featured": "Most popular",
       "freePrice": "Free",
       "freeForever": "Free forever",
-      "businessMonthlyNote": "includes {included} users · additional user {extra}/mo",
-      "businessYearlyNote": "{price}/year includes {included} users · additional {extra}/year (1 month free)",
-      "seatsIncludedWithExtra": "{included} users included · additional {extra}/mo",
-      "byokIncluded": "Your own AI key (BYOK)",
-      "byokBusinessOnly": "BYOK (your own AI key) is available only on the Business plan.",
-      "seatsValueOne": "1 team user"
+      "byokIncluded": "Use your own AI key (optional)",
+      "byokBusinessOnly": "You can use your own AI key (optional) only on the Business plan; on the other plans Chatteo AI is included.",
+      "seatsValueOne": "1 team user",
+      "yearlyEquivalent": "equivalent to {monthly}/mo · you save {savings} a year",
+      "yearlyCta": "Choose annual plan",
+      "businessSeatNote": "Includes {included} users · additional user {monthly}/mo or {yearly}/year (you save {savings} a year)",
+      "freeCta": "Create free account",
+      "trialCta": "Start {days}-day trial",
+      "ctaAria": "{action} — {plan} plan",
+      "includesTitle": "What's included",
+      "comparisonModulesTitle": "Modules",
+      "comparisonRegionLabel": "Plan comparison",
+      "planColumnLabel": "Plan",
+      "scrollHint": "Swipe to compare →",
+      "reassurance": "No credit card required for the trial · Cancel anytime · Secure payments with Wompi in COP",
+      "taxNote": "Prices in COP · VAT does not apply (service excluded from VAT)",
+      "aiConversationHelp": "What is an AI conversation?",
+      "seatsIncluded": "{included} users included",
+      "notApplicable": "Not applicable",
+      "trialNotApplicable": "Not applicable (free forever)",
+      "monthlyPriceValue": "{price}/mo",
+      "annualPriceValue": "{price} per year (1 month free)",
+      "annualSavingsValue": "You save {savings} a year",
+      "extraSeatValue": "{monthly}/mo or {yearly}/year",
+      "audience": {
+        "free": "To try the inbox and AI",
+        "starter": "For 1–2 people who collect payments on WhatsApp",
+        "pro": "For teams of up to 5 that schedule and collect payments",
+        "business": "For businesses with DIAN, documents and a larger team"
+      },
+      "flow": {
+        "title": "How it works on your WhatsApp",
+        "step1": "WhatsApp message",
+        "step2": "AI replies with your information",
+        "step3": "Payment link in the chat",
+        "step4": "Wompi confirms the payment"
+      }
     },
     "modules": {
       "crm_ai": "CRM with conversational AI",
@@ -125,7 +162,7 @@
       "rights": "© {year} Chatteo. All rights reserved.",
       "pricing": "Pricing",
       "login": "Log in",
-      "signup": "Sign up"
+      "signup": "Start for free"
     },
     "howItWorks": {
       "title": "From conversation to payment in three steps",
@@ -250,7 +287,7 @@
         },
         "payments": {
           "title": "Payments, subscriptions and trial",
-          "body": "Plans and prices are published on /pricing and charged in Colombian pesos (COP) through Wompi. Signing up includes a 15-day free trial unless the pricing page states otherwise. The subscription renews according to the chosen plan until you cancel it. Charges the business makes to its own customers use the Wompi account the business connects and are the business's responsibility."
+          "body": "Plans and prices are published on /pricing and charged in Colombian pesos (COP) through Wompi. Chatteo is a cloud computing (SaaS) service excluded from VAT under article 476, numeral 21, of the Colombian Tax Statute; prices are in COP and VAT does not apply. If the regulation changes, we will update this information and the applicable terms. The Free plan is free forever. Paid plans include a free trial without a credit card of 15 days on Starter and 20 days on Pro and Business; at the end of the trial there is no automatic charge and you must activate a paid plan to continue. Monthly plans renew every month. Annual plans charge the full annual total for 12 months today (11 months plus the 12th month free) and renew every year until you cancel; on Business, the additional seat has its own monthly or annual price (also with 1 month free in the annual option). You can cancel anytime: cancellation prevents future renewals and access remains until the end of the paid period. Charges the business makes to its own customers use the Wompi account the business connects and are the business's responsibility."
         },
         "cancellation": {
           "title": "Cancellation",

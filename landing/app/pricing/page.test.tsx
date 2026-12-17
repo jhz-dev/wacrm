@@ -1,5 +1,6 @@
 /**
- * /pricing — página pública con cards, tabla comparativa y FAQ.
+ * /pricing — página pública con flow strip, cards, tabla comparativa,
+ * FAQ (q2 y q6 abiertas por defecto, q7 IVA) y links legales/contacto.
  * Mockea pricing-server para devolver el catálogo espejo (sin env de
  * Supabase) y verifica ISR revalidate=300 + metadata.
  */
@@ -30,6 +31,7 @@ import PricingPage, { generateMetadata, revalidate } from './page';
 
 const marketing = enMessages.Marketing;
 const pricing = marketing.pricing;
+const legal = enMessages.Legal;
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -50,10 +52,15 @@ describe('/pricing (pública)', () => {
     expect(meta.alternates?.canonical).toBe('https://chatteo.co/pricing');
   });
 
-  it('renderiza cards, comparativa y FAQ', async () => {
+  it('renderiza flow strip, cards, comparativa y FAQ', async () => {
     const html = renderToStaticMarkup(await PricingPage());
     expect(html).toContain('<h1');
     expect(html).toContain(pricing.title);
+    expect(html).toContain(pricing.subtitle);
+    expect(html).toContain(pricing.flow.title);
+    for (const key of ['step1', 'step2', 'step3', 'step4'] as const) {
+      expect(html).toContain(pricing.flow[key]);
+    }
     expect(html).toContain('Free');
     expect(html).toContain('Starter');
     expect(html).toContain('Pro');
@@ -62,13 +69,15 @@ describe('/pricing (pública)', () => {
     expect(html).toContain('30 AI conversations per month');
     expect(html).toContain('100 AI conversations per month');
     expect(html).toContain('Unlimited AI conversations (fair use)');
+    expect(html).toContain(pricing.reassurance);
+    expect(html).toContain(pricing.taxNote);
     expect(html).toContain(pricing.comparisonTitle);
     expect(html).toContain('<table');
     expect(html).toContain(pricing.faq.title);
-    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'] as const) {
+    for (const key of ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
-    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'] as const) {
+    for (const key of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'] as const) {
       expect(html).toContain(pricing.faq[key]);
     }
     expect(html).toContain('$990.000');
@@ -76,6 +85,29 @@ describe('/pricing (pública)', () => {
     expect(html).toContain('$2.739.000');
     expect(html).toContain('$759.000');
     expect(html).not.toMatch(/agents? included/i);
+  });
+
+  it('abre q2 y q6 por defecto, numera los anchors faq-qN y enlaza términos/contacto', async () => {
+    const html = renderToStaticMarkup(await PricingPage());
+    for (let i = 1; i <= 7; i++) {
+      expect(html).toContain(`id="faq-q${i}"`);
+    }
+    expect(html).toMatch(/<details[^>]*id="faq-q2"[^>]*open/);
+    expect(html).toMatch(/<details[^>]*id="faq-q6"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q1"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q3"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q4"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q5"[^>]*open/);
+    expect(html).not.toMatch(/<details[^>]*id="faq-q7"[^>]*open/);
+    expect(html).toContain(pricing.faq.q7);
+    expect(html).toContain(pricing.faq.a7);
+    expect(html).toContain(pricing.faq.a2);
+    expect(html).toContain(pricing.faq.a6);
+    expect(html).toContain('href="#faq-q3"');
+    expect(html).toContain('href="/terminos"');
+    expect(html).toContain(legal.common.terms);
+    expect(html).toContain(`mailto:${pricing.faq.contactEmail}`);
+    expect(html).toContain(pricing.faq.contactEmail);
   });
 
   it('muestra la nota fair-use y no publica el cap interno de mensajes IA', async () => {

@@ -907,14 +907,29 @@ packs no cambian.
   cambian (siguen reintentando la misma invoice por su monto/intervalo).
   Cambios de asientos siguen aplicando a la próxima renovación en el intervalo
   de la suscripción (sin prorrateo).
-- **UI**: el grid de planes muestra precio mensual y anual con “ahorrás 1 mes”
-  y CTA mensual + CTA anual (`/settings/billing/checkout?plan=<id>&interval=yearly`);
-  checkout lee `?interval=`, ofrece toggle Mensual / Anual · 1 mes gratis,
-  recalcula total en vivo (incluidos asientos Business) y muestra el intervalo
-  en el resumen de éxito. La card de suscripción y la card de uso muestran el
-  ciclo actual (y próxima renovación); el diálogo de asientos usa el precio del
-  ciclo. Landing: precios anuales actualizados, copy “(1 mes gratis)” y FAQ
-  explicando los 11 meses + 12.º gratis (4 idiomas en app y landing).
+- **UI**: el grid de planes muestra precio mensual y anual con “o {price} al
+  año (1 mes gratis)”, equivalencia mensual + ahorro anual derivados de los
+  precios (`price/12` y `monthly×12 − yearly`), bloque único de asiento Business
+  (mensual + anual + ahorro) y CTA mensual + CTA anual
+  (`/settings/billing/checkout?plan=<id>&interval=yearly`), más la nota
+  “Precios en COP · IVA no aplica (servicio excluido de IVA)”. Checkout lee
+  `?interval=`, ofrece toggle Mensual / Anual · 1 mes gratis, recalcula total en
+  vivo (incluidos asientos Business), muestra disclosure de cobro/renovación
+  junto al total y la nota de IVA, y el intervalo en el resumen de éxito.
+  Signup lee `?plan=<id>&interval=yearly|monthly` desde /pricing, preselecciona
+  el plan/ciclo, muestra resumen y pasa `billing_interval` como metadata
+  informativa en planes pagos sin invitación. La card de suscripción y la card
+  de uso muestran el ciclo actual (y próxima renovación); el diálogo de asientos
+  usa el precio del ciclo. Landing: línea anual mejorada (sin toggle), link
+  “Elegir plan anual”, CTA por plan con deep-link, tabla comparativa con filas
+  de precio/ahorro/asiento, flow strip WhatsApp→IA→pago→Wompi, reassurance,
+  nota de IVA, FAQ q2/q6 abiertas + q7 IVA y términos con art. 476 num. 21 ET
+  (4 idiomas en app y landing).
+- **IVA (copy)**: Chatteo se comunica como servicio de computación en la nube
+  (SaaS) excluido de IVA (ET art. 476 num. 21; Concepto DIAN 13566/2026). Misma
+  redacción en landing, billing, checkout y signup: “Precios en COP · IVA no
+  aplica (servicio excluido de IVA)”. Si cambia la normativa hay que actualizar
+  copy, precios/facturación y términos.
 - **Chequeo local**: `supabase/ci/annual-billing-checks.sql` (precios,
   default/CHECK/persistencia, downgrade resetea a monthly) +
   `verify-schema.sql` + `tenant-write-checks.sql` + test estático
