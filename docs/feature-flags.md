@@ -255,8 +255,19 @@ The runtime wiring lives in:
   exposes `{ flags, features, loading }`, and fails closed to
   false/empty on loading/error. Hooks: `useFeatureFlag(key)` (typed) and
   `useFeature(featureKey)`. Wired in `DashboardShell` inside
-  `AuthProvider`. Server enforcement is always authoritative; the client
-  snapshot is UI convenience only.
+  `AuthProvider`; the server `(dashboard)/layout.tsx` preloads
+  `getFeatureFlags` + `getAccountFeatures` and passes them as
+  `initialFlags`/`initialFeatures`, so the first paint already has the
+  final snapshot (no sidebar nav jump or upgrade-gate flash). Server
+  enforcement is always authoritative; the client snapshot is UI
+  convenience only.
+- `RequireModule` and `useModuleGrant` (sidebar module links) read the
+  shared provider snapshot instead of making their own
+  `/api/billing/subscription` calls. While the snapshot is still loading
+  (e.g., if preload was unavailable), `RequireModule` renders an
+  optional neutral `loadingFallback` (gates use `ModuleGateLoading`),
+  never the upgrade wall; the upgrade/denied `fallback` is only shown
+  after the entitlement resolves to false.
 
 ### Migrated product flags (env → DB)
 

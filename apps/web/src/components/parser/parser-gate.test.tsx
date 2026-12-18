@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import esMessages from "../../../messages/es.json";
 import enMessages from "../../../messages/en.json";
+import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 import {
   ParserAdminFallback,
   ParserAdminGate,
@@ -26,16 +27,40 @@ function render(
 }
 
 describe("ParserModuleGate — gating fail-closed", () => {
-  it("no revela el contenido antes de resolver el módulo y muestra upgrade", () => {
+  it("mientras carga muestra skeleton neutro y no revela contenido ni upgrade", () => {
     const html = render(
       <ParserModuleGate>
         <span>contenido-documentos</span>
       </ParserModuleGate>,
     );
-    expect(html).toContain(esMessages.Parser.gate.upgradeTitle);
-    expect(html).toContain(esMessages.Parser.gate.upgradeCta);
-    expect(html).toContain("/settings/billing");
+    expect(html).toContain('role="status"');
+    expect(html).toContain(esMessages.DashboardShell.loading);
+    expect(html).not.toContain(esMessages.Parser.gate.upgradeTitle);
     expect(html).not.toContain("contenido-documentos");
+  });
+
+  it("con snapshot precargado: denegado muestra upgrade y concedido muestra contenido", () => {
+    const denied = render(
+      <FeatureFlagsProvider initialFeatures={{ parser: false }}>
+        <ParserModuleGate>
+          <span>contenido-documentos</span>
+        </ParserModuleGate>
+      </FeatureFlagsProvider>,
+    );
+    expect(denied).toContain(esMessages.Parser.gate.upgradeTitle);
+    expect(denied).toContain(esMessages.Parser.gate.upgradeCta);
+    expect(denied).toContain("/settings/billing");
+    expect(denied).not.toContain("contenido-documentos");
+
+    const granted = render(
+      <FeatureFlagsProvider initialFeatures={{ parser: true }}>
+        <ParserModuleGate>
+          <span>contenido-documentos</span>
+        </ParserModuleGate>
+      </FeatureFlagsProvider>,
+    );
+    expect(granted).toContain("contenido-documentos");
+    expect(granted).not.toContain(esMessages.Parser.gate.upgradeTitle);
   });
 
   it("upgrade fallback en inglés", () => {
@@ -67,7 +92,7 @@ describe("ParserAdminGate — rol admin", () => {
         <span>solo-admin</span>
       </ParserAdminGate>,
     );
-    expect(html).toContain(esMessages.Parser.gate.upgradeTitle);
+    expect(html).toContain('role="status"');
     expect(html).not.toContain("solo-admin");
   });
 });

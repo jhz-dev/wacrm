@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ReceiptText, ShieldAlert, Sparkles } from "lucide-react";
 
-import { RequireModule } from "@/components/auth/require-module";
+import {
+  ModuleGateLoading,
+  RequireModule,
+} from "@/components/auth/require-module";
 import { RequireRole } from "@/components/auth/require-role";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -79,7 +82,11 @@ export function DianAdminFallback() {
 
 export function DianModuleGate({ children }: { children: ReactNode }) {
   return (
-    <RequireModule module="dian" fallback={<DianUpgradeFallback />}>
+    <RequireModule
+      module="dian"
+      fallback={<DianUpgradeFallback />}
+      loadingFallback={<ModuleGateLoading />}
+    >
       {children}
     </RequireModule>
   );
