@@ -4,10 +4,11 @@
 // Wizard de onboarding self-serve (T5.2) — 5 pasos:
 //   1. Conectar WhatsApp  → deep-link a /settings?tab=whatsapp
 //   2. Conectar Wompi BYOA → deep-link a /settings/payments
-//   3. Plantillas WhatsApp → catálogo + submit a Meta (opcional)
-//   4. Elegir vertical     → seed de KB + clonado de la plantilla
+//   3. Elegir vertical     → seed de KB + clonado de la plantilla
 //      de flow (best-effort, ver lib/onboarding/confirm-vertical).
-//   5. Tu negocio          → captura de KB del negocio (opcional)
+//   4. Tu negocio          → captura de KB del negocio (opcional)
+//   5. Plantillas WhatsApp → sugerencias IA + catálogo, submit a Meta
+//      (opcional). Va al final para usar la info del negocio.
 //
 // Los pasos 1-2 se marcan por DETECCIÓN EN VIVO (GET /api/onboarding),
 // no por flags persistidos: el usuario abre los ajustes en otra
@@ -138,18 +139,24 @@ export function WizardBody({
     !hasBusinessCapture &&
     !businessUnlocked &&
     !businessResumable;
+  const templatesPendingFlow =
+    state.templatesPending === true &&
+    state.templatesCompletedAt === undefined;
+  const legacyBusinessClosed = hasBusinessCapture && !templatesPendingFlow;
   const closed =
     snapshot.finished ||
     state.skipped === true ||
-    hasBusinessCapture ||
-    legacyCompleted;
+    legacyCompleted ||
+    legacyBusinessClosed;
 
   // Índice visible: el primer paso pendiente, pero el usuario puede
   // avanzar con "Continuar" sin conectar (pasos recomendados, no
   // bloqueantes). `advanced` nunca retrocede la vista. Recién
-  // confirmada la vertical, el siguiente paso es "Tu negocio".
+  // confirmada la vertical, el siguiente paso es "Tu negocio"; al
+  // guardarlo, el wizard avanza al paso de plantillas.
   const [advanced, setAdvanced] = useState(initialAdvanced);
   const pendingIndex = steps.findIndex((s) => !s.done);
+  const businessIndex = steps.findIndex((s) => s.id === "business");
   const forceBusiness =
     state.vertical !== undefined &&
     !hasBusinessCapture &&
@@ -157,7 +164,7 @@ export function WizardBody({
   const visibleIndex = closed
     ? steps.length - 1
     : forceBusiness
-      ? steps.length - 1
+      ? businessIndex
       : Math.min(Math.max(pendingIndex < 0 ? 0 : pendingIndex, advanced), steps.length - 1);
   const current = steps[visibleIndex];
 
@@ -269,7 +276,10 @@ export function WizardBody({
                 snapshot.plan?.plan_max_per_conversation ??
                 10
               }
-              onCompleted={onBusinessCompleted}
+              onCompleted={(state) => {
+                setAdvanced(steps.length - 1);
+                onBusinessCompleted?.(state);
+              }}
             />
           ) : current.id === "templates" ? (
             <TemplatesStep

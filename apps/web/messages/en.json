@@ -193,7 +193,12 @@
       "continuing": "Saving…",
       "continue": "Continue",
       "skipStep": "Skip this step",
-      "completeFailed": "We couldn't save this step. Please try again."
+      "completeFailed": "We couldn't save this step. Please try again.",
+      "aiLoading": "Finding templates for your business…",
+      "aiTitle": "Suggested for your business",
+      "aiHint": "Generated from the business information you shared. Review them before creating them in Meta.",
+      "aiFallback": "We couldn't personalize suggestions; showing the general templates instead.",
+      "generalTitle": "General templates"
     }
   },
   "LoginPage": {

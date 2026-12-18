@@ -193,7 +193,12 @@
       "continuing": "Salvando…",
       "continue": "Continuar",
       "skipStep": "Pular esta etapa",
-      "completeFailed": "Não foi possível salvar esta etapa. Tente novamente."
+      "completeFailed": "Não foi possível salvar esta etapa. Tente novamente.",
+      "aiLoading": "Buscando modelos para o seu negócio…",
+      "aiTitle": "Sugeridos para o seu negócio",
+      "aiHint": "Gerados a partir das informações do negócio que você compartilhou. Revise-os antes de criá-los na Meta.",
+      "aiFallback": "Não foi possível personalizar as sugestões; mostramos os modelos gerais.",
+      "generalTitle": "Modelos gerais"
     }
   },
   "LoginPage": {

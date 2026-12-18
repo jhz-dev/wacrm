@@ -7,6 +7,7 @@ import esMessages from "../../../messages/es.json";
 import type {
   TemplateCatalogResponse,
   TemplateSubmissionResult,
+  TemplateSuggestionItem,
 } from "@/lib/whatsapp/template-catalog";
 
 vi.mock("sonner", () => ({
@@ -92,6 +93,19 @@ const CATALOG: TemplateCatalogResponse = {
     },
   ],
 };
+
+const SUGGESTIONS: TemplateSuggestionItem[] = [
+  {
+    slug: "recordatorio_cita",
+    name: "recordatorio_cita",
+    title: "Recordatorio de cita",
+    description: "Un recordatorio personalizado para tu negocio.",
+    category: "Utility",
+    language: "es_CO",
+    body_text: "Hola {{1}}, te esperamos en tu cita de {{2}}.",
+    sample_values: { body: ["Ana", "corte de cabello"] },
+  },
+];
 
 function render(ui: React.ReactNode): string {
   return renderToStaticMarkup(
@@ -254,6 +268,49 @@ describe("TemplatesStepBody — SSR español", () => {
     });
     expect(html).toContain("No se pudo");
     expect(html).toContain("Falló guardar");
+  });
+
+  it("muestra sugerencias IA personalizadas y el catálogo general debajo", () => {
+    const html = body({ suggestions: SUGGESTIONS });
+    expect(html).toContain(t.aiTitle);
+    expect(html).toContain(t.aiHint);
+    expect(html).toContain("Recordatorio de cita");
+    expect(html).toContain("Un recordatorio personalizado para tu negocio.");
+    expect(html).toContain("Hola Ana, te esperamos en tu cita de corte de cabello.");
+    expect(html).toContain(t.generalTitle);
+    expect(html).toContain(t.items.payment_reminder.title);
+  });
+
+  it("muestra loading IA y fallback cuando no hay sugerencias personalizadas", () => {
+    expect(body({ aiLoading: true })).toContain(t.aiLoading);
+    const fallback = body({ aiFallback: true, suggestions: [] });
+    expect(fallback).toContain(t.aiFallback);
+    expect(fallback).not.toContain(t.aiTitle);
+  });
+
+  it("selección de sugerencia IA cuenta y habilita CTA; resultados usan su título", () => {
+    const html = body({
+      suggestions: SUGGESTIONS,
+      selected: ["recordatorio_cita"],
+      results: [
+        {
+          slug: "recordatorio_cita",
+          ok: true,
+          status: "submitted",
+          template: {
+            id: "tpl-ai",
+            status: "PENDING",
+            meta_template_id: "meta-ai",
+          },
+        },
+      ],
+    });
+    expect(html).toContain("1 seleccionada");
+    expect(html.match(/<button[^>]*>Crear en Meta<\/button>/)?.[0]).not.toContain(
+      'disabled=""',
+    );
+    expect(html).toContain(t.results.submitted);
+    expect(html).toContain("Recordatorio de cita");
   });
 });
 

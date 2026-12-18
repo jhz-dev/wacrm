@@ -4,8 +4,10 @@
 // Onboarding "WhatsApp templates" step.
 //
 // The container loads GET /api/whatsapp/templates/catalog for the
-// current UI locale and lets an account admin select starter templates
-// and submit them sequentially via POST /api/onboarding/templates.
+// current UI locale and POST /api/onboarding/templates/suggest for
+// personalized AI suggestions grounded in the business info captured in
+// the previous step. The admin selects suggested/general templates and
+// submits them sequentially via POST /api/whatsapp/templates/catalog/submit.
 // The pure TemplatesStepBody is exported separately so it can be
 // tested with renderToStaticMarkup (no jsdom).
 // ============================================================
@@ -13,18 +15,19 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, LayoutTemplate, Loader2 } from "lucide-react";
+import { Check, LayoutTemplate, Loader2, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { completeTemplatesStep } from "@/lib/onboarding/wizard";
+import type { TemplateSampleValues } from "@/types";
 import {
   MAX_TEMPLATE_CATALOG_SELECTION,
   renderTemplatePreview,
   validateCatalogSelection,
-  type TemplateCatalogItem,
   type TemplateCatalogResponse,
   type TemplateSubmissionResult,
+  type TemplateSuggestionItem,
 } from "@/lib/whatsapp/template-catalog";
 
 export interface TemplatesStepBodyProps {
@@ -34,6 +37,9 @@ export interface TemplatesStepBodyProps {
   forbidden?: boolean;
   whatsappConnected: boolean;
   selected: string[];
+  suggestions?: TemplateSuggestionItem[];
+  aiLoading?: boolean;
+  aiFallback?: boolean;
   submitting?: boolean;
   results?: TemplateSubmissionResult[] | null;
   submitError?: string | null;
@@ -53,6 +59,9 @@ export function TemplatesStepBody({
   forbidden = false,
   whatsappConnected,
   selected,
+  suggestions = [],
+  aiLoading = false,
+  aiFallback = false,
   submitting = false,
   results = null,
   submitError = null,
@@ -75,6 +84,9 @@ export function TemplatesStepBody({
     marking ||
     loading ||
     !catalog;
+  const succeeded = new Set(
+    (results ?? []).filter((result) => result.ok).map((result) => result.slug),
+  );
 
   const itemLabel = (slug: string) =>
     t.has(`items.${slug}.title`) ? t(`items.${slug}.title`) : slug;
@@ -86,6 +98,19 @@ export function TemplatesStepBody({
     const key = status ?? "DRAFT";
     return t.has(`statuses.${key}`) ? t(`statuses.${key}`) : key;
   };
+  const resultLabel = (slug: string) => {
+    if (catalog?.templates.some((item) => item.slug === slug)) {
+      return itemLabel(slug);
+    }
+    const suggestion = suggestions.find((item) => item.slug === slug);
+    if (suggestion) return suggestion.title;
+    return slug;
+  };
+
+  const hasContent =
+    !forbidden &&
+    ((catalog !== null && catalog.templates.length > 0) ||
+      suggestions.length > 0);
 
   return (
     <div className="space-y-4">
@@ -128,30 +153,105 @@ export function TemplatesStepBody({
         </div>
       ) : null}
 
-      {catalog && catalog.templates.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+      {!forbidden && aiLoading ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground"
+        >
+          <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+          <span>{t("aiLoading")}</span>
+        </div>
       ) : null}
 
-      {catalog && catalog.templates.length > 0 ? (
-        <>
-          <div className="space-y-3">
-            {catalog.templates.map((item) => (
+      {suggestions.length > 0 ? (
+        <section className="space-y-3" aria-labelledby="ai-template-suggestions">
+          <div>
+            <h3
+              id="ai-template-suggestions"
+              className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+            >
+              <Sparkles className="size-4 text-primary" aria-hidden />
+              {t("aiTitle")}
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t("aiHint")}
+            </p>
+          </div>
+          {suggestions.map((item) => {
+            const done = succeeded.has(item.slug);
+            return (
               <TemplateCard
-                key={item.slug}
-                item={item}
-                selected={!item.account_template && selected.includes(item.slug)}
-                disabled={Boolean(item.account_template) || submitting || marking}
-                label={itemLabel(item.slug)}
-                description={itemDescription(item.slug)}
+                key={`suggestion-${item.slug}`}
+                bodyText={item.body_text}
+                sampleValues={item.sample_values}
+                selected={!done && selected.includes(item.slug)}
+                disabled={done || submitting || marking}
+                existing={false}
+                label={item.title}
+                description={item.description}
                 categoryLabel={categoryLabel(item.category)}
-                statusLabel={statusLabel(item.account_template?.status ?? null)}
+                statusLabel={done ? t("results.submitted") : null}
                 previewLabel={t("previewLabel")}
                 alreadyExistsLabel={t("alreadyExists")}
                 onToggle={() => onToggle(item.slug)}
               />
-            ))}
-          </div>
+            );
+          })}
+        </section>
+      ) : null}
 
+      {!forbidden && aiFallback && !aiLoading ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t("aiFallback")}
+        </p>
+      ) : null}
+
+      {catalog && catalog.templates.length > 0 ? (
+        <section className="space-y-3">
+          {suggestions.length > 0 ? (
+            <h3 className="text-sm font-medium text-foreground">
+              {t("generalTitle")}
+            </h3>
+          ) : null}
+          {catalog.templates.map((item) => {
+            const existing = Boolean(item.account_template);
+            const done = !existing && succeeded.has(item.slug);
+            return (
+              <TemplateCard
+                key={item.slug}
+                bodyText={item.body_text}
+                sampleValues={item.sample_values}
+                selected={!existing && !done && selected.includes(item.slug)}
+                disabled={existing || done || submitting || marking}
+                existing={existing}
+                label={itemLabel(item.slug)}
+                description={itemDescription(item.slug)}
+                categoryLabel={categoryLabel(item.category)}
+                statusLabel={
+                  existing
+                    ? statusLabel(item.account_template?.status ?? null)
+                    : done
+                      ? t("results.submitted")
+                      : null
+                }
+                previewLabel={t("previewLabel")}
+                alreadyExistsLabel={t("alreadyExists")}
+                onToggle={() => onToggle(item.slug)}
+              />
+            );
+          })}
+        </section>
+      ) : null}
+
+      {catalog &&
+      catalog.templates.length === 0 &&
+      suggestions.length === 0 &&
+      !aiLoading ? (
+        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+      ) : null}
+
+      {hasContent ? (
+        <>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{t("selectedCount", { count: selected.length })}</span>
             <span>
@@ -171,30 +271,24 @@ export function TemplatesStepBody({
                 {t("resultsTitle")}
               </h3>
               <ul className="space-y-1.5">
-                {results.map((result) => {
-                  const item = catalog.templates.find(
-                    (template) => template.slug === result.slug,
-                  );
-                  const label = item
-                    ? itemLabel(item.slug)
-                    : result.slug;
-                  return (
-                    <li
-                      key={result.slug}
-                      className="flex flex-wrap items-start justify-between gap-2 text-xs"
+                {results.map((result) => (
+                  <li
+                    key={result.slug}
+                    className="flex flex-wrap items-start justify-between gap-2 text-xs"
+                  >
+                    <span className="font-medium text-foreground">
+                      {resultLabel(result.slug)}
+                    </span>
+                    <span
+                      className={cn(
+                        result.ok ? "text-status-good" : "text-destructive",
+                      )}
                     >
-                      <span className="font-medium text-foreground">{label}</span>
-                      <span
-                        className={cn(
-                          result.ok ? "text-status-good" : "text-destructive",
-                        )}
-                      >
-                        {t(`results.${result.status}`)}
-                        {result.error ? `: ${result.error}` : ""}
-                      </span>
-                    </li>
-                  );
-                })}
+                      {t(`results.${result.status}`)}
+                      {result.error ? `: ${result.error}` : ""}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </div>
           ) : null}
@@ -241,9 +335,11 @@ export function TemplatesStepBody({
 }
 
 function TemplateCard({
-  item,
+  bodyText,
+  sampleValues,
   selected,
   disabled,
+  existing,
   label,
   description,
   categoryLabel,
@@ -252,19 +348,20 @@ function TemplateCard({
   alreadyExistsLabel,
   onToggle,
 }: {
-  item: TemplateCatalogItem;
+  bodyText: string;
+  sampleValues: TemplateSampleValues | null | undefined;
   selected: boolean;
   disabled: boolean;
+  existing: boolean;
   label: string;
   description: string | null;
   categoryLabel: string;
-  statusLabel: string;
+  statusLabel: string | null;
   previewLabel: string;
   alreadyExistsLabel: string;
   onToggle: () => void;
 }) {
-  const preview = renderTemplatePreview(item.body_text, item.sample_values);
-  const existing = item.account_template;
+  const preview = renderTemplatePreview(bodyText, sampleValues);
 
   return (
     <div
@@ -275,6 +372,7 @@ function TemplateCard({
           : selected
             ? "border-primary bg-primary/5"
             : "border-border hover:border-primary/40",
+        disabled && !existing && "opacity-80",
       )}
     >
       <button
@@ -304,7 +402,7 @@ function TemplateCard({
             <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
               {categoryLabel}
             </span>
-            {existing ? (
+            {statusLabel ? (
               <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] text-primary">
                 {statusLabel}
               </span>
@@ -360,6 +458,9 @@ export function TemplatesStep({
   const [forbidden, setForbidden] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [selected, setSelected] = useState<string[]>(initialSelected);
+  const [suggestions, setSuggestions] = useState<TemplateSuggestionItem[]>([]);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiFallback, setAiFallback] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [results, setResults] = useState<TemplateSubmissionResult[] | null>(
     null,
@@ -422,9 +523,57 @@ export function TemplatesStep({
     };
   }, [initialCatalog, locale, reloadToken, t]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setAiLoading(true);
+    setAiFallback(false);
+
+    (async () => {
+      try {
+        const res = await fetch("/api/onboarding/templates/suggest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ locale }),
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          setSuggestions([]);
+          setAiFallback(true);
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as {
+          suggestions?: unknown;
+        } | null;
+        const items =
+          data && Array.isArray(data.suggestions)
+            ? (data.suggestions as TemplateSuggestionItem[])
+            : [];
+        if (!cancelled) {
+          setSuggestions(items);
+          setAiFallback(items.length === 0);
+        }
+      } catch {
+        if (!cancelled) {
+          setSuggestions([]);
+          setAiFallback(true);
+        }
+      } finally {
+        if (!cancelled) setAiLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+
   const handleToggle = (slug: string) => {
-    const item = catalog?.templates.find((template) => template.slug === slug);
-    if (!item || item.account_template) return;
+    const catalogItem = catalog?.templates.find(
+      (template) => template.slug === slug,
+    );
+    const suggestion = suggestions.find((item) => item.slug === slug);
+    if (catalogItem?.account_template) return;
+    if (!catalogItem && !suggestion) return;
     setSelected((prev) => {
       if (prev.includes(slug)) return prev.filter((s) => s !== slug);
       if (prev.length >= MAX_TEMPLATE_CATALOG_SELECTION) return prev;
@@ -433,8 +582,29 @@ export function TemplatesStep({
   };
 
   const handleSubmit = async () => {
-    const validation = validateCatalogSelection(selected);
-    if (!validation.ok) {
+    const catalogSlugs = new Set(
+      (catalog?.templates ?? []).map((item) => item.slug),
+    );
+    const suggestionNames = new Set(suggestions.map((item) => item.slug));
+    const selectedSlugs = selected.filter((slug) => catalogSlugs.has(slug));
+    const selectedSuggestions = selected.filter((slug) =>
+      suggestionNames.has(slug),
+    );
+    const validation =
+      selectedSlugs.length > 0
+        ? validateCatalogSelection(selectedSlugs)
+        : { ok: true as const, slugs: [] as string[] };
+    const suggestionValidation =
+      selectedSuggestions.length > 0
+        ? validateCatalogSelection(selectedSuggestions)
+        : { ok: true as const, slugs: [] as string[] };
+    if (
+      !validation.ok ||
+      !suggestionValidation.ok ||
+      selectedSlugs.length + selectedSuggestions.length === 0 ||
+      validation.slugs.length + suggestionValidation.slugs.length >
+        MAX_TEMPLATE_CATALOG_SELECTION
+    ) {
       setSubmitError(t("submitFailed"));
       return;
     }
@@ -442,10 +612,16 @@ export function TemplatesStep({
     setSubmitError(null);
     setResults(null);
     try {
-      const res = await fetch("/api/onboarding/templates", {
+      const res = await fetch("/api/whatsapp/templates/catalog/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale, slugs: validation.slugs }),
+        body: JSON.stringify({
+          locale,
+          ...(validation.slugs.length > 0 ? { slugs: validation.slugs } : {}),
+          ...(suggestionValidation.slugs.length > 0
+            ? { suggestions: suggestionValidation.slugs }
+            : {}),
+        }),
       });
       if (!res.ok) {
         let message = t("submitFailed");
@@ -467,7 +643,12 @@ export function TemplatesStep({
         setSubmitError(t("invalidResponse"));
         return;
       }
-      setResults(data.results as TemplateSubmissionResult[]);
+      const nextResults = data.results as TemplateSubmissionResult[];
+      setResults(nextResults);
+      const failed = nextResults
+        .filter((result) => !result.ok && result.status === "failed")
+        .map((result) => result.slug);
+      setSelected(failed);
     } catch {
       setSubmitError(t("submitFailed"));
     } finally {
@@ -496,6 +677,9 @@ export function TemplatesStep({
       forbidden={forbidden}
       whatsappConnected={whatsappConnected}
       selected={selected}
+      suggestions={suggestions}
+      aiLoading={aiLoading}
+      aiFallback={aiFallback}
       submitting={submitting}
       results={results}
       submitError={submitError}

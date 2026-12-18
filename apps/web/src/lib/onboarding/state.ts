@@ -30,6 +30,10 @@
 
 import { isVertical, type Vertical } from "@/lib/ai/verticals";
 import {
+  normalizeTemplateSuggestionsState,
+  type TemplateSuggestionsState,
+} from "@/lib/whatsapp/template-catalog";
+import {
   BUSINESS_ANSWER_MAX,
   BUSINESS_DESCRIPTION_MAX,
   BUSINESS_FAQ_MAX_ITEMS,
@@ -56,6 +60,12 @@ export interface OnboardingState {
    *  "Tu negocio" tras un reload) de cuentas legacy (vertical +
    *  completedAt sin marker, que siguen cerrando en pantalla final). */
   businessPending?: boolean;
+  /** Business capture finished and the templates step is still pending
+   *  for new-flow accounts. Legacy accounts (kbCapturedAt without this
+   *  marker) stay closed. */
+  templatesPending?: boolean;
+  /** Personalized templates generated from onboarding business info. */
+  templateSuggestions?: TemplateSuggestionsState;
   /** Descripción libre del negocio capturada en el paso business. */
   businessDescription?: string;
   /** Respuestas del Q&A guiado del paso business. */
@@ -79,9 +89,9 @@ export interface OnboardingDetected {
 export const ONBOARDING_STEPS = [
   "whatsapp",
   "payments",
-  "templates",
   "vertical",
   "business",
+  "templates",
 ] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
 
@@ -127,6 +137,13 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
     state.templatesCompletedAt = templatesCompletedAt;
   }
   if (obj.businessPending === true) state.businessPending = true;
+  if (obj.templatesPending === true) state.templatesPending = true;
+  const templateSuggestions = normalizeTemplateSuggestionsState(
+    obj.templateSuggestions,
+  );
+  if (templateSuggestions !== undefined) {
+    state.templateSuggestions = templateSuggestions;
+  }
 
   const businessDescription = optionalString(obj.businessDescription);
   if (
@@ -155,9 +172,9 @@ export function stepStatus(
   return [
     { id: "whatsapp", done: detected.whatsapp },
     { id: "payments", done: detected.payments },
-    { id: "templates", done: state.templatesCompletedAt !== undefined },
     { id: "vertical", done: state.vertical !== undefined },
     { id: "business", done: state.kbCapturedAt !== undefined },
+    { id: "templates", done: state.templatesCompletedAt !== undefined },
   ];
 }
 
@@ -230,6 +247,9 @@ export function withBusinessCaptured(
     kbCapturedAt: nowIso,
   };
   delete next.businessPending;
+  if (next.templatesCompletedAt === undefined) {
+    next.templatesPending = true;
+  }
   return next;
 }
 
@@ -252,8 +272,52 @@ export function withTemplatesCompleted(
   state: OnboardingState,
   nowIso: string,
 ): OnboardingState {
-  if (state.templatesCompletedAt !== undefined) return state;
-  return { ...state, templatesCompletedAt: nowIso };
+  if (state.templatesCompletedAt !== undefined) {
+    if (state.templatesPending === undefined) return state;
+    const next = { ...state };
+    delete next.templatesPending;
+    return next;
+  }
+  const next: OnboardingState = { ...state, templatesCompletedAt: nowIso };
+  delete next.templatesPending;
+  return next;
+}
+
+/** Pure transition: store or clear personalized template suggestions. */
+export function withTemplateSuggestions(
+  state: OnboardingState,
+  suggestions: TemplateSuggestionsState | undefined,
+): OnboardingState {
+  if (suggestions === undefined) {
+    if (state.templateSuggestions === undefined) return state;
+    const next = { ...state };
+    delete next.templateSuggestions;
+    return next;
+  }
+  const normalized = normalizeTemplateSuggestionsState(suggestions);
+  if (normalized === undefined) return state;
+  return { ...state, templateSuggestions: normalized };
+}
+
+/** Pure transition: remove created suggestions from the cached list. */
+export function withoutTemplateSuggestions(
+  state: OnboardingState,
+  names: readonly string[],
+): OnboardingState {
+  const current = state.templateSuggestions;
+  if (!current || names.length === 0) return state;
+  const remove = new Set(names);
+  const remaining = current.items.filter((item) => !remove.has(item.name));
+  if (remaining.length === current.items.length) return state;
+  if (remaining.length === 0) {
+    const next = { ...state };
+    delete next.templateSuggestions;
+    return next;
+  }
+  return {
+    ...state,
+    templateSuggestions: { ...current, items: remaining },
+  };
 }
 
 /** Transición pura: wizard omitido.
@@ -268,10 +332,14 @@ export function withSkipped(
   nowIso: string,
 ): OnboardingState {
   if (state.skipped === true) return state;
-  // El flujo nuevo con businessPending todavía NO cerró el wizard: el
-  // skip sí lo cierra y limpia el marker. Una vertical legacy (sin
-  // marker) mantiene el no-op histórico.
-  if (state.vertical !== undefined && state.businessPending !== true) {
+  // El flujo nuevo con businessPending o templatesPending todavía NO
+  // cerró el wizard: el skip sí lo cierra y limpia el marker. Una
+  // vertical legacy (sin marker) mantiene el no-op histórico.
+  if (
+    state.vertical !== undefined &&
+    state.businessPending !== true &&
+    state.templatesPending !== true
+  ) {
     return state;
   }
   const next: OnboardingState = {
@@ -280,5 +348,6 @@ export function withSkipped(
     completedAt: nowIso,
   };
   delete next.businessPending;
+  delete next.templatesPending;
   return next;
 }

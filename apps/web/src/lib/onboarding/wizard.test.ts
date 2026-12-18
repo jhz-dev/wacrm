@@ -280,18 +280,19 @@ describe("firstPendingStep", () => {
       firstPendingStep(
         stepStatus({ vertical: "gym" }, { whatsapp: true, payments: true }),
       ),
-    ).toBe("templates");
+    ).toBe("business");
     expect(
       firstPendingStep(
         stepStatus(
           {
             vertical: "gym",
-            templatesCompletedAt: "2027-01-01T00:00:00Z",
+            kbCapturedAt: "2027-01-01T00:00:00Z",
+            templatesPending: true,
           },
           { whatsapp: true, payments: true },
         ),
       ),
-    ).toBe("business");
+    ).toBe("templates");
     expect(
       firstPendingStep(
         stepStatus(

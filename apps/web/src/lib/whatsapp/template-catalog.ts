@@ -67,7 +67,152 @@ export interface TemplateCatalogResponse {
   locale: string;
   language: TemplateLanguage;
   templates: TemplateCatalogItem[];
+  /** Account-specific AI suggestions persisted during onboarding. */
+  suggestions?: TemplateSuggestionItem[];
   can_submit: boolean;
+}
+
+export interface TemplateSuggestionItem {
+  slug: string;
+  name: string;
+  title: string;
+  description: string;
+  category: 'Marketing' | 'Utility';
+  language: string;
+  body_text: string;
+  sample_values: TemplateSampleValues;
+}
+
+export interface TemplateSuggestionsState {
+  generatedAt: string;
+  language: string;
+  sourceHash: string;
+  items: TemplateSuggestionItem[];
+}
+
+export interface TemplateSuggestionsResponse {
+  source: 'ai' | 'cached' | 'fallback';
+  suggestions: TemplateSuggestionItem[];
+  reason?: 'ai_unavailable' | 'no_context' | 'generation_failed';
+}
+
+export const MAX_TEMPLATE_SUGGESTIONS = 4;
+const SUGGESTION_TITLE_MAX = 100;
+const SUGGESTION_DESCRIPTION_MAX = 400;
+const SUGGESTION_NAME_MAX = 80;
+const SUGGESTION_SAMPLE_MAX = 160;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Tolerant normalization of AI template suggestions stored in
+ * accounts.onboarding_state (shape, caps and language only — full
+ * Meta payload validation happens server-side before submit).
+ */
+export function normalizeTemplateSuggestionsState(
+  raw: unknown,
+): TemplateSuggestionsState | undefined {
+  if (!isRecord(raw)) return undefined;
+  const generatedAt =
+    typeof raw.generatedAt === 'string' && raw.generatedAt.trim().length <= 64
+      ? raw.generatedAt.trim()
+      : null;
+  const language =
+    typeof raw.language === 'string' &&
+    (TEMPLATE_LANGUAGES as readonly string[]).includes(raw.language)
+      ? raw.language
+      : null;
+  const sourceHash =
+    typeof raw.sourceHash === 'string' &&
+    raw.sourceHash.trim().length > 0 &&
+    raw.sourceHash.trim().length <= 80
+      ? raw.sourceHash.trim()
+      : null;
+  if (!generatedAt || !language || !sourceHash) return undefined;
+  if (!Array.isArray(raw.items)) return undefined;
+
+  const items: TemplateSuggestionItem[] = [];
+  const seen = new Set<string>();
+  for (const rawItem of raw.items) {
+    if (items.length >= MAX_TEMPLATE_SUGGESTIONS) break;
+    if (!isRecord(rawItem)) continue;
+    const name = typeof rawItem.name === 'string' ? rawItem.name.trim() : '';
+    if (
+      !name ||
+      name.length > SUGGESTION_NAME_MAX ||
+      !TEMPLATE_CATALOG_SLUG_REGEX.test(name) ||
+      seen.has(name)
+    ) {
+      continue;
+    }
+    const title =
+      typeof rawItem.title === 'string' ? rawItem.title.trim() : '';
+    const description =
+      typeof rawItem.description === 'string'
+        ? rawItem.description.trim()
+        : '';
+    const category = rawItem.category === 'Marketing' ? 'Marketing' : rawItem.category === 'Utility' ? 'Utility' : null;
+    const bodyText =
+      typeof rawItem.body_text === 'string' ? rawItem.body_text.trim() : '';
+    const sampleValues = isRecord(rawItem.sample_values)
+      ? rawItem.sample_values
+      : null;
+    const bodySamples = Array.isArray(sampleValues?.body)
+      ? sampleValues.body
+      : null;
+    if (
+      !title ||
+      title.length > SUGGESTION_TITLE_MAX ||
+      !description ||
+      description.length > SUGGESTION_DESCRIPTION_MAX ||
+      !category ||
+      !bodyText ||
+      bodyText.length > 1024 ||
+      !bodySamples ||
+      bodySamples.length > 6
+    ) {
+      continue;
+    }
+    const samples = bodySamples.map((sample) =>
+      typeof sample === 'string' ? sample.trim() : '',
+    );
+    if (
+      samples.some(
+        (sample) =>
+          sample.length === 0 || sample.length > SUGGESTION_SAMPLE_MAX,
+      )
+    ) {
+      continue;
+    }
+    seen.add(name);
+    items.push({
+      slug: name,
+      name,
+      title,
+      description,
+      category,
+      language,
+      body_text: bodyText,
+      sample_values: { body: samples },
+    });
+  }
+
+  return { generatedAt, language, sourceHash, items };
+}
+
+/** Convert a stored AI suggestion into the shared submit payload. */
+export function templateSuggestionToPayload(
+  item: TemplateSuggestionItem,
+): TemplatePayload {
+  return {
+    name: item.name,
+    category: item.category,
+    language: item.language,
+    body_text: item.body_text,
+    sample_values: item.sample_values,
+  };
 }
 
 export interface TemplateSubmissionResult {

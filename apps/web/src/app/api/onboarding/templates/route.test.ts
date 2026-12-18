@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   metaBehaviors: {} as Record<string, 'ok' | 'fail' | 'rate_limit'>,
   catalogError: null as { message: string } | null,
   saveError: null as { message: string } | null,
+  onboardingState: {} as Record<string, unknown>,
+  accountUpdates: [] as Record<string, unknown>[],
 }))
 
 function catalogRow(
@@ -58,6 +60,28 @@ const CATALOG = [
 function makeAdmin() {
   return {
     from: vi.fn((table: string) => {
+      if (table === 'accounts') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn(async () => ({
+                data: { onboarding_state: h.onboardingState },
+                error: null,
+              })),
+            })),
+          })),
+          update: vi.fn((patch: Record<string, unknown>) => ({
+            eq: vi.fn(async () => {
+              h.accountUpdates.push(patch)
+              h.onboardingState = (patch.onboarding_state ?? {}) as Record<
+                string,
+                unknown
+              >
+              return { error: null }
+            }),
+          })),
+        }
+      }
       if (table !== 'template_catalog') {
         throw new Error(`unexpected admin table: ${table}`)
       }
@@ -223,6 +247,8 @@ beforeEach(() => {
   h.metaBehaviors = {}
   h.catalogError = null
   h.saveError = null
+  h.onboardingState = {}
+  h.accountUpdates = []
   vi.stubEnv('WHATSAPP_TEMPLATES_DRY_RUN', 'true')
 })
 
@@ -438,6 +464,96 @@ describe('POST /api/onboarding/templates — submission', () => {
     expect(body.results[2]).toMatchObject({ slug: 'order_ready', ok: false })
     expect(h.metaCalls).toEqual(['appointment_reminder'])
     expect(h.writes).toHaveLength(1)
+  })
+
+  it('submits stored AI suggestions and removes them from onboarding_state', async () => {
+    h.onboardingState = {
+      vertical: 'shop',
+      templateSuggestions: {
+        generatedAt: '2026-12-18T00:00:00Z',
+        language: 'es_CO',
+        sourceHash: 'hash-1',
+        items: [
+          {
+            slug: 'recordatorio_cita',
+            name: 'recordatorio_cita',
+            title: 'Recordatorio de cita',
+            description: 'Recuerda la cita',
+            category: 'Utility',
+            language: 'es_CO',
+            body_text: 'Hola {{1}}, tu cita es {{2}}.',
+            sample_values: { body: ['Ana', 'viernes'] },
+          },
+        ],
+      },
+    }
+
+    const res = await post({
+      locale: 'es',
+      suggestions: ['recordatorio_cita'],
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.results).toEqual([
+      {
+        slug: 'recordatorio_cita',
+        ok: true,
+        status: 'submitted',
+        template: {
+          id: 'tpl-recordatorio_cita',
+          status: 'PENDING',
+          meta_template_id: expect.stringMatching(/^dry-run-/),
+        },
+      },
+    ])
+    expect(h.writes).toHaveLength(1)
+    expect(h.writes[0].row).toMatchObject({
+      account_id: 'acct-1',
+      user_id: 'user-1',
+      name: 'recordatorio_cita',
+      body_text: 'Hola {{1}}, tu cita es {{2}}.',
+    })
+    expect(h.accountUpdates).toHaveLength(1)
+    expect(h.onboardingState.templateSuggestions).toBeUndefined()
+  })
+
+  it('unknown or mismatched-language suggestion → 400', async () => {
+    const missing = await post({ suggestions: ['recordatorio_cita'] })
+    expect(missing.status).toBe(400)
+
+    h.onboardingState = {
+      templateSuggestions: {
+        generatedAt: '2026-12-18T00:00:00Z',
+        language: 'en_US',
+        sourceHash: 'hash-1',
+        items: [
+          {
+            slug: 'recordatorio_cita',
+            name: 'recordatorio_cita',
+            title: 'Reminder',
+            description: 'Reminder',
+            category: 'Utility',
+            language: 'en_US',
+            body_text: 'Hi {{1}}, your appointment is {{2}}.',
+            sample_values: { body: ['Ana', 'Friday'] },
+          },
+        ],
+      },
+    }
+    const wrongLanguage = await post({
+      locale: 'es',
+      suggestions: ['recordatorio_cita'],
+    })
+    expect(wrongLanguage.status).toBe(400)
+    expect(h.writes).toEqual([])
+  })
+
+  it('caps combined slugs + suggestions at 10', async () => {
+    const res = await post({
+      slugs: Array.from({ length: 10 }, (_, i) => `slug_${i}`),
+      suggestions: ['recordatorio_cita'],
+    })
+    expect(res.status).toBe(400)
   })
 
   it('rate limits per user with the whatsapp-admin bucket', async () => {

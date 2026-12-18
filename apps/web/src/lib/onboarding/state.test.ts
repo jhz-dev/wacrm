@@ -30,8 +30,10 @@ import {
   stepStatus,
   withBusinessCaptured,
   withSkipped,
+  withTemplateSuggestions,
   withTemplatesCompleted,
   withVerticalCompleted,
+  withoutTemplateSuggestions,
   type OnboardingDetected,
 } from "./state";
 
@@ -184,6 +186,42 @@ describe("normalizeOnboardingState", () => {
     ).toEqual({ vertical: "clinic", completedAt: NOW });
   });
 
+  it("conserva templatesPending y normaliza templateSuggestions", () => {
+    const suggestion = {
+      slug: "recordatorio_cita",
+      name: "recordatorio_cita",
+      title: "Recordatorio de cita",
+      description: "Recuerda la cita",
+      category: "Utility",
+      language: "es_CO",
+      body_text: "Hola {{1}}, tu cita es {{2}}.",
+      sample_values: { body: ["Ana", "viernes"] },
+    };
+    const normalized = normalizeOnboardingState({
+      templatesPending: true,
+      templateSuggestions: {
+        generatedAt: NOW,
+        language: "es_CO",
+        sourceHash: "hash-1",
+        items: [
+          suggestion,
+          { ...suggestion, name: "MAL", slug: "MAL" },
+          { ...suggestion, name: "sin_titulo", title: "" },
+        ],
+      },
+    });
+    expect(normalized.templatesPending).toBe(true);
+    expect(normalized.templateSuggestions).toEqual({
+      generatedAt: NOW,
+      language: "es_CO",
+      sourceHash: "hash-1",
+      items: [suggestion],
+    });
+    expect(
+      normalizeOnboardingState({ templateSuggestions: { language: "es_CO" } }),
+    ).toEqual({});
+  });
+
   it("descarta tipos equivocados campo por campo", () => {
     const raw = {
       vertical: 7,
@@ -203,16 +241,16 @@ describe("stepStatus — done por paso", () => {
     expect(ONBOARDING_STEPS).toEqual([
       "whatsapp",
       "payments",
-      "templates",
       "vertical",
       "business",
+      "templates",
     ]);
     expect(stepStatus({}, detected).map((s) => s.id)).toEqual([
       "whatsapp",
       "payments",
-      "templates",
       "vertical",
       "business",
+      "templates",
     ]);
   });
 
@@ -222,19 +260,19 @@ describe("stepStatus — done por paso", () => {
     expect(steps[1]).toEqual({ id: "payments", done: false });
   });
 
-  it("templates sale de templatesCompletedAt", () => {
-    expect(stepStatus({}, detected)[2].done).toBe(false);
-    expect(stepStatus({ templatesCompletedAt: NOW }, detected)[2].done).toBe(true);
-  });
-
   it("vertical sale del estado persistido", () => {
-    expect(stepStatus({}, detected)[3].done).toBe(false);
-    expect(stepStatus({ vertical: "gym" }, detected)[3].done).toBe(true);
+    expect(stepStatus({}, detected)[2].done).toBe(false);
+    expect(stepStatus({ vertical: "gym" }, detected)[2].done).toBe(true);
   });
 
   it("business sale de kbCapturedAt", () => {
+    expect(stepStatus({}, detected)[3].done).toBe(false);
+    expect(stepStatus({ kbCapturedAt: NOW }, detected)[3].done).toBe(true);
+  });
+
+  it("templates sale de templatesCompletedAt", () => {
     expect(stepStatus({}, detected)[4].done).toBe(false);
-    expect(stepStatus({ kbCapturedAt: NOW }, detected)[4].done).toBe(true);
+    expect(stepStatus({ templatesCompletedAt: NOW }, detected)[4].done).toBe(true);
   });
 
   it("skipped NO marca pasos individuales como done (solo cierra el wizard)", () => {
@@ -330,11 +368,11 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
     expect(withSkipped({}, NOW)).toEqual({ skipped: true, completedAt: NOW });
   });
 
-  it("withTemplatesCompleted setea el marker y es idempotente", () => {
-    const prev = { vertical: "gym" as const };
+  it("withTemplatesCompleted setea el marker, limpia templatesPending y es idempotente", () => {
+    const prev = { vertical: "gym" as const, templatesPending: true };
     const next = withTemplatesCompleted(prev, NOW);
     expect(next).toEqual({ vertical: "gym", templatesCompletedAt: NOW });
-    expect(prev).toEqual({ vertical: "gym" });
+    expect(prev).toEqual({ vertical: "gym", templatesPending: true });
     expect(
       withTemplatesCompleted(
         { templatesCompletedAt: "2027-01-01T00:00:00Z" },
@@ -366,6 +404,47 @@ describe("withVerticalCompleted / withSkipped — transiciones puras", () => {
     const next = withSkipped(pending, NOW);
     expect(next).toEqual({ vertical: "gym", skipped: true, completedAt: NOW });
     expect(next.businessPending).toBeUndefined();
+  });
+
+  it("skip limpia templatesPending", () => {
+    const pending = {
+      vertical: "gym" as const,
+      templatesPending: true,
+      kbCapturedAt: NOW,
+    };
+    const next = withSkipped(pending, NOW + "1");
+    expect(next.templatesPending).toBeUndefined();
+    expect(next.skipped).toBe(true);
+  });
+
+  it("withTemplateSuggestions guarda, reemplaza y limpia; without filtra por nombre", () => {
+    const suggestion = {
+      slug: "recordatorio_cita",
+      name: "recordatorio_cita",
+      title: "Recordatorio de cita",
+      description: "Recuerda la cita",
+      category: "Utility" as const,
+      language: "es_CO",
+      body_text: "Hola {{1}}",
+      sample_values: { body: ["Ana"] },
+    };
+    const stored = withTemplateSuggestions({ vertical: "gym" }, {
+      generatedAt: NOW,
+      language: "es_CO",
+      sourceHash: "hash-1",
+      items: [suggestion],
+    });
+    expect(stored.templateSuggestions?.items).toHaveLength(1);
+
+    const removed = withoutTemplateSuggestions(stored, ["recordatorio_cita"]);
+    expect(removed.templateSuggestions).toBeUndefined();
+    expect(stored.templateSuggestions?.items).toHaveLength(1);
+
+    const kept = withoutTemplateSuggestions(stored, ["otra"]);
+    expect(kept).toBe(stored);
+    expect(withTemplateSuggestions(stored, undefined)).toEqual({
+      vertical: "gym",
+    });
   });
 
   it("skip después de skip → no-op (completedAt original intacto)", () => {
@@ -401,7 +480,19 @@ describe("withBusinessCaptured", () => {
       },
       knowledgeDocIds: ["doc-old", "doc-new"],
       kbCapturedAt: NOW,
+      templatesPending: true,
     });
+  });
+
+  it("no marca templatesPending si las plantillas ya se completaron", () => {
+    const next = withBusinessCaptured(
+      { templatesCompletedAt: "2027-01-01T00:00:00Z" },
+      { businessDescription: "Vendemos café" },
+      ["doc-1"],
+      NOW,
+    );
+    expect(next.templatesPending).toBeUndefined();
+    expect(next.templatesCompletedAt).toBe("2027-01-01T00:00:00Z");
   });
 
   it("guarda websiteUrl válida y no pisa la previa si no viene en el payload", () => {
@@ -430,7 +521,7 @@ describe("withBusinessCaptured", () => {
     expect(invalid.websiteUrl).toBe("https://katycabakery.co");
   });
 
-  it("limpia businessPending al capturar el negocio", () => {
+  it("limpia businessPending y marca templatesPending al capturar el negocio", () => {
     const next = withBusinessCaptured(
       { vertical: "shop", completedAt: NOW, businessPending: true },
       { businessDescription: "Vendemos café" },
@@ -439,6 +530,7 @@ describe("withBusinessCaptured", () => {
     );
     expect(next.businessPending).toBeUndefined();
     expect(next.kbCapturedAt).toBe(NOW);
+    expect(next.templatesPending).toBe(true);
   });
 
   it("no pisa la descripción previa si el nuevo payload no la trae", () => {

@@ -172,6 +172,33 @@ describe("SuggestedTemplatesBody — Settings section", () => {
     expect(forbidden).not.toContain("Crear en Meta");
   });
 
+  it("renders AI suggestions above general templates with localized headings", () => {
+    const html = body({
+      catalog: {
+        ...CATALOG,
+        suggestions: [
+          {
+            slug: "recordatorio_cita",
+            name: "recordatorio_cita",
+            title: "Recordatorio de cita",
+            description: "Recordatorio personalizado para tu negocio.",
+            category: "Utility",
+            language: "es_CO",
+            body_text: "Hola {{1}}, te esperamos el {{2}}.",
+            sample_values: { body: ["Ana", "viernes"] },
+          },
+        ],
+      },
+      selected: ["recordatorio_cita"],
+    });
+    expect(html).toContain(t.aiTitle);
+    expect(html).toContain(t.aiHint);
+    expect(html).toContain("Recordatorio personalizado para tu negocio.");
+    expect(html).toContain(t.generalTitle);
+    expect(html).toContain("Hola Ana, te esperamos el viernes.");
+    expect(html).toContain("1 seleccionada");
+  });
+
   it("renders loading, load error with retry, and empty catalog states", () => {
     expect(body({ catalog: null, loading: true })).toContain(t.loading);
 
