@@ -26,6 +26,17 @@ describe("next.config Cache-Control", () => {
     expect(await cacheControlFor("/api/whatsapp/templates")).toBe("no-store");
   });
 
+  it("ships a CSP header (enforced in production, report-only in dev/test)", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const headers = rules.flatMap((rule) => rule.headers);
+    const csp = headers.find(
+      (header) =>
+        header.key === "Content-Security-Policy" ||
+        header.key === "Content-Security-Policy-Report-Only",
+    );
+    expect(csp?.value).toContain("default-src 'self'");
+  });
+
   it.each(["/_next/static/chunks/app.js", "/_next/image"])(
     "leaves %s to Next's own caching",
     async (pathname) => {

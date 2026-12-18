@@ -61,6 +61,7 @@ function runs(count: number, ageHours: number, flowId = 'flow-1') {
 }
 
 beforeEach(() => {
+  delete process.env.FLOWS_CRON_SECRET
   process.env.AUTOMATION_CRON_SECRET = 'cron-secret'
   h.rpcCalls = []
   h.rpcError = null
@@ -96,9 +97,27 @@ describe('GET /api/flows/cron', () => {
     expect(h.tables.flow_runs.every((r) => r.status === 'timed_out')).toBe(true)
   })
 
-  it('reports a failed scan', async () => {
+  it('reports a failed scan without leaking the database error', async () => {
     h.rpcError = { message: 'function missing' }
     const res = await call()
     expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'internal error', swept: 0 })
+  })
+
+  it('prefers FLOWS_CRON_SECRET over the shared fallback', async () => {
+    process.env.FLOWS_CRON_SECRET = 'flows-only-secret'
+    const ok = await GET(
+      new Request('http://localhost/api/flows/cron', {
+        headers: { 'x-cron-secret': 'flows-only-secret' },
+      }),
+    )
+    expect(ok.status).toBe(200)
+
+    const fallback = await GET(
+      new Request('http://localhost/api/flows/cron', {
+        headers: { 'x-cron-secret': 'cron-secret' },
+      }),
+    )
+    expect(fallback.status).toBe(401)
   })
 })

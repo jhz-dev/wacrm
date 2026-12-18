@@ -55,6 +55,18 @@ export class CheckoutError extends Error {
   }
 }
 
+/** Extrae solo un código de error seguro del payload de Wompi (nunca
+ *  el payload crudo, que puede traer emails/datos de la transacción). */
+function gatewayErrorCode(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const error = (payload as { error?: unknown }).error;
+  if (!error || typeof error !== "object") return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+    ? code
+    : null;
+}
+
 /** Traduce errores de pasarela a CheckoutError con copy del catálogo. */
 export function toCheckoutError(err: unknown): CheckoutError {
   if (err instanceof CheckoutError) return err;
@@ -62,7 +74,10 @@ export function toCheckoutError(err: unknown): CheckoutError {
     return new CheckoutError(503, err.message);
   }
   if (err instanceof WompiApiError) {
-    console.error("[checkout] error de la pasarela:", err.status, err.payload);
+    console.error(
+      "[checkout] error de la pasarela:",
+      JSON.stringify({ status: err.status, code: gatewayErrorCode(err.payload) })
+    );
     return new CheckoutError(502, t("gatewayError"));
   }
   throw err;

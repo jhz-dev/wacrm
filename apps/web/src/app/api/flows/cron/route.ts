@@ -25,10 +25,9 @@ interface TimedOutRunRow {
  * index on `flow_runs WHERE status='active'`) forever — blocking any
  * new triggers for them. The cron is therefore not optional.
  *
- * Auth: re-uses `AUTOMATION_CRON_SECRET` so operators only have one
- * secret to provision. The two endpoints (`/api/automations/cron`
- * and this one) are independent operations; we keep them on separate
- * URLs so one failing doesn't block the other.
+ * Auth: `x-cron-secret` compared timing-safe against FLOWS_CRON_SECRET,
+ * falling back to AUTOMATION_CRON_SECRET when the dedicated secret is
+ * unset (same pattern as scheduling/parser/DIAN crons).
  *
  * Hosting: hit on a schedule (Vercel Cron / GitHub Actions / external
  * pinger). A 5-minute interval is more than enough for a 24h timeout
@@ -36,7 +35,10 @@ interface TimedOutRunRow {
  * tenants.
  */
 export async function GET(request: Request) {
-  const expected = process.env.AUTOMATION_CRON_SECRET
+  const expected =
+    process.env.FLOWS_CRON_SECRET?.trim() ||
+    process.env.AUTOMATION_CRON_SECRET?.trim() ||
+    null
   if (!expected) {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }
@@ -64,8 +66,11 @@ export async function GET(request: Request) {
       p_limit: TIMEOUT_SWEEP_PAGE_SIZE,
     })
     if (error) {
-      console.error('[flows-cron] timed-out run scan failed:', error.message)
-      return NextResponse.json({ error: error.message, swept }, { status: 500 })
+      console.error(
+        '[flows-cron] timed-out run scan failed:',
+        JSON.stringify({ code: error.code ?? null }),
+      )
+      return NextResponse.json({ error: 'internal error', swept }, { status: 500 })
     }
 
     const rows = (runs ?? []) as TimedOutRunRow[]

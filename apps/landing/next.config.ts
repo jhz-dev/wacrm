@@ -16,9 +16,8 @@ const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
  * sin beneficio.
  *
  * Los headers de seguridad replican los del app (next.config.ts en la
- * raíz) con una diferencia deliberada: no hay CSP. El app la tiene en
- * report-only sobre un bundle con inline scripts; acá no hay sesión ni
- * datos de usuario, y una CSP a medio hacer solo genera ruido.
+ * raíz). La CSP se enforcea en producción y queda report-only en dev
+ * (Next HMR necesita eval/websockets locales).
  */
 const SECURITY_HEADERS = [
   {
@@ -33,6 +32,24 @@ const SECURITY_HEADERS = [
     // microphone=(self) para las notas de voz del inbox.
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  },
+  {
+    key:
+      process.env.NODE_ENV === "production"
+        ? "Content-Security-Policy"
+        : "Content-Security-Policy-Report-Only",
+    value: [
+      "default-src 'self'",
+      // Next.js inline hydration/bootstrap scripts; no third-party scripts.
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "),
   },
 ] as const;
 

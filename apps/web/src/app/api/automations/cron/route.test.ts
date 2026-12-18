@@ -97,6 +97,7 @@ const PLAIN_AUTO = {
 };
 
 beforeEach(() => {
+  delete process.env.AUTOMATIONS_CRON_SECRET;
   process.env.AUTOMATION_CRON_SECRET = SECRET;
   vi.useFakeTimers();
   h.claim.mockClear();
@@ -193,5 +194,16 @@ describe("drain del cron × ventana legal de cobranza", () => {
 
     const res = await get();
     expect(res.status).toBe(503);
+  });
+
+  it("prefiere AUTOMATIONS_CRON_SECRET sobre el fallback compartido", async () => {
+    process.env.AUTOMATIONS_CRON_SECRET = "automations-only-secret";
+    vi.setSystemTime(new Date("2026-12-13T17:00:00.000Z"));
+    h.db = createFakeDb({});
+
+    // `get()` from this file sends SECRET (the fallback); with a dedicated
+    // secret configured, the fallback must no longer authenticate.
+    const res = await get();
+    expect(res.status).toBe(401);
   });
 });

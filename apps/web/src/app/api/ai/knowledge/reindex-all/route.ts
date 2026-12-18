@@ -8,8 +8,8 @@ import type { EmbeddingsConfig } from '@/lib/ai/types'
 // Manual/operator-driven global KB reindex after an embeddings provider
 // change (e.g. migration 095 invalidated legacy qwen3-embedding docs).
 // Reuses the cron auth pattern: `x-cron-secret` compared against
-// `AUTOMATION_CRON_SECRET` with timingSafeEqual (503 if unset, 401 on
-// mismatch). No rate limit: the secret is the gate and the job is
+// `AI_REINDEX_CRON_SECRET` (fallback `AUTOMATION_CRON_SECRET`) with
+// timingSafeEqual (503 if neither is set, 401 on mismatch). No rate limit: the secret is the gate and the job is
 // idempotent/resumable via cursor.
 export const maxDuration = 60
 
@@ -114,7 +114,10 @@ function fetchDocsPage(
 }
 
 export async function POST(request: Request) {
-  const expected = process.env.AUTOMATION_CRON_SECRET
+  const expected =
+    process.env.AI_REINDEX_CRON_SECRET?.trim() ||
+    process.env.AUTOMATION_CRON_SECRET?.trim() ||
+    null
   if (!expected) {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }

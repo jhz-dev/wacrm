@@ -4,9 +4,10 @@ import type { NextConfig } from 'next';
 /**
  * Security headers for the admin console. Mirrors the baseline from the
  * CRM app and landing (HSTS, nosniff, frame denial, referrer policy,
- * restricted permissions) plus a report-only CSP that allows the
- * Supabase Auth calls made by the login form. The admin app is internal
- * and never indexable (see root layout metadata robots).
+ * restricted permissions) plus a CSP that allows the Supabase Auth calls
+ * made by the login form. Enforced in production; report-only in dev.
+ * The admin app is internal and never indexable (see root layout
+ * metadata robots).
  */
 const SECURITY_HEADERS = [
   {
@@ -21,7 +22,10 @@ const SECURITY_HEADERS = [
     value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   },
   {
-    key: 'Content-Security-Policy-Report-Only',
+    key:
+      process.env.NODE_ENV === 'production'
+        ? 'Content-Security-Policy'
+        : 'Content-Security-Policy-Report-Only',
     value: [
       "default-src 'self'",
       // Next.js needs inline/eval for its hydration and dev bundles.

@@ -9,10 +9,11 @@
 // cliente). Hallazgo verificado en docs.wompi.co (§1 del plan).
 //
 // Seguridad: patrón de los crons del repo (automations/flows) —
-// header `x-cron-secret` comparado con `AUTOMATION_CRON_SECRET`
-// vía timingSafeEqual. D6: el pinger externo se define al planear
-// el deploy; el runbook (T6.4) documenta la invocación manual, que
-// es segura porque la corrida es idempotente (ver renewals.ts).
+// header `x-cron-secret` comparado con `BILLING_CRON_SECRET` (fallback
+// `AUTOMATION_CRON_SECRET`) vía timingSafeEqual. D6: el pinger externo
+// se define al planear el deploy; el runbook (T6.4) documenta la
+// invocación manual, que es segura porque la corrida es idempotente
+// (ver renewals.ts).
 //
 // Sin pasarela configurada la corrida NO se cae: expira trials y
 // procesa cancelaciones (gateway null → los cobros se omiten).
@@ -32,7 +33,10 @@ import type { PaymentGateway } from "@/lib/billing/gateway";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  const expected = process.env.AUTOMATION_CRON_SECRET;
+  const expected =
+    process.env.BILLING_CRON_SECRET?.trim() ||
+    process.env.AUTOMATION_CRON_SECRET?.trim() ||
+    null;
   if (!expected) {
     return NextResponse.json({ error: "cron not configured" }, { status: 503 });
   }
