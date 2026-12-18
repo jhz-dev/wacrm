@@ -49,6 +49,13 @@ pnpm --filter @chatteo/landing test
 pnpm --filter @chatteo/admin test
 ```
 
+## Dependency audit
+
+See [node-dependency-audit.md](./node-dependency-audit.md) for the inventory of
+every direct npm package across the workspaces (purpose, usage evidence,
+necessity verdict, replacement plan) and the transitive footprint summary. Keep
+that table updated when adding or removing dependencies.
+
 ## Environment files
 
 - `apps/web/.env.local` — read by Next dev/build for the CRM app. Copy from
