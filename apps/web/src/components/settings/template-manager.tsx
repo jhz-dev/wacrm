@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
@@ -552,12 +553,20 @@ export function TemplateManager() {
         }
       />
 
-      <SuggestedTemplatesPanel
-        onTemplatesChanged={() => {
-          if (accountId) void refreshTemplatesSilently(accountId);
-        }}
-      />
+      <Tabs defaultValue="created" className="gap-4">
+        <TabsList className="w-fit">
+          <TabsTrigger value="created" className="px-3">
+            {t('tabs.created')}
+            <span className="text-muted-foreground text-xs tabular-nums">
+              ({templates.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="suggested" className="px-3">
+            {t('tabs.suggested')}
+          </TabsTrigger>
+        </TabsList>
 
+        <TabsContent value="created" className="space-y-4">
       {templates.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -680,6 +689,16 @@ export function TemplateManager() {
           })}
         </div>
       )}
+        </TabsContent>
+
+        <TabsContent value="suggested">
+          <SuggestedTemplatesPanel
+            onTemplatesChanged={() => {
+              if (accountId) void refreshTemplatesSilently(accountId);
+            }}
+          />
+        </TabsContent>
+      </Tabs>
 
       <Dialog
         open={dialogOpen}
