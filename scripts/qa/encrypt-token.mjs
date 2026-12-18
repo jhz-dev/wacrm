@@ -6,7 +6,9 @@
 // Node >= 23.6 importa el .ts directamente (type stripping nativo).
 // ENCRYPTION_KEY se lee de .env.local (o del entorno, si ya está).
 //
-// Uso: node scripts/qa/encrypt-token.mjs "<texto-en-claro>"
+// Uso (preferido: el plaintext va por stdin, no en argv/`ps`):
+//   printf '%s' "<texto-en-claro>" | node scripts/qa/encrypt-token.mjs
+// Compatibilidad: node scripts/qa/encrypt-token.mjs "<texto-en-claro>"
 //      → imprime el ciphertext <iv-hex>:<ct-hex>:<tag-hex> en stdout.
 // Hace un round-trip decrypt() de verificación antes de imprimir.
 // ============================================================
@@ -26,16 +28,22 @@ if (!process.env.ENCRYPTION_KEY) {
   process.env.ENCRYPTION_KEY = match[1].trim();
 }
 
-const plaintext = process.argv[2];
+const plaintext =
+  process.argv[2] !== undefined
+    ? process.argv[2]
+    : fs.readFileSync(0, "utf8").replace(/\r?\n$/, "");
 if (!plaintext) {
-  console.error('uso: node scripts/qa/encrypt-token.mjs "<texto>"');
+  console.error(
+    'uso: printf \'%s\' "<texto>" | node scripts/qa/encrypt-token.mjs',
+  );
   process.exit(1);
 }
 
 // Import DINÁMICO: encryption.ts lee process.env.ENCRYPTION_KEY al
 // cargar el módulo, así que el env debe estar listo antes.
+// Monorepo: el módulo vive en apps/web/src/lib/whatsapp/encryption.ts.
 const { encrypt, decrypt } = await import(
-  path.join(repoRoot, "src/lib/whatsapp/encryption.ts")
+  path.join(repoRoot, "apps/web/src/lib/whatsapp/encryption.ts")
 );
 
 const ciphertext = encrypt(plaintext);

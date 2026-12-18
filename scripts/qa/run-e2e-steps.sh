@@ -19,23 +19,28 @@
 # de prueba (igual que el checklist) y archivos bajo demos/w2.
 # ============================================================
 set -uo pipefail
+umask 077
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
 W2="$ROOT/demos/w2"
 STATE="$W2/.state/e2e.env"
 LOG="$W2/e2e-trial-loop.log"
 mkdir -p "$W2/.state" "$W2/.cookies"
+chmod 700 "$W2/.state" "$W2/.cookies" 2>/dev/null || true
 
 PHASE="${1:-all}"
 APP="${APP:-http://localhost:3000}"
 DB_CONTAINER="${DB_CONTAINER:-supabase_db_wacrm}"
 INBUCKET="${INBUCKET:-http://127.0.0.1:54324}"
-# Secretos del bloque QA de .env.local (start-qa-mocks.sh los genera
-# por corrida) o del entorno. Sin valores por defecto en el repo.
+# Secretos del bloque QA de apps/web/.env.local (start-qa-mocks.sh los
+# genera por corrida) o del entorno; fallback al .env.local raíz (Docker).
+# Sin valores por defecto en el repo.
+QA_ENV_FILE="$ROOT/apps/web/.env.local"
+[[ -f "$QA_ENV_FILE" ]] || QA_ENV_FILE="$ROOT/.env.local"
 env_local_value() {
   local key="$1"
-  [[ -f .env.local ]] || return 0
-  sed -n "s/^${key}=//p" .env.local | tail -n 1 | tr -d '\r'
+  [[ -f "$QA_ENV_FILE" ]] || return 0
+  sed -n "s/^${key}=//p" "$QA_ENV_FILE" | tail -n 1 | tr -d '\r'
 }
 META_APP_SECRET="${META_APP_SECRET:-$(env_local_value META_APP_SECRET)}"
 AUTOMATION_CRON_SECRET="${AUTOMATION_CRON_SECRET:-$(env_local_value AUTOMATION_CRON_SECRET)}"
@@ -50,19 +55,30 @@ if [[ -z "$E2E_PASSWORD" || -z "$E2E_STARTER_PASSWORD" ]]; then
   echo "FALTA E2E_PASSWORD (y E2E_STARTER_PASSWORD si querés una distinta para la cuenta Starter)" >&2
   exit 2
 fi
-BYOA_WEBHOOK_SECRET="${BYOA_WEBHOOK_SECRET:-wompi_events_qa_byoa}"
-BYOA_PRIVATE_KEY="${BYOA_PRIVATE_KEY:-prv_test_qa_byoa_e2e}"
-BYOA_PUBLIC_KEY="${BYOA_PUBLIC_KEY:-pub_test_qa_byoa_e2e}"
+export E2E_PASSWORD E2E_STARTER_PASSWORD
+QA_MOCK_SUFFIX="$(date +%s)"
+BYOA_WEBHOOK_SECRET="${BYOA_WEBHOOK_SECRET:-wompi_events_qa_${QA_MOCK_SUFFIX}}"
+BYOA_PRIVATE_KEY="${BYOA_PRIVATE_KEY:-prv_test_qa_byoa_${QA_MOCK_SUFFIX}}"
+BYOA_PUBLIC_KEY="${BYOA_PUBLIC_KEY:-pub_test_qa_byoa_${QA_MOCK_SUFFIX}}"
 WA_PHONE_NUMBER_ID="${WA_PHONE_NUMBER_ID:-15550001111PID}"
 WA_WABA_ID="${WA_WABA_ID:-WABA_QA_E2E}"
-WA_TOKEN_PLAIN="${WA_TOKEN_PLAIN:-EAAMockQaTokenE2E0001}"
+WA_TOKEN_PLAIN="${WA_TOKEN_PLAIN:-EAAMockQaTokenE2E${QA_MOCK_SUFFIX}}"
 CUSTOMER_PHONE="${CUSTOMER_PHONE:-573001112222}"
 
 exec > >(tee -a "$LOG") 2>&1
 
 FAILURES=0
 step() { echo; echo "=========================================================="; echo "=== $1  ($(date '+%F %T'))"; echo "=========================================================="; }
-run()  { echo "\$ $*"; eval "$@"; }
+# Redacta secretos que nunca deberían quedar escritos en el log. La
+# contraseña se pasa por entorno (--password-env), así que no aparece en
+# los comandos; esto es una defensa extra por si algún comando la incluye.
+redact_cmd() {
+  sed -E \
+    -e "s/(--password[[:space:]]+)[^[:space:]]+/\1<redacted>/g" \
+    -e "s/(--password=)[^[:space:]]+/\1<redacted>/g" \
+    -e "s/(Cookie:[[:space:]]*)[^']+/\1<redacted>/g"
+}
+run() { echo "\$ $(printf '%s' "$1" | redact_cmd)"; eval "$1"; }
 assert_eq() { # assert_eq <esperado> <actual> <etiqueta>
   if [[ "$1" == "$2" ]]; then
     echo "ASSERT ✓ $3: [$2]"
@@ -101,13 +117,13 @@ run "psqlq \"SELECT 'migrations-072:'||column_name FROM information_schema.colum
 
 RUN_TS="$(date +%s)"
 EMAIL="qa-e2e-pro-${RUN_TS}@partrio.test"
-PASSWORD="$E2E_PASSWORD"
 COOKIE_FILE="$W2/.cookies/e2e-pro-${RUN_TS}.cookie"
 # phone_number_id único por corrida (UNIQUE global en whatsapp_config).
 WA_PHONE_NUMBER_ID="PIDQA${RUN_TS}"
 
 step "PASO 1 — Registro con tier Pro → trial 20 días (trigger 062)"
-run "node scripts/qa/signup-and-cookies.mjs --email '$EMAIL' --password '$PASSWORD' --name 'Gimnasio E2E Pro' --plan pro --cookie-out '$COOKIE_FILE'"
+# La contraseña viaja por E2E_PASSWORD (entorno), no por argv/logs.
+run "node scripts/qa/signup-and-cookies.mjs --email '$EMAIL' --password-env E2E_PASSWORD --name 'Gimnasio E2E Pro' --plan pro --cookie-out '$COOKIE_FILE'"
 ACC_ID="$(psqlq "SELECT account_id FROM profiles WHERE email='$EMAIL';")"
 OWNER="$(psqlq "SELECT owner_user_id FROM accounts WHERE id='$ACC_ID';")"
 echo "ACC_ID=$ACC_ID OWNER=$OWNER"
@@ -258,10 +274,11 @@ assert_contains "¡Confirmamos tu pago!" "$(psqlq "SELECT content_text FROM mess
 assert_eq "1" "$(psqlq "SELECT count(*) FROM wompi_events WHERE processed_at IS NOT NULL AND event_id LIKE 'transaction.updated:${TXN_ID}%';")" "paso11 evento en el ledger wompi_events (procesado)"
 assert_eq "processed" "$(psqlq "SELECT CASE WHEN processed_at IS NOT NULL THEN 'processed' ELSE 'pending' END FROM wompi_events WHERE event_id LIKE 'transaction.updated:${TXN_ID}%' LIMIT 1;")" "paso11 ledger processed_at"
 
+# Nunca persistir la contraseña: record-billing-flow.mjs la lee de
+# QA_PASSWORD/E2E_PASSWORD. El estado solo guarda ids/email/rutas.
 cat > "$STATE" <<EOF
 RUN_TS=$RUN_TS
 EMAIL=$EMAIL
-PASSWORD=$PASSWORD
 ACC_ID=$ACC_ID
 OWNER=$OWNER
 CONV_ID=$CONV_ID
@@ -270,6 +287,7 @@ DEAL_ID=$DEAL_ID
 GW_LINK_ID=$GW_LINK_ID
 COOKIE_FILE=$COOKIE_FILE
 EOF
+chmod 600 "$STATE" 2>/dev/null || true
 echo; echo "estado guardado en $STATE"
 echo "PHASE1 FAILURES=$FAILURES"
 }
@@ -336,9 +354,9 @@ echo "      {crm_ai,collections}. El ejemplo del Scope 'Starter sin collections'
 echo "      los datos actuales del producto; el gating se verifica con (a) módulo ausente del"
 echo "      plan (scheduling) y (b) cuenta Starter con trial vencido → 403 + RequireModule niega."
 S_EMAIL="qa-e2e-starter-${RUN_TS}@partrio.test"
-S_PASSWORD="$E2E_STARTER_PASSWORD"
 S_COOKIE_FILE="$W2/.cookies/e2e-starter-${RUN_TS}.cookie"
-run "node scripts/qa/signup-and-cookies.mjs --email '$S_EMAIL' --password '$S_PASSWORD' --name 'E2E Starter' --plan starter --cookie-out '$S_COOKIE_FILE'"
+# E2E_STARTER_PASSWORD ya llega por entorno (ver validación al inicio).
+run "node scripts/qa/signup-and-cookies.mjs --email '$S_EMAIL' --password-env E2E_STARTER_PASSWORD --name 'E2E Starter' --plan starter --cookie-out '$S_COOKIE_FILE'"
 S_ACC="$(psqlq "SELECT account_id FROM profiles WHERE email='$S_EMAIL';")"
 SSUB="$(psqlq "SELECT s.status||'|'||s.plan_id||'|'||round(extract(epoch from (s.trial_ends_at - now()))/86400) FROM subscriptions s WHERE s.account_id='$S_ACC';")"
 assert_eq "trialing|starter|15" "$SSUB" "criterio3 starter trialing|starter|15"

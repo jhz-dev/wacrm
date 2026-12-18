@@ -19,8 +19,15 @@ for NAME in mock-llm wompi-mock meta-mock dev-server; do
 done
 
 # Por si algún hijo sobrevivió (pnpm dev lanza next en otro proceso).
+# Solo toca procesos del stack QA/dev; nunca mata un server ajeno.
 for PORT in 4010 4020 4030 3000; do
-  PIDS="$(lsof -ti tcp:"$PORT" || true)"
-  [[ -n "$PIDS" ]] && kill $PIDS 2>/dev/null || true
+  for PID in $(lsof -ti tcp:"$PORT" 2>/dev/null || true); do
+    CMD="$(ps -p "$PID" -o command= 2>/dev/null || true)"
+    case "$CMD" in
+      *scripts/qa/*|*next-server*|*next\ dev*|*pnpm*dev*|*turbo*run\ dev*)
+        kill "$PID" 2>/dev/null || true
+        ;;
+    esac
+  done
 done
 echo "[qa] limpieza lista"

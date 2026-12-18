@@ -20,7 +20,7 @@
 
 | Requisito | Verificación |
 | --- | --- |
-| `.env.local` completo (ver `.env.local.example`) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `AUTOMATION_CRON_SECRET` |
+| `apps/web/.env.local` completo (ver `.env.example`) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `AUTOMATION_CRON_SECRET` |
 | Migraciones aplicadas hasta **072** | `psqlq "\d accounts"` muestra `onboarding_state jsonb` |
 | App corriendo | `pnpm dev` → `http://localhost:3000` responde |
 | Credenciales Wompi **sandbox** (`prv_test_…`/`pub_test_…` + webhook secret) | a mano para el paso 4 |
@@ -30,12 +30,16 @@
 
 Los scripts de `scripts/qa/` no llevan credenciales hardcodeadas:
 
-- `scripts/qa/start-qa-mocks.sh` genera `META_APP_SECRET` y
-  `AUTOMATION_CRON_SECRET` aleatorios por corrida en el bloque
-  `QA E2E BLOCK` de `.env.local` (o respeta los del entorno si ya estaban).
+- `scripts/qa/start-qa-mocks.sh` genera `META_APP_SECRET`,
+  `AUTOMATION_CRON_SECRET` y las claves Wompi mock aleatorias por corrida en el
+  bloque `QA E2E BLOCK` de **`apps/web/.env.local`** (es el env que lee Next;
+  se respetan los secretos del entorno si ya estaban). Ese bloque queda en
+  disco: borralo al terminar la corrida y nunca lo copies a un deploy.
 - `scripts/qa/run-e2e-steps.sh` exige `E2E_PASSWORD` (y opcionalmente
-  `E2E_STARTER_PASSWORD`) en el entorno; toma los secretos QA del bloque de
-  `.env.local` o del entorno.
+  `E2E_STARTER_PASSWORD`) en el entorno; la contraseña viaja por
+  `--password-env`/entorno, nunca por argv ni se escribe en logs/estado.
+- `scripts/qa/record-billing-flow.mjs` exige `QA_PASSWORD` o `E2E_PASSWORD`
+  en el entorno (el estado `e2e.env` ya no guarda contraseñas).
 - `scripts/qa/record-onboarding-wizard.mjs` exige `QA_PASSWORD` y
   `QA_WOMPI_WEBHOOK_SECRET` en el entorno.
 
@@ -45,11 +49,16 @@ export QA_PASSWORD='<password-de-prueba>'
 export QA_WOMPI_WEBHOOK_SECRET='<webhook-secret-del-mock>'
 ```
 
+Los scripts QA escriben cookies/estado/certs/logs bajo `demos/w2/` (gitignoreado)
+con permisos restrictivos. Las cookies y logs pueden contener credenciales de
+cuentas efímeras: borralos cuando no necesites la corrida y no los compartas.
+
 ```bash
 export APP=http://localhost:3000
-# Connection string directa del proyecto (Supabase → Settings → Database).
+# Connection string del proyecto (Supabase → Settings → Database):
+# completá ref/región/password reales en tu shell; nunca los commitees.
 # Sandbox self-hosted: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-export DB_URL='postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+export DB_URL='<tu-connection-string-de-postgres>'
 psqlq() { psql "$DB_URL" -tAc "$1"; }
 ```
 
