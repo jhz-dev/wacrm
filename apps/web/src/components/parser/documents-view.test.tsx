@@ -9,6 +9,7 @@ import {
   __setFeatureFlagForTests,
 } from "@/lib/feature-flags/server";
 import type { ParserDocumentRow } from "@/lib/parser/client";
+import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -267,14 +268,23 @@ describe("páginas /documentos — flag global y gate de módulo", () => {
     expect(html).not.toContain(esMessages.Parser.list.export);
   });
 
-  it("con parser_enabled encendido el gate de módulo es fail-closed (upgrade)", async () => {
+  it("con parser_enabled encendido muestra skeleton mientras carga y upgrade con módulo denegado", async () => {
     __setFeatureFlagForTests("parser_enabled", true);
-    const html = render(await DocumentosPage());
-    expect(html).toContain(esMessages.Parser.gate.upgradeTitle);
-    expect(html).not.toContain(esMessages.Parser.list.uploadHint);
+    const loading = render(await DocumentosPage());
+    expect(loading).toContain('role="status"');
+    expect(loading).not.toContain(esMessages.Parser.gate.upgradeTitle);
+    expect(loading).not.toContain(esMessages.Parser.list.uploadHint);
+
+    const denied = render(
+      <FeatureFlagsProvider initialFeatures={{ parser: false }}>
+        {await DocumentosPage()}
+      </FeatureFlagsProvider>,
+    );
+    expect(denied).toContain(esMessages.Parser.gate.upgradeTitle);
+    expect(denied).not.toContain(esMessages.Parser.list.uploadHint);
   });
 
-  it("detalle: apagado muestra disabled; encendido muestra upgrade fail-closed", async () => {
+  it("detalle: apagado muestra disabled; encendido skeleton/upgrade fail-closed", async () => {
     __setFeatureFlagForTests("parser_enabled", false);
     const disabled = await DocumentoDetailPage({
       params: Promise.resolve({ id: "doc-1" }),
@@ -285,8 +295,16 @@ describe("páginas /documentos — flag global y gate de módulo", () => {
     const gated = await DocumentoDetailPage({
       params: Promise.resolve({ id: "doc-1" }),
     });
-    const html = render(gated);
-    expect(html).toContain(esMessages.Parser.gate.upgradeTitle);
-    expect(html).not.toContain(esMessages.Parser.detail.loading);
+    const loading = render(gated);
+    expect(loading).toContain('role="status"');
+    expect(loading).not.toContain(esMessages.Parser.gate.upgradeTitle);
+    expect(loading).not.toContain(esMessages.Parser.detail.loading);
+
+    const denied = render(
+      <FeatureFlagsProvider initialFeatures={{ parser: false }}>
+        {gated}
+      </FeatureFlagsProvider>,
+    );
+    expect(denied).toContain(esMessages.Parser.gate.upgradeTitle);
   });
 });

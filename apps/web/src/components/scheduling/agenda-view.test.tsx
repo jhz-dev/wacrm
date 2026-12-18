@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import esMessages from "../../../messages/es.json";
+import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -182,17 +183,30 @@ describe("AgendaDayGroups — copy ES y acciones por estado", () => {
 });
 
 describe("gating de páginas (fail-closed antes de resolver módulo)", () => {
-  it("/agenda muestra fallback de upgrade y no el contenido", () => {
+  it("/agenda muestra skeleton de carga (no upgrade) y no el contenido", () => {
     const html = render(<AgendaPage />);
-    expect(html).toContain(esMessages.Scheduling.gate.upgradeTitle);
-    expect(html).toContain(esMessages.Scheduling.gate.upgradeCta);
+    expect(html).toContain('role="status"');
+    expect(html).toContain(esMessages.DashboardShell.loading);
+    expect(html).not.toContain(esMessages.Scheduling.gate.upgradeTitle);
     expect(html).not.toContain(esMessages.Scheduling.agenda.newAppointment);
     expect(html).not.toContain(esMessages.Scheduling.agenda.subtitle);
   });
 
-  it("/settings/scheduling muestra fallback de upgrade y no el formulario", () => {
-    const html = render(<SchedulingSettingsPage />);
+  it("/agenda con snapshot denegado muestra upgrade y no el contenido", () => {
+    const html = render(
+      <FeatureFlagsProvider initialFeatures={{ scheduling: false }}>
+        <AgendaPage />
+      </FeatureFlagsProvider>,
+    );
     expect(html).toContain(esMessages.Scheduling.gate.upgradeTitle);
+    expect(html).toContain(esMessages.Scheduling.gate.upgradeCta);
+    expect(html).not.toContain(esMessages.Scheduling.agenda.newAppointment);
+  });
+
+  it("/settings/scheduling muestra skeleton de carga y no el formulario", () => {
+    const html = render(<SchedulingSettingsPage />);
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain(esMessages.Scheduling.gate.upgradeTitle);
     expect(html).not.toContain(esMessages.Scheduling.settings.subtitle);
     expect(html).not.toContain(esMessages.Scheduling.settings.tabs.services);
   });

@@ -1,53 +1,48 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 
+import { useFeatureFlags } from "@/components/providers/feature-flags-provider";
 import type { ModuleId } from "@/lib/billing/types";
 
 interface RequireModuleProps {
   /** Módulo que debe estar contratado para renderizar `children`. */
   module: ModuleId;
-  /** Qué renderizar mientras se resuelve la suscripción o cuando el
-   *  módulo no está contratado. Default `null` — mismo contrato que
-   *  `RequireRole`: el contenido gated no se revela nunca antes de
-   *  tener la respuesta (fail-closed). */
+  /** Qué renderizar cuando el módulo no está contratado (una vez
+   *  resuelta la suscripción). Default `null` — fail-closed. */
   fallback?: ReactNode;
+  /** Placeholder mientras el snapshot de features está cargando.
+   *  Distinto de `fallback` para no mostrar un muro de "mejora tu
+   *  plan" mientras el fetch está en vuelo. Default `null`. */
+  loadingFallback?: ReactNode;
   children: ReactNode;
 }
 
 /**
- * Decisión de concesión del gate cliente. MISMA regla que el server
- * (`account_has_module`, 061): el módulo se concede solo con la
- * suscripción viva — `active`, o `trialing` con trial no vencido.
- * `past_due`, `canceled` y trial expirado → fallback (fix F1: antes
- * bastaba con `modules.includes(module)`, contradiciendo al gate
- * server y mostrando CTAs que el backend rechaza con 403).
+ * Placeholder neutro para gates de módulo mientras carga el snapshot.
+ * Evita el flash de "tu plan no incluye…" en páginas como Agenda,
+ * Documentos o Facturación DIAN.
  */
-export function resolveModuleGrant(
-  payload: unknown,
-  module: ModuleId,
-  now: Date = new Date(),
-): boolean {
-  const subscription = (
-    payload as {
-      subscription?: {
-        status?: unknown;
-        trialEndsAt?: unknown;
-        plan?: { modules?: unknown[] } | null;
-      } | null;
-    } | null
-  )?.subscription;
-  const modules: unknown[] = subscription?.plan?.modules ?? [];
-  if (!modules.includes(module)) return false;
-  if (subscription?.status === "active") return true;
-  if (subscription?.status === "trialing") {
-    const endsAt =
-      typeof subscription.trialEndsAt === "string"
-        ? new Date(subscription.trialEndsAt).getTime()
-        : NaN;
-    return Number.isFinite(endsAt) && endsAt > now.getTime();
-  }
-  return false; // past_due / canceled / trial vencido / sin suscripción
+export function ModuleGateLoading() {
+  const t = useTranslations("DashboardShell");
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="mx-auto w-full max-w-5xl animate-pulse space-y-4"
+    >
+      <span className="sr-only">{t("loading")}</span>
+      <div className="h-8 w-48 rounded-lg bg-muted" />
+      <div className="h-4 w-72 rounded bg-muted/70" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="h-28 rounded-xl border border-border bg-card" />
+        <div className="h-28 rounded-xl border border-border bg-card" />
+        <div className="h-28 rounded-xl border border-border bg-card sm:col-span-2" />
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -55,40 +50,25 @@ export function resolveModuleGrant(
  * cliente por módulo, espejo de `requireModule` (server,
  * `@/lib/billing/require-module`).
  *
- * Tres estados, como `RequireRole`:
- *   1. suscripción sin resolver → `fallback` (fail-closed: ni la
- *      fetch en vuelo ni una fetch fallida revelan el contenido).
- *   2. módulo contratado        → `children`.
- *   3. módulo no contratado     → `fallback`.
+ * Lee el snapshot compartido de `FeatureFlagsProvider` (precargado en
+ * el layout del dashboard desde `getAccountFeatures`), así no hace un
+ * fetch propio por cada gate:
+ *   1. snapshot cargando → `loadingFallback` (nunca children).
+ *   2. módulo contratado → `children`.
+ *   3. módulo no contratado → `fallback`.
  *
- * La fuente es `GET /api/billing/subscription` (misma cuenta que la
- * sesión; RLS + service role respaldan del lado server). El gate
- * real SIEMPRE ocurre en el server — este componente es solo UX:
- * no renderizar CTAs que el backend va a rechazar con 403.
+ * El gate real SIEMPRE ocurre en el server — este componente es solo
+ * UX: no renderizar CTAs que el backend va a rechazar con 403.
  */
 export function RequireModule({
   module,
   fallback = null,
+  loadingFallback = null,
   children,
 }: RequireModuleProps) {
-  const [granted, setGranted] = useState<boolean | null>(null);
+  const { features, loading } = useFeatureFlags();
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/billing/subscription");
-        const data = res.ok ? await res.json() : null;
-        if (!cancelled) setGranted(resolveModuleGrant(data, module));
-      } catch {
-        if (!cancelled) setGranted(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [module]);
-
-  if (granted !== true) return <>{fallback}</>;
+  if (loading) return <>{loadingFallback}</>;
+  if (features[module] !== true) return <>{fallback}</>;
   return <>{children}</>;
 }

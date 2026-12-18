@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import type { FlagSet } from "@chatteo/feature-flags";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -67,10 +68,21 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+export function DashboardShell({
+  children,
+  initialFlags,
+  initialFeatures,
+}: {
+  children: React.ReactNode;
+  initialFlags?: Partial<FlagSet>;
+  initialFeatures?: Record<string, boolean>;
+}) {
   return (
     <AuthProvider>
-      <FeatureFlagsProvider>
+      <FeatureFlagsProvider
+        initialFlags={initialFlags}
+        initialFeatures={initialFeatures}
+      >
         <DashboardShellInner>{children}</DashboardShellInner>
       </FeatureFlagsProvider>
     </AuthProvider>

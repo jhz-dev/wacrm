@@ -27,7 +27,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { RequireModule } from "@/components/auth/require-module";
+import {
+  ModuleGateLoading,
+  RequireModule,
+} from "@/components/auth/require-module";
 import {
   useFeature,
   useFeatureFlag,
@@ -790,7 +793,11 @@ export function PaymentReviewView() {
   if (!feature || !flag) return <ReceiptsUnavailable />;
 
   return (
-    <RequireModule module="collections" fallback={<ReceiptsUpgradeFallback />}>
+    <RequireModule
+      module="collections"
+      fallback={<ReceiptsUpgradeFallback />}
+      loadingFallback={<ModuleGateLoading />}
+    >
       <PaymentReviewInner />
     </RequireModule>
   );
