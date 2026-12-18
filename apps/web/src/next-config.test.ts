@@ -35,6 +35,9 @@ describe("next.config Cache-Control", () => {
         header.key === "Content-Security-Policy-Report-Only",
     );
     expect(csp?.value).toContain("default-src 'self'");
+    // Browser card tokenization (checkout/addons) talks directly to Wompi.
+    expect(csp?.value).toContain("https://sandbox.wompi.co");
+    expect(csp?.value).toContain("https://production.wompi.co");
   });
 
   it.each(["/_next/static/chunks/app.js", "/_next/image"])(

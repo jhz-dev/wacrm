@@ -58,9 +58,11 @@ const SECURITY_HEADERS = [
       // and Supabase public-bucket audio/video the inbox renders.
       "media-src 'self' blob: https://*.supabase.co",
       "font-src 'self' data:",
-      // Supabase REST + realtime (WSS). All Meta API calls happen
-      // server-side, so graph.facebook.com does not belong here.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      // Supabase REST + realtime (WSS). Wompi card tokenization runs in
+      // the browser (card data never hits our server) so its API hosts
+      // must be reachable. All Meta API calls happen server-side, so
+      // graph.facebook.com does not belong here.
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://sandbox.wompi.co https://production.wompi.co",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
