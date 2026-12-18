@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   catalogFilters: [] as Filter[],
   accountFilters: [] as Filter[],
   catalogError: null as { message: string } | null,
+  accountOnboardingState: {} as Record<string, unknown>,
 }))
 
 function makeAdmin() {
@@ -78,7 +79,14 @@ function makeSsr() {
         }
       }
       if (table === 'accounts') {
-        return { data: { id: h.accountId, name: 'Acme' }, error: null }
+        return {
+          data: {
+            id: h.accountId,
+            name: 'Acme',
+            onboarding_state: h.accountOnboardingState,
+          },
+          error: null,
+        }
       }
       return { data: null, error: null }
     }
@@ -214,6 +222,7 @@ beforeEach(() => {
   h.catalogFilters = []
   h.accountFilters = []
   h.catalogError = null
+  h.accountOnboardingState = {}
 })
 
 describe('GET /api/whatsapp/templates/catalog', () => {
@@ -300,6 +309,53 @@ describe('GET /api/whatsapp/templates/catalog', () => {
     h.role = 'owner'
     const owner = await (await get('es')).json()
     expect(owner.can_submit).toBe(true)
+  })
+
+  it('includes persisted AI suggestions for the language, excluding already-created names', async () => {
+    h.accountOnboardingState = {
+      templateSuggestions: {
+        generatedAt: '2026-12-18T00:00:00Z',
+        language: 'es_CO',
+        sourceHash: 'hash-1',
+        items: [
+          {
+            slug: 'recordatorio_cita',
+            name: 'recordatorio_cita',
+            title: 'Recordatorio de cita',
+            description: 'Recuerda la cita',
+            category: 'Utility',
+            language: 'es_CO',
+            body_text: 'Hola {{1}}',
+            sample_values: { body: ['Ana'] },
+          },
+          {
+            slug: 'appointment_reminder',
+            name: 'appointment_reminder',
+            title: 'Existente',
+            description: 'Ya creada',
+            category: 'Utility',
+            language: 'es_CO',
+            body_text: 'Hola {{1}}',
+            sample_values: { body: ['Ana'] },
+          },
+        ],
+      },
+    }
+    const res = await get('es')
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.suggestions.map((s: { name: string }) => s.name)).toEqual([
+      'recordatorio_cita',
+    ])
+    expect(h.accountFilters).toContainEqual([
+      'in',
+      'name',
+      [
+        'appointment_reminder',
+        'payment_reminder',
+        'recordatorio_cita',
+      ],
+    ])
   })
 
   it('catalog read failure → 500', async () => {

@@ -4,11 +4,13 @@ import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { canEditSettings } from '@/lib/auth/roles'
 import { getT } from '@/lib/i18n/translate'
+import { normalizeOnboardingState } from '@/lib/onboarding/state'
 import {
   localeToTemplateLanguage,
   type CatalogAccountTemplateSummary,
   type TemplateCatalogItem,
   type TemplateCatalogRow,
+  type TemplateSuggestionItem,
 } from '@/lib/whatsapp/template-catalog'
 
 const t = getT('Api')
@@ -62,10 +64,34 @@ export async function GET(request: Request) {
     }
 
     const rows = (catalogData ?? []) as TemplateCatalogRow[]
-    let accountTemplates: AccountTemplateRow[] = []
 
-    if (rows.length > 0) {
-      const names = [...new Set(rows.map((row) => row.name))]
+    let storedSuggestions: TemplateSuggestionItem[] = []
+    const { data: accountRow, error: accountErr } = await ctx.supabase
+      .from('accounts')
+      .select('onboarding_state')
+      .eq('id', ctx.accountId)
+      .maybeSingle()
+    if (accountErr) {
+      console.warn('[templates/catalog] account state read failed')
+    } else {
+      const state = normalizeOnboardingState(
+        (accountRow as { onboarding_state?: unknown } | null)
+          ?.onboarding_state,
+      )
+      const suggestions = state.templateSuggestions
+      if (suggestions && suggestions.language === language) {
+        storedSuggestions = suggestions.items.filter(
+          (item) => item.language === language,
+        )
+      }
+    }
+
+    let accountTemplates: AccountTemplateRow[] = []
+    const names = [
+      ...new Set([...rows.map((row) => row.name), ...storedSuggestions.map((item) => item.name)]),
+    ]
+
+    if (names.length > 0) {
       const { data: existing, error: existingErr } = await ctx.supabase
         .from('message_templates')
         .select(ACCOUNT_TEMPLATE_COLUMNS)
@@ -111,10 +137,15 @@ export async function GET(request: Request) {
       account_template: existingByName.get(row.name) ?? null,
     }))
 
+    const suggestions = storedSuggestions.filter(
+      (item) => !existingByName.has(item.name),
+    )
+
     return NextResponse.json({
       locale,
       language,
       templates,
+      ...(suggestions.length > 0 ? { suggestions } : {}),
       can_submit: canEditSettings(ctx.role),
     })
   } catch (err) {

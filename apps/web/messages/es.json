@@ -193,7 +193,12 @@
       "continuing": "Guardando…",
       "continue": "Continuar",
       "skipStep": "Omitir este paso",
-      "completeFailed": "No pudimos guardar este paso. Inténtalo de nuevo."
+      "completeFailed": "No pudimos guardar este paso. Inténtalo de nuevo.",
+      "aiLoading": "Buscando plantillas para tu negocio…",
+      "aiTitle": "Sugeridas para tu negocio",
+      "aiHint": "Generadas a partir de la información que compartiste del negocio. Revísalas antes de crearlas en Meta.",
+      "aiFallback": "No pudimos personalizar las sugerencias; te mostramos las plantillas generales.",
+      "generalTitle": "Plantillas generales"
     }
   },
   "LoginPage": {

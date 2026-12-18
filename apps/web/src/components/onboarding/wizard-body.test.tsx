@@ -171,24 +171,13 @@ describe("WizardBody — checkmarks por detección en vivo", () => {
     expect(html).toContain('href="/settings/payments"');
   });
 
-  it("ambas conexiones → paso 3 de plantillas", () => {
+  it("ambas conexiones → paso 3 con las 4 verticales en español", () => {
     const html = body({
       snapshot: snapshot({
         detected: { whatsapp: true, payments: true },
       }),
     });
     expect(html).toContain("Paso 3 de 5");
-    expect(html).toContain(ob.steps.templates.title);
-  });
-
-  it("ambas conexiones + plantillas completadas → paso 4 con las 4 verticales en español", () => {
-    const html = body({
-      snapshot: snapshot({
-        state: { templatesCompletedAt: "2027-01-01T00:00:00Z" },
-        detected: { whatsapp: true, payments: true },
-      }),
-    });
-    expect(html).toContain("Paso 4 de 5");
     expect(html).toContain(ob.steps.vertical.title);
     for (const v of ["gym", "classes", "clinic", "shop"] as const) {
       expect(html).toContain(ob.verticals[v].name);
@@ -199,7 +188,6 @@ describe("WizardBody — checkmarks por detección en vivo", () => {
   it("el nombre del negocio se prellena con el nombre de la cuenta", () => {
     const html = body({
       snapshot: snapshot({
-        state: { templatesCompletedAt: "2027-01-01T00:00:00Z" },
         accountName: "Peluquería Doña Marta",
         detected: { whatsapp: true, payments: true },
       }),
@@ -211,7 +199,6 @@ describe("WizardBody — checkmarks por detección en vivo", () => {
   it("sin vertical seleccionada → confirmar arranca deshabilitado", () => {
     const html = body({
       snapshot: snapshot({
-        state: { templatesCompletedAt: "2027-01-01T00:00:00Z" },
         detected: { whatsapp: true, payments: true },
       }),
     });
@@ -270,8 +257,8 @@ describe("WizardBody — cierre del wizard", () => {
   });
 });
 
-describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
-  it("vertical recién confirmada → muestra paso 5 con el formulario de negocio", () => {
+describe("WizardBody — paso 4 'Tu negocio' (S4b)", () => {
+  it("vertical recién confirmada → muestra paso 4 con el formulario de negocio", () => {
     const html = body({
       businessUnlocked: true,
       snapshot: snapshot({
@@ -279,7 +266,7 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
         detected: { whatsapp: false, payments: false },
       }),
     });
-    expect(html).toContain("Paso 5 de 5");
+    expect(html).toContain("Paso 4 de 5");
     expect(html).toContain(ob.steps.business.title);
     expect(html).toContain("Descripción de tu negocio");
     expect(html).toContain("Guardar y terminar");
@@ -299,7 +286,7 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
     expect(html).toContain('value="https://katycabakery.co"');
   });
 
-  it("vertical + businessPending persistido → retoma paso 5 tras reload", () => {
+  it("vertical + businessPending persistido → retoma paso 4 tras reload", () => {
     const html = body({
       snapshot: snapshot({
         state: {
@@ -311,13 +298,13 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
         finished: false,
       }),
     });
-    expect(html).toContain("Paso 5 de 5");
+    expect(html).toContain("Paso 4 de 5");
     expect(html).toContain(ob.steps.business.title);
     expect(html).toContain("Descripción de tu negocio");
     expect(html).not.toContain(ob.finished.title);
   });
 
-  it("businessPending + business capturado → cierra en pantalla final", () => {
+  it("businessPending + business capturado legacy → cierra en pantalla final", () => {
     const html = body({
       snapshot: snapshot({
         state: {
@@ -370,7 +357,7 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
     expect(html).not.toContain("Descripción de tu negocio");
   });
 
-  it("business capturado (kbCapturedAt) → cierra con pantalla final", () => {
+  it("cuenta legacy con business capturado (sin templatesPending) → cierra con pantalla final", () => {
     const html = body({
       snapshot: snapshot({
         state: {
@@ -381,6 +368,25 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
     });
     expect(html).toContain(ob.finished.title);
     expect(html).toContain("Ir al dashboard");
+  });
+
+  it("flujo nuevo: business capturado + templatesPending → avanza al paso 5 de plantillas", () => {
+    const html = body({
+      snapshot: snapshot({
+        state: {
+          vertical: "shop",
+          kbCapturedAt: "2027-01-01T00:00:00Z",
+          templatesPending: true,
+        },
+        detected: { whatsapp: true, payments: true },
+        finished: false,
+      }),
+      templatesCatalog: CATALOG,
+    });
+    expect(html).toContain("Paso 5 de 5");
+    expect(html).toContain(ob.steps.templates.title);
+    expect(html).toContain(ob.templates.items.appointment_reminder.title);
+    expect(html).not.toContain(ob.finished.title);
   });
 
   it("businessUnlocked sin vertical todavía → NO salta al paso 4", () => {
@@ -452,8 +458,15 @@ describe("WizardBody — paso 5 'Tu negocio' (S4b)", () => {
   });
 });
 
-describe("WizardBody — paso 3 plantillas", () => {
-  const ready = snapshot({ detected: { whatsapp: true, payments: true } });
+describe("WizardBody — paso 5 plantillas", () => {
+  const ready = snapshot({
+    detected: { whatsapp: true, payments: true },
+    state: {
+      vertical: "shop",
+      kbCapturedAt: "2027-01-01T00:00:00Z",
+      templatesPending: true,
+    },
+  });
 
   it("muestra catálogo, etiquetas, preview con muestras y estado existente", () => {
     const html = body({
@@ -496,8 +509,15 @@ describe("WizardBody — paso 3 plantillas", () => {
 
   it("WhatsApp no conectado → helper con link a ajustes y CTA deshabilitado", () => {
     const html = body({
-      snapshot: snapshot({ detected: { whatsapp: false, payments: false } }),
-      initialAdvanced: 2,
+      snapshot: snapshot({
+        detected: { whatsapp: false, payments: false },
+        state: {
+          vertical: "shop",
+          kbCapturedAt: "2027-01-01T00:00:00Z",
+          templatesPending: true,
+        },
+      }),
+      initialAdvanced: 4,
       templatesCatalog: CATALOG,
       templatesInitialSelected: ["appointment_reminder"],
     });

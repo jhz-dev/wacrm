@@ -1,12 +1,13 @@
 # WhatsApp template catalog and onboarding submission
 
 Chatteo ships a platform-curated catalog of starter WhatsApp templates
-(`115_template_catalog.sql`), an optional onboarding step, and a
+(`115_template_catalog.sql`), AI-personalized onboarding suggestions
+grounded in the business information captured in onboarding, and a
 **Suggested templates** section in Settings → Templates that lets an
-account admin submit selected starter templates to Meta through the
-existing template pipeline. This document covers the catalog, the Meta
-limits, the API contract, the shared submit engine and the v1
-multi-WABA caveat.
+account admin submit selected starter or personalized templates to Meta
+through the existing template pipeline. This document covers the
+catalog, the AI suggestion guardrails, the Meta limits, the API
+contract, the shared submit engine and the v1 multi-WABA caveat.
 
 ## Catalog (`public.template_catalog`)
 
@@ -47,6 +48,53 @@ IS DISTINCT FROM` so re-applying it is idempotent and does not rewrite
 rows when the seed is already current. There is no admin UI for catalog
 editing in v1; changes go through SQL / `service_role` and must update
 `supabase/ci/template-catalog-checks.sql` when slug expectations change.
+
+## AI-personalized suggestions (onboarding)
+
+Because the personalized templates use the business description and
+guided Q&A captured in the **Tu negocio** step, the new-account
+onboarding order is now:
+
+```
+whatsapp -> payments -> vertical -> business -> templates
+```
+
+- New-flow accounts: `withBusinessCaptured` sets `templatesPending: true`
+  (unless templates were already completed). `withTemplatesCompleted`
+  sets `templatesCompletedAt` and clears `templatesPending`; `withSkipped`
+  also clears it. Legacy accounts with `kbCapturedAt` but no
+  `templatesPending` marker keep closing on the finished screen.
+- `POST /api/onboarding/templates/suggest` (agent+, rate-limited like
+  the other onboarding actions) reads `accounts.name` and
+  `onboarding_state` (`businessName`, `vertical`,
+  `businessDescription`, `businessProfile`), builds a bounded context
+  (no customer PII, no uploaded file contents) and calls the deployment's
+  platform AI provider (`loadPlatformAiConfig` / `generateReply`, with
+  its existing provider fallback and circuit breaker). It asks for 3–4
+  JSON suggestions in the UI language (`es_CO`, `en_US`, `pt_BR`, `ko`)
+  with `name`, `title`, `description`, `category`, `body_text` and
+  `sample_values`.
+- Every candidate is validated deterministically with
+  `validateTemplatePayload` (lowercase name, contiguous positional
+  `{{N}}` variables, length limits, one example per variable, no
+  Authentication, no header/media/buttons in v1) and deduped; invalid
+  candidates are dropped. Names colliding with an active catalog slug or
+  an existing account template are filtered out.
+- Suggestions are stored in `accounts.onboarding_state.templateSuggestions`
+  (`{ generatedAt, language, sourceHash, items }`), cached by a SHA-256
+  hash of language + business context. When all generated suggestions
+  are already created/removed, the next submit cleanup removes them from
+  the state.
+- **Fail-open fallback:** if there is no business context, the platform
+  AI config is unavailable (for example before commercial keys are
+  loaded in Render), the request fails or the model returns invalid
+  JSON, the route returns `200 { source: "fallback", suggestions: [] }`
+  and the onboarding UI shows the static starter catalog without
+  blocking the user.
+- `GET /api/whatsapp/templates/catalog` also returns stored
+  `suggestions` for the language (excluding names that already have an
+  account template), so the Settings → Templates **Suggested** tab shows
+  personalized suggestions above the general catalog.
 
 ## Meta API creation limits and review
 
@@ -169,7 +217,18 @@ its existing HTTP behavior: `200`, `400`, `409`, `429`, `502`, `500`.
 
 `can_submit` is `true` only for `admin`/`owner`. The response never
 includes WABA credentials or tokens. `account_template` is `null` when
-the account does not have a matching row.
+the account does not have a matching row. When the account has stored AI
+suggestions for the language that are not already created, the response
+also carries an optional `suggestions` array of
+`{ slug, name, title, description, category, language, body_text, sample_values }`.
+
+### `POST /api/onboarding/templates/suggest`
+
+- Auth: `requireRole('agent')` + `onboarding-template-suggest:<userId>`
+  rate limit. Body: `{ "locale"?: "es|en|pt|ko", "regenerate"?: boolean }`.
+- Returns `200` with `{ source: 'ai' | 'cached' | 'fallback',
+  suggestions: [...] }` (and an optional `reason` for fallback). Never
+  returns provider keys or raw model errors.
 
 ### `POST /api/whatsapp/templates/catalog/submit`
 
@@ -181,12 +240,15 @@ alias for the onboarding step; both call the same shared handler
 - Auth: `requireRole('admin')` plus the `whatsapp-admin:<userId>` rate
   limit (`RATE_LIMITS.whatsappAdmin`); `accountId` always comes from the
   session.
-- Body: `{ "locale"?: "es|en|pt|ko", "slugs": string[] }`.
-- Validation: `slugs` must be a non-empty array of at most 10 strings
-  matching the catalog slug regex; duplicates are deduped preserving
-  order; every slug must exist as an **active** row for the mapped
+- Body: `{ "locale"?: "es|en|pt|ko", "slugs"?: string[], "suggestions"?: string[] }`.
+- Validation: `slugs` (catalog slugs) and `suggestions` (stored AI
+  suggestion names) are each optional arrays of at most 10 strings
+  matching the slug regex; duplicates are deduped preserving order;
+  combined unique count must be 1–10. Every catalog slug must exist as an
+  **active** row for the mapped language; every suggestion name must
+  exist in `accounts.onboarding_state.templateSuggestions` for the mapped
   language. Bad JSON, empty/over-long/malformed selections or unknown,
-  inactive or wrong-language slugs return `400`.
+  inactive, wrong-language or missing suggestions return `400`.
 - Unless dry-run, WABA credentials are loaded once up front with the
   caller-scoped client; missing config/`waba_id` returns an actionable
   `400` before any item is processed.
@@ -237,7 +299,10 @@ alias for the onboarding step; both call the same shared handler
   Meta call. Unsubmitted DRAFTs re-submit in place. A Meta failure is
   persisted as `DRAFT` + `submission_error` and processing continues. A
   Meta 429 stops the batch and marks every remaining item `skipped`.
-  Responses never include tokens or decrypted credentials.
+  Responses never include tokens or decrypted credentials. Results for
+  AI suggestions use the suggestion name as `slug`; suggestions that
+  were submitted or already existed are removed from the stored
+  `templateSuggestions` cache.
 - Status codes: `200` (even with per-item failures), `400`, `401`,
   `403`, `429` (route rate limit), `500`.
 
@@ -262,11 +327,13 @@ mounted only when its tab is opened, so the catalog request is deferred).
 The Suggested panel:
 
 - Loads `GET /api/whatsapp/templates/catalog?locale=<current locale>`
-  and lists the active starter templates with preview, category and, when
-  the account already has a matching `(name, language)` row, its status
-  badge and disabled checkbox.
-- Lets an admin/owner select up to 10 missing templates and submits them
-  with `POST /api/whatsapp/templates/catalog/submit`.
+  and lists, when present, account-specific AI suggestions first and the
+  active starter catalog below, with previews, categories and, for
+  templates already on the account, status badges and disabled
+  checkboxes.
+- Lets an admin/owner select up to 10 missing templates/suggestions and
+  submit them with `POST /api/whatsapp/templates/catalog/submit`
+  (`slugs` + `suggestions`).
 - Shows per-item results (`submitted`, `already_exists`, `failed`,
   `skipped`) and refreshes both the catalog and the existing templates
   list (silently, without unmounting the section).
@@ -286,22 +353,26 @@ Its request/response contract is the same as the canonical route above.
 `ONBOARDING_STEPS` is now:
 
 ```
-whatsapp -> payments -> templates -> vertical -> business
+whatsapp -> payments -> vertical -> business -> templates
 ```
 
-`templates` is done when `state.templatesCompletedAt` is set. The new
-step sits after payments and before vertical so the existing
-vertical → business `businessPending` jump stays intact. Existing
-accounts whose wizard is already closed (skipped, `kbCapturedAt`, or
-legacy vertical) still render the finished screen; the templates step
-is optional and skippable for new accounts.
+`templates` is done when `state.templatesCompletedAt` is set. It comes
+last so AI suggestions can use the business information captured in
+`vertical` + `business`. After `business` is saved the new-flow state
+carries `templatesPending: true`; existing accounts whose wizard is
+already closed (skipped or legacy `kbCapturedAt` without that marker)
+still render the finished screen. The templates step is optional and
+skippable for new accounts.
 
 `apps/web/src/components/onboarding/templates-step.tsx` contains:
 
-- `TemplatesStep` (client container): fetches the catalog for the
-  current locale, handles 403 gracefully (needs-admin note + Continue),
-  allows selecting non-existing templates, submits the selection to
-  `POST /api/onboarding/templates`, and calls
+- `TemplatesStep` (client container): fetches the catalog and requests
+  AI suggestions for the current locale in parallel, handles 403
+  gracefully (needs-admin note + Continue), shows AI suggestions above
+  the general catalog (or a fallback note when there are none), allows
+  selecting non-existing templates up to 10, submits the combined
+  selection (`slugs` + `suggestions`) to
+  `POST /api/whatsapp/templates/catalog/submit`, and calls
   `POST /api/onboarding { "templatesCompleted": true }` on explicit
   Continue/Skip.
 - `TemplatesStepBody` (pure SSR-testable view): localized labels and
@@ -336,10 +407,12 @@ need a per-account app id or another upload strategy.
 - `supabase/ci/verify-schema.sql`: minimal existence/RLS/grant/seed
   assertions for migration 115.
 - TS tests cover the pure catalog helpers, shared submit engine, single
-  submit route, catalog GET route, canonical catalog submit route (plus
-  legacy onboarding alias), onboarding state/API extension, `WizardBody`
-  integration, `TemplatesStep` SSR output and `SuggestedTemplatesBody`
-  SSR output.
+  submit route, catalog GET route (including stored suggestions),
+  canonical catalog submit route (plus legacy onboarding alias),
+  AI template-suggestion prompt/parser/generator, the suggest route
+  (fallback/cache/filter/persist), onboarding state/API extension,
+  `WizardBody` integration, `TemplatesStep` SSR output and
+  `SuggestedTemplatesBody` SSR output.
 - Live Meta template creation is not exercised by unit tests; use
   `WHATSAPP_TEMPLATES_DRY_RUN=true` for local QA and a real Meta sandbox
   WABA for integration verification.
