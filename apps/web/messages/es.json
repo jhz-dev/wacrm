@@ -621,7 +621,7 @@
       "networkError": "error de red",
       "documentFallback": "Documento",
       "you": "Tú",
-      "conversationQuotaExceeded": "Límite mensual de conversaciones alcanzado: el mensaje no se envió. Mejorá tu plan o esperá al próximo mes."
+      "conversationQuotaExceeded": "Límite mensual de conversaciones alcanzado: el mensaje no se envió. Mejora tu plan o espera al próximo mes."
     },
     "sessionTimer": {
       "expired": "Expirada",
@@ -632,7 +632,7 @@
     },
     "composer": {
       "draftHint": "Toca ✨ para redactar una respuesta con IA; puedes editarla antes de enviarla",
-      "sessionExpiredHint": "Meta solo permite responder con texto libre dentro de las 24 horas posteriores al último mensaje del cliente. Pasado ese plazo, la sesión expira: usá una plantilla aprobada para retomar el contacto.",
+      "sessionExpiredHint": "Meta solo permite responder con texto libre dentro de las 24 horas posteriores al último mensaje del cliente. Pasado ese plazo, la sesión expira: usa una plantilla aprobada para retomar el contacto.",
       "sessionExpiredAction": "Enviar plantilla",
       "templates": "Plantillas",
       "readOnlyPlaceholder": "Solo lectura: los observadores pueden navegar, pero no responder",
@@ -676,9 +676,9 @@
       },
       "uploadFailed": "Falló la carga.",
       "conversationQuotaBlockedTitle": "Límite mensual de conversaciones alcanzado",
-      "conversationQuotaBlockedBody": "Alcanzaste el límite mensual de conversaciones de WhatsApp. Podés seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando. También podés responder desde WhatsApp Business.",
+      "conversationQuotaBlockedBody": "Alcanzaste el límite mensual de conversaciones de WhatsApp. Puedes seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando. También puedes responder desde WhatsApp Business.",
       "conversationQuotaCta": "Mejorar plan",
-      "conversationQuotaPlaceholder": "No podés responder en conversaciones nuevas hasta el próximo mes"
+      "conversationQuotaPlaceholder": "No puedes responder en conversaciones nuevas hasta el próximo mes"
     },
     "bubble": {
       "photo": "Foto",
@@ -772,7 +772,7 @@
       "sent": "Plantilla \"{name}\" enviada",
       "sendFailed": "No se pudo enviar la plantilla: {reason}",
       "networkError": "error de red",
-      "conversationQuotaExceeded": "Límite mensual de conversaciones alcanzado: no podés iniciar conversaciones nuevas de WhatsApp hasta mejorar tu plan o el próximo mes."
+      "conversationQuotaExceeded": "Límite mensual de conversaciones alcanzado: no puedes iniciar conversaciones nuevas de WhatsApp hasta mejorar tu plan o el próximo mes."
     },
     "sidebar": {
       "contactInfo": "Información del contacto",
@@ -2487,6 +2487,7 @@
     },
     "aiConfig": {
       "title": "Configuración del agente",
+      "loading": "Cargando…",
       "description": "Usa la IA de Chatteo (incluida) o, en modo avanzado, tu propia clave de OpenAI, Anthropic o de una API compatible con OpenAI. Esto impulsa las respuestas redactadas por IA, el bot de respuesta automática y el Playground.",
       "adminOnlyConfig": "Solo los administradores y propietarios pueden cambiar la configuración de IA.",
       "loadFailed": "Error al cargar la configuración de IA",
@@ -2727,9 +2728,9 @@
     "emptyDesc": "Verás una alerta aquí cuando alguien te asigne una conversación.",
     "unread": "Sin leer",
     "aiQuotaTitle": "Cupo de respuestas IA agotado",
-    "aiQuotaBody": "El agente de IA alcanzó el cupo de este mes y dejó de responder automáticamente. Podés comprar un paquete de IA o revisar el uso en Agentes → Uso. El cupo se renueva el 1.º del mes siguiente.",
+    "aiQuotaBody": "El agente de IA alcanzó el cupo de este mes y dejó de responder automáticamente. Puedes comprar un paquete de IA o revisar el uso en Agentes → Uso. El cupo se renueva el 1.º del mes siguiente.",
     "conversationQuotaTitle": "Límite de conversaciones alcanzado",
-    "conversationQuotaBody": "Alcanzaste el límite mensual de conversaciones de WhatsApp de tu plan. Podés seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando.",
+    "conversationQuotaBody": "Alcanzaste el límite mensual de conversaciones de WhatsApp de tu plan. Puedes seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando.",
     "ctaBuyPack": "Comprar paquete de IA"
   },
   "Agents": {
@@ -2737,6 +2738,7 @@
     "description": "Tu agente de IA con la IA de Chatteo incluida (o tu propia clave en modo avanzado). Configúralo y pruébalo en el playground antes de que responda a los clientes en la bandeja de entrada.",
     "tabPlayground": "Playground",
     "tabSetup": "Configuración",
+    "tabKnowledge": "Base de conocimiento",
     "tabUsage": "Uso",
     "playground": {
       "title": "Playground",
@@ -2791,7 +2793,7 @@
       "packRemaining": "{remaining} de {quantity} restantes",
       "packsExpire": "Vencen el {date}",
       "buyPackCta": "Comprar paquete de IA",
-      "quotaExhaustedCta": "Agotaste las conversaciones de IA de tu plan. Sumá un paquete para seguir respondiendo este mes."
+      "quotaExhaustedCta": "Agotaste las conversaciones de IA de tu plan. Suma un paquete para seguir respondiendo este mes."
     }
   },
   "Interactive": {
@@ -3302,7 +3304,7 @@
     "ai": {
       "pausedRequired": "paused (booleano) es obligatorio",
       "updateConversationFailed": "Error al actualizar la conversación",
-      "quotaResumeBlocked": "El asistente alcanzó el límite mensual de respuestas o conversaciones; podés comprar un paquete de IA, mejorar tu plan o esperar al próximo mes. En conversaciones por encima del límite de conversaciones podés recibir mensajes pero no responder desde Chatteo.",
+      "quotaResumeBlocked": "El asistente alcanzó el límite mensual de respuestas o conversaciones; puedes comprar un paquete de IA, mejorar tu plan o esperar al próximo mes. En conversaciones por encima del límite de conversaciones puedes recibir mensajes pero no responder desde Chatteo.",
       "loadConfigFailed": "Error al cargar la configuración de IA",
       "providerInvalid": "El proveedor debe ser \"openai\", \"anthropic\" o \"openai_compatible\"",
       "aiModeInvalid": "ai_mode debe ser \"platform\" o \"byok\"",
@@ -3437,7 +3439,7 @@
       "idsRequired": "Se requiere conversation_id o contact_id, además de message_type",
       "contactNotFound": "Contacto no encontrado",
       "openConversationFailed": "Error al abrir una conversación con este contacto",
-      "conversationQuotaExceeded": "Alcanzaste el límite mensual de conversaciones de WhatsApp. Podés seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando."
+      "conversationQuotaExceeded": "Alcanzaste el límite mensual de conversaciones de WhatsApp. Puedes seguir recibiendo mensajes, pero no responder desde Chatteo en conversaciones nuevas hasta el próximo mes o hasta mejorar tu plan. Las conversaciones ya contadas este mes siguen funcionando."
     },
     "templates": {
       "invalidId": "ID de plantilla no válido.",
@@ -3535,7 +3537,7 @@
       "portal": {
         "notConfigured": "El portal de autogestión no está configurado.",
         "invalidToken": "Este enlace no es válido.",
-        "tokenExpired": "Este enlace venció. Pedile uno nuevo al negocio.",
+        "tokenExpired": "Este enlace venció. Pídele uno nuevo al negocio.",
         "notFound": "Cita no encontrada.",
         "portalDisabled": "La autogestión en línea está desactivada.",
         "moduleInactive": "La autogestión en línea no está disponible para este negocio en este momento.",
@@ -3546,10 +3548,10 @@
         "notConfigured": "Google Calendar no está configurado.",
         "invalidStaff": "El profesional no existe en esta cuenta.",
         "invalidCalendar": "El calendario seleccionado no es válido.",
-        "invalidState": "La solicitud de conexión no es válida o venció. Intentá de nuevo.",
-        "missingVerifier": "No se encontró la verificación de la conexión. Intentá conectar de nuevo.",
-        "exchangeFailed": "No se pudo completar la conexión con Google. Intentá de nuevo.",
-        "missingRefreshToken": "Google no devolvió un token de acceso persistente. Revocá el acceso en tu cuenta de Google e intentá de nuevo.",
+        "invalidState": "La solicitud de conexión no es válida o venció. Intenta de nuevo.",
+        "missingVerifier": "No se encontró la verificación de la conexión. Intenta conectar de nuevo.",
+        "exchangeFailed": "No se pudo completar la conexión con Google. Intenta de nuevo.",
+        "missingRefreshToken": "Google no devolvió un token de acceso persistente. Revoca el acceso en tu cuenta de Google e intenta de nuevo.",
         "connectFailed": "No se pudo guardar la conexión con Google Calendar.",
         "notFound": "No hay un calendario conectado para este profesional.",
         "disconnectFailed": "No se pudo desconectar el calendario.",
@@ -3639,7 +3641,7 @@
       "testSetRequired": "El set de pruebas debe completarse antes de marcar la configuración como lista.",
       "contactProfileIncomplete": "El perfil fiscal del contacto está incompleto.",
       "retryNotAllowed": "Esta factura no puede reintentarse.",
-      "submissionUncertainRequiresReconcile": "El envío es incierto; reconcilie con el proveedor antes de reintentar.",
+      "submissionUncertainRequiresReconcile": "El envío es incierto; reconcilia con el proveedor antes de reintentar.",
       "providerNotSupported": "El proveedor seleccionado no es compatible.",
       "providerNotConfigured": "El proveedor no está configurado.",
       "creditNoteRequiresAcceptedInvoice": "Una nota crédito requiere una factura aceptada.",
@@ -3647,7 +3649,7 @@
       "invalidCufe": "El CUFE no es válido.",
       "storageFailed": "No se pudo acceder al documento almacenado.",
       "requestFailed": "No se pudo completar la solicitud.",
-      "creditNoteReasonRequired": "Ingresá el motivo de la nota crédito.",
+      "creditNoteReasonRequired": "Ingresa el motivo de la nota crédito.",
       "creditNoteReasonTooLong": "El motivo de la nota crédito es demasiado largo.",
       "notReady": "Los documentos de la factura todavía no están listos.",
       "emailNotConfigured": "El envío por correo no está configurado.",
@@ -3713,7 +3715,7 @@
       "cancelScheduled": "Tu plan se cancelará al final del período actual.",
       "usageTitle": "Uso del mes",
       "usageEmpty": "Todavía no hay uso registrado este mes.",
-      "conversationQuotaReached": "Límite mensual alcanzado: los mensajes entrantes se siguen recibiendo, pero no podés responder desde Chatteo en conversaciones nuevas hasta mejorar tu plan o el próximo mes (UTC). Las conversaciones ya contadas este mes siguen funcionando.",
+      "conversationQuotaReached": "Límite mensual alcanzado: los mensajes entrantes se siguen recibiendo, pero no puedes responder desde Chatteo en conversaciones nuevas hasta mejorar tu plan o el próximo mes (UTC). Las conversaciones ya contadas este mes siguen funcionando.",
       "ofLimit": "de {max}",
       "unlimited": "Sin límite",
       "invoicesTitle": "Historial de facturas",
@@ -3802,8 +3804,8 @@
       "retryLimitReached": "Alcanzaste el límite de reintentos de pago para este período. Intenta de nuevo más tarde o contacta a soporte.",
       "addonNotApplicable": "Los paquetes de IA no aplican a tu plan actual.",
       "subscriptionNotActive": "Necesitás una suscripción activa o una prueba vigente para comprar paquetes de IA.",
-      "purchaseInProgress": "Ya tenés una compra de este paquete en curso. Esperá unos minutos e intentá de nuevo.",
-      "purchaseNotFound": "La compra no existe, ya no está pendiente o expiró. Iniciá la compra de nuevo.",
+      "purchaseInProgress": "Ya tienes una compra de este paquete en curso. Espera unos minutos e intenta de nuevo.",
+      "purchaseNotFound": "La compra no existe, ya no está pendiente o expiró. Inicia la compra de nuevo.",
       "addonPacksDisabled": "La compra de paquetes de IA está deshabilitada por el momento.",
       "packNotFound": "El paquete elegido no existe o no está disponible.",
       "freePlanNoCheckout": "El plan Free es gratuito y no requiere pago.",
@@ -3879,7 +3881,7 @@
     },
     "addons": {
       "title": "Paquetes de IA",
-      "desc": "Sumá conversaciones de IA extra sin cambiar de plan. Los paquetes vencen 1 mes después de la compra.",
+      "desc": "Suma conversaciones de IA extra sin cambiar de plan. Los paquetes vencen 1 mes después de la compra.",
       "empty": "No hay paquetes disponibles por ahora.",
       "buy": "Comprar paquete",
       "quantityLabel": "{quantity} conversaciones IA",
@@ -3887,7 +3889,7 @@
       "buyDisabledBusiness": "Tu plan Business ya incluye conversaciones con IA ilimitadas.",
       "buyDisabledNoPlan": "Necesitás una suscripción activa con IA para comprar paquetes.",
       "activePacks": "Tus paquetes activos",
-      "noActivePacks": "No tenés paquetes activos.",
+      "noActivePacks": "No tienes paquetes activos.",
       "remaining": "{remaining} de {quantity} restantes",
       "expiresOn": "Vence el {date}",
       "history": "Las compras de paquetes aparecen en tu historial de facturas.",
@@ -3897,7 +3899,7 @@
       "checkoutTotalLabel": "Total one-time",
       "checkoutPayButton": "Pagar paquete",
       "checkoutSuccessTitle": "¡Paquete activado!",
-      "checkoutSuccessDesc": "Ya tenés {name} disponible hasta el {date}. Se descuenta después de tu cupo del plan.",
+      "checkoutSuccessDesc": "Ya tienes {name} disponible hasta el {date}. Se descuenta después de tu cupo del plan.",
       "checkoutNotEligibleTitle": "Este paquete no está disponible para tu cuenta",
       "checkoutNotEligibleDesc": "Los paquetes de IA aplican a planes con cupo mensual de conversaciones (Starter o Pro) y suscripción activa o prueba vigente. Los packs anteriores siguen visibles en tu uso.",
       "buyDisabledPacksNotAllowed": "Los paquetes de IA están disponibles solo en los planes Starter y Pro."
@@ -3948,7 +3950,7 @@
       "howTitle": "Cómo conectarla",
       "howStep1": "Crea o entra a tu cuenta en wompi.co.",
       "howStep2": "En Wompi, ve a la sección Llaves API y copia tus llaves pública y privada.",
-      "howStep3": "Pégalas acá y guarda. Con Probar conexión verificamos que todo funcione."
+      "howStep3": "Pégalas aquí y guarda. Con Probar conexión verificamos que todo funcione."
     },
     "api": {
       "invalidBody": "El cuerpo de la solicitud no es válido.",
@@ -4154,14 +4156,14 @@
     "api": {
       "invalidBody": "El cuerpo de la petición no es JSON válido",
       "invalidAmount": "El monto debe ser un entero positivo en centavos de peso (COP)",
-      "amountTooLarge": "El monto supera el máximo permitido (COP 21.474.836,47). Dividí el cobro en varios links de pago",
-      "invalidName": "Escribí un nombre para el link de pago",
-      "notConfigured": "Conectá tu cuenta de Wompi en Configuración → Pagos para crear links de cobro",
+      "amountTooLarge": "El monto supera el máximo permitido (COP 21.474.836,47). Divide el cobro en varios links de pago",
+      "invalidName": "Escribe un nombre para el link de pago",
+      "notConfigured": "Conecta tu cuenta de Wompi en Configuración → Pagos para crear links de cobro",
       "contactNotFound": "El contacto no existe o no pertenece a tu cuenta",
       "dealNotFound": "El negocio no existe o no pertenece a este contacto",
       "conversationNotFound": "La conversación no existe o no pertenece a tu cuenta",
-      "gatewayError": "Wompi rechazó la creación del link. Intentá de nuevo en unos minutos",
-      "saveFailed": "No pudimos guardar el link de pago. Intentá de nuevo",
+      "gatewayError": "Wompi rechazó la creación del link. Intenta de nuevo en unos minutos",
+      "saveFailed": "No pudimos guardar el link de pago. Intenta de nuevo",
       "loadFailed": "No pudimos cargar los links de pago",
       "linkDescription": "Pago de {name}",
       "chatMessage": "Te compartimos tu link de pago: {url}",
@@ -4173,7 +4175,7 @@
       "paidTitle": "Pago recibido",
       "paidBody": "El link de pago {name} fue pagado: {amount}.",
       "lateTitle": "Pago tardío en link cerrado",
-      "lateBody": "Llegó un pago de {amount} para el link de pago «{name}», que ya estaba cancelado o vencido. No se concilió automáticamente; revisá en Wompi si corresponde reembolsar o reabrirlo."
+      "lateBody": "Llegó un pago de {amount} para el link de pago «{name}», que ya estaba cancelado o vencido. No se concilió automáticamente; revisa en Wompi si corresponde reembolsar o reabrirlo."
     },
     "panel": {
       "title": "Cobrar",
@@ -4189,7 +4191,7 @@
       "copy": "Copiar link",
       "createFailed": "No pudimos crear el link de pago",
       "cancel": "Cancelar",
-      "invalidAmount": "Escribí un monto válido mayor que cero",
+      "invalidAmount": "Escribe un monto válido mayor que cero",
       "linksTitle": "Links de pago",
       "statusOpen": "Abierto",
       "statusPaid": "Pagado",
@@ -4287,9 +4289,9 @@
   "Scheduling": {
     "gate": {
       "title": "Agendamiento",
-      "subtitle": "Configurá servicios, disponibilidad del equipo, políticas y citas.",
+      "subtitle": "Configura servicios, disponibilidad del equipo, políticas y citas.",
       "upgradeTitle": "Tu plan no incluye Agendamiento",
-      "upgradeDescription": "Mejorá a Pro o Business para gestionar citas, disponibilidad y horarios del equipo.",
+      "upgradeDescription": "Mejora a Pro o Business para gestionar citas, disponibilidad y horarios del equipo.",
       "upgradeCta": "Ver planes",
       "adminOnlyTitle": "Se requiere acceso de administrador",
       "adminOnlyDescription": "Solo los administradores de la cuenta pueden configurar el agendamiento."
@@ -4310,7 +4312,7 @@
     },
     "agenda": {
       "title": "Agenda",
-      "subtitle": "Mirá y gestioná las citas de todo tu equipo.",
+      "subtitle": "Mira y gestiona las citas de todo tu equipo.",
       "settingsLink": "Configuración de agenda",
       "newAppointment": "Nueva cita",
       "readOnly": "Solo lectura: tu rol no puede gestionar citas",
@@ -4326,11 +4328,11 @@
       "loading": "Cargando citas…",
       "loadFailed": "No pudimos cargar las citas.",
       "retry": "Reintentar",
-      "emptyNoCatalogTitle": "Primero configurá tu agenda",
-      "emptyNoCatalogDescription": "Agregá al menos un servicio activo y un profesional para empezar a agendar.",
+      "emptyNoCatalogTitle": "Primero configura tu agenda",
+      "emptyNoCatalogDescription": "Agrega al menos un servicio activo y un profesional para empezar a agendar.",
       "emptyNoCatalogCta": "Configurar agendamiento",
       "emptyTitle": "No hay citas en este rango",
-      "emptyDescription": "Probá otra fecha o creá una cita manual.",
+      "emptyDescription": "Prueba otra fecha o crea una cita manual.",
       "noServices": "No hay servicios activos disponibles.",
       "noStaff": "No hay profesionales disponibles.",
       "unknownService": "Servicio",
@@ -4354,9 +4356,9 @@
     },
     "appointment": {
       "newTitle": "Nueva cita",
-      "newDescription": "Agendá una cita manual para un contacto existente.",
+      "newDescription": "Agenda una cita manual para un contacto existente.",
       "rescheduleTitle": "Reagendar cita",
-      "rescheduleDescription": "Elegí una nueva fecha y hora disponible.",
+      "rescheduleDescription": "Elige una nueva fecha y hora disponible.",
       "cancelTitle": "Cancelar cita",
       "cancelDescription": "Se cancelará la cita de {contact}. Esta acción no se puede deshacer.",
       "completeTitle": "Completar cita",
@@ -4366,13 +4368,13 @@
       "confirmAction": "Confirmar",
       "close": "Cerrar",
       "contactLabel": "Contacto",
-      "contactSearchPlaceholder": "Buscá por nombre o teléfono",
+      "contactSearchPlaceholder": "Busca por nombre o teléfono",
       "contactSearchEmpty": "No se encontraron contactos",
       "contactSearchFailed": "No pudimos cargar los contactos",
-      "contactSearchHint": "Escribí un nombre o teléfono para buscar.",
+      "contactSearchHint": "Escribe un nombre o teléfono para buscar.",
       "contactSelected": "Contacto seleccionado",
       "serviceLabel": "Servicio",
-      "servicePlaceholder": "Elegí un servicio",
+      "servicePlaceholder": "Elige un servicio",
       "staffLabel": "Profesional",
       "staffAny": "Cualquier profesional disponible",
       "dateLabel": "Fecha",
@@ -4391,8 +4393,8 @@
       "markNoShow": "Marcar no asistió",
       "reasonLabel": "Motivo de cancelación (opcional)",
       "reasonPlaceholder": "Ej.: reagendó por teléfono",
-      "validationRequired": "Elegí un contacto, un servicio y un horario disponible.",
-      "errorGeneric": "No pudimos completar la acción. Intentá de nuevo.",
+      "validationRequired": "Elige un contacto, un servicio y un horario disponible.",
+      "errorGeneric": "No pudimos completar la acción. Intenta de nuevo.",
       "successCancelled": "Cita cancelada",
       "successRescheduled": "Cita reagendada",
       "successCompleted": "Cita marcada como completada",
@@ -4401,7 +4403,7 @@
       "contactLoading": "Cargando contactos…"
     },
     "availability": {
-      "hint": "Elegí un servicio y una fecha para ver los horarios disponibles.",
+      "hint": "Elige un servicio y una fecha para ver los horarios disponibles.",
       "loading": "Cargando disponibilidad…",
       "empty": "No hay horarios disponibles para esta fecha.",
       "error": "No pudimos cargar la disponibilidad.",
@@ -4411,7 +4413,7 @@
     },
     "settings": {
       "title": "Agendamiento",
-      "subtitle": "Configurá servicios, horarios del equipo, bloqueos y políticas de reserva.",
+      "subtitle": "Configura servicios, horarios del equipo, bloqueos y políticas de reserva.",
       "backToAgenda": "Ir a la agenda",
       "loading": "Cargando configuración de agendamiento…",
       "loadFailed": "No pudimos cargar la configuración de agendamiento.",
@@ -4433,13 +4435,13 @@
       "deleting": "Eliminando…",
       "saved": "Cambios guardados",
       "deleted": "Eliminado",
-      "errorGeneric": "No pudimos guardar los cambios. Intentá de nuevo.",
+      "errorGeneric": "No pudimos guardar los cambios. Intenta de nuevo.",
       "services": {
         "title": "Servicios",
-        "description": "Definí qué se puede agendar, duración, buffers y precios.",
+        "description": "Define qué se puede agendar, duración, buffers y precios.",
         "add": "Nuevo servicio",
         "emptyTitle": "Todavía no hay servicios",
-        "emptyDescription": "Creá tu primer servicio para que tus clientes y tu equipo puedan agendar.",
+        "emptyDescription": "Crea tu primer servicio para que tus clientes y tu equipo puedan agendar.",
         "nameLabel": "Nombre",
         "namePlaceholder": "Ej.: Consulta inicial",
         "descriptionLabel": "Descripción",
@@ -4474,22 +4476,22 @@
         "depositValueFixedPlaceholder": "Ej.: 20000",
         "depositSummary": "Abono: {value}",
         "validation": {
-          "name": "Ingresá un nombre de 1 a 120 caracteres.",
+          "name": "Ingresa un nombre de 1 a 120 caracteres.",
           "description": "La descripción puede tener hasta 1000 caracteres.",
           "duration": "La duración debe estar entre 5 y 480 minutos.",
           "buffers": "Los buffers deben ser enteros entre 0 y 120 minutos.",
-          "price": "Ingresá un monto válido en COP.",
+          "price": "Ingresa un monto válido en COP.",
           "locationText": "Los detalles de ubicación pueden tener hasta 300 caracteres.",
-          "deposit": "Ingresá un abono válido (monto fijo mayor a 0 o porcentaje entre 1 y 100 con precio del servicio)."
+          "deposit": "Ingresa un abono válido (monto fijo mayor a 0 o porcentaje entre 1 y 100 con precio del servicio)."
         },
         "inactiveLabel": "Servicio inactivo"
       },
       "staff": {
         "title": "Equipo",
-        "description": "Agregá a las personas que atienden citas y vincúlalas a un usuario si corresponde.",
+        "description": "Agrega a las personas que atienden citas y vincúlalas a un usuario si corresponde.",
         "add": "Nuevo profesional",
         "emptyTitle": "Todavía no hay profesionales",
-        "emptyDescription": "Agregá al menos un profesional para definir su disponibilidad semanal.",
+        "emptyDescription": "Agrega al menos un profesional para definir su disponibilidad semanal.",
         "nameLabel": "Nombre",
         "namePlaceholder": "Ej.: Dra. Ana Gómez",
         "titleLabel": "Cargo o especialidad",
@@ -4501,15 +4503,15 @@
         "activeLabel": "Activo",
         "scheduleButton": "Horario",
         "validation": {
-          "name": "Ingresá un nombre de 1 a 120 caracteres.",
+          "name": "Ingresa un nombre de 1 a 120 caracteres.",
           "title": "El cargo puede tener hasta 120 caracteres.",
-          "timezone": "Ingresá una zona horaria IANA válida (ej. America/Bogota)."
+          "timezone": "Ingresa una zona horaria IANA válida (ej. America/Bogota)."
         },
         "inactiveLabel": "Inactivo"
       },
       "schedule": {
         "title": "Disponibilidad semanal",
-        "description": "Horario semanal de {staff}. Agregá varios intervalos por día si hace falta.",
+        "description": "Horario semanal de {staff}. Agrega varios intervalos por día si hace falta.",
         "timezoneNote": "Horas locales en {timezone}.",
         "loading": "Cargando horario semanal…",
         "loadFailed": "No pudimos cargar el horario semanal.",
@@ -4518,13 +4520,13 @@
         "saving": "Guardando…",
         "saved": "Horario semanal guardado",
         "errorGeneric": "No pudimos guardar el horario semanal.",
-        "emptyHint": "No hay intervalos definidos. Agregá intervalos para los días que trabaja.",
+        "emptyHint": "No hay intervalos definidos. Agrega intervalos para los días que trabaja.",
         "addInterval": "Agregar intervalo",
         "removeInterval": "Quitar intervalo",
         "startLabel": "Inicio",
         "endLabel": "Fin",
         "validation": {
-          "time": "Ingresá horas de inicio y fin válidas (HH:mm).",
+          "time": "Ingresa horas de inicio y fin válidas (HH:mm).",
           "range": "La hora de fin debe ser posterior a la de inicio."
         },
         "weekdays": {
@@ -4536,11 +4538,11 @@
           "5": "Viernes",
           "6": "Sábado"
         },
-        "selectStaff": "Elegí un profesional para editar su horario."
+        "selectStaff": "Elige un profesional para editar su horario."
       },
       "timeOff": {
         "title": "Bloqueos y disponibilidad extra",
-        "description": "Bloqueá momentos (vacaciones, ausencias) o agregá disponibilidad extra puntual.",
+        "description": "Bloquea momentos (vacaciones, ausencias) o agrega disponibilidad extra puntual.",
         "kindLabel": "Tipo",
         "kindBlock": "Bloqueo",
         "kindExtra": "Disponibilidad extra",
@@ -4557,15 +4559,15 @@
         "deleteFailed": "No pudimos eliminar el registro.",
         "timezoneNote": "Las horas se ingresan en {timezone}.",
         "validation": {
-          "staff": "Elegí un profesional.",
-          "dates": "Ingresá fechas de inicio y fin válidas.",
+          "staff": "Elige un profesional.",
+          "dates": "Ingresa fechas de inicio y fin válidas.",
           "order": "El fin debe ser posterior al inicio.",
           "reason": "El motivo puede tener hasta 200 caracteres."
         }
       },
       "policies": {
         "title": "Políticas de reserva",
-        "description": "Definí zona horaria, ventanas de reserva, recordatorios y opciones para clientes.",
+        "description": "Define zona horaria, ventanas de reserva, recordatorios y opciones para clientes.",
         "timezoneLabel": "Zona horaria del negocio",
         "timezoneHint": "Zona IANA, por defecto America/Bogota.",
         "slotIntervalLabel": "Intervalo de slots (minutos)",
@@ -4595,12 +4597,12 @@
         "depositHoldLabel": "Espera del abono (minutos)",
         "depositHoldHint": "Tiempo que se reserva el horario mientras el cliente paga el abono (5 a 1440 minutos).",
         "validation": {
-          "timezone": "Ingresá una zona horaria IANA válida (ej. America/Bogota).",
+          "timezone": "Ingresa una zona horaria IANA válida (ej. America/Bogota).",
           "slotInterval": "El intervalo de slots debe estar entre 5 y 60 minutos.",
           "minNotice": "El aviso mínimo debe estar entre 0 y 10080 minutos.",
           "maxFuture": "Los días máximos deben estar entre 1 y 365.",
           "holdTtl": "La expiración de reserva debe estar entre 1 y 30 minutos.",
-          "offsets": "Ingresá hasta 5 enteros entre 5 y 20160, separados por coma.",
+          "offsets": "Ingresa hasta 5 enteros entre 5 y 20160, separados por coma.",
           "templateName": "El nombre de la plantilla puede tener hasta 120 caracteres.",
           "cancellationWindow": "La ventana de cancelación debe estar entre 0 y 168 horas.",
           "rescheduleWindow": "La ventana de reagendamiento debe estar entre 0 y 168 horas.",
@@ -4610,11 +4612,11 @@
       },
       "calendars": {
         "title": "Calendarios",
-        "description": "Conectá el calendario de Google de cada profesional para sincronizar citas y bloquear horarios ocupados.",
+        "description": "Conecta el calendario de Google de cada profesional para sincronizar citas y bloquear horarios ocupados.",
         "disabledTitle": "Sincronización con Google Calendar desactivada",
         "disabledDescription": "La sincronización con Google Calendar está desactivada en este servidor. Activala cuando la verificación de OAuth esté aprobada.",
         "notConfigured": "Google Calendar no está configurado en este servidor.",
-        "notConfiguredHint": "Faltan las credenciales de OAuth de Google. Contactá al administrador del despliegue.",
+        "notConfiguredHint": "Faltan las credenciales de OAuth de Google. Contacta al administrador del despliegue.",
         "loading": "Cargando calendarios…",
         "loadFailed": "No se pudieron cargar los calendarios.",
         "retry": "Reintentar",
@@ -4622,14 +4624,14 @@
         "reconnect": "Reconectar",
         "disconnect": "Desconectar",
         "disconnecting": "Desconectando…",
-        "noStaff": "Primero agregá profesionales en Equipo y horarios para conectar calendarios.",
+        "noStaff": "Primero agrega profesionales en Equipo y horarios para conectar calendarios.",
         "noIntegrations": "Todavía no hay calendarios conectados.",
         "statusConnected": "Conectado",
         "statusNeedsReauth": "Requiere reconexión",
         "statusError": "Error",
         "statusRevoked": "Desconectado",
         "statusDisconnected": "Desconectado",
-        "needsReauthWarning": "El acceso a Google Calendar venció o fue revocado. Reconectá para volver a sincronizar; mientras tanto la agenda de este profesional queda bloqueada.",
+        "needsReauthWarning": "El acceso a Google Calendar venció o fue revocado. Reconecta para volver a sincronizar; mientras tanto la agenda de este profesional queda bloqueada.",
         "lastSync": "Última sincronización",
         "neverSynced": "Nunca",
         "lastError": "Último error",
@@ -4653,7 +4655,7 @@
     },
     "portal": {
       "title": "Tu cita",
-      "subtitle": "Gestioná tu reserva con {business}.",
+      "subtitle": "Gestiona tu reserva con {business}.",
       "poweredBy": "Con Chatteo",
       "loading": "Cargando tu cita…",
       "retry": "Reintentar",
@@ -4667,9 +4669,9 @@
       "policyLabel": "Política de cancelación",
       "reschedule": "Reagendar",
       "cancel": "Cancelar cita",
-      "chooseNewTime": "Elegí un nuevo horario",
+      "chooseNewTime": "Elige un nuevo horario",
       "loadingSlots": "Cargando horarios disponibles…",
-      "noSlots": "No hay horarios disponibles en los próximos 14 días. Contactá al negocio para reagendar.",
+      "noSlots": "No hay horarios disponibles en los próximos 14 días. Contacta al negocio para reagendar.",
       "slotsFailed": "No pudimos cargar los horarios disponibles.",
       "slotOption": "{date} · {staff}",
       "confirmReschedule": "Confirmar nuevo horario",
@@ -4687,16 +4689,16 @@
       "successCancelled": "Tu cita fue cancelada.",
       "policyBlocked": "La política de cancelación ya no permite cambios. Comunicate con el negocio.",
       "invalidTitle": "Este enlace no es válido",
-      "invalidBody": "Revisá que hayas abierto el enlace completo de tu mensaje de WhatsApp o pedile uno nuevo al negocio.",
+      "invalidBody": "Revisa que hayas abierto el enlace completo de tu mensaje de WhatsApp o pídele uno nuevo al negocio.",
       "expiredTitle": "Este enlace venció",
-      "expiredBody": "Por seguridad, los enlaces de cita vencen. Pedile al negocio que te envíe uno nuevo.",
+      "expiredBody": "Por seguridad, los enlaces de cita vencen. Pídele al negocio que te envíe uno nuevo.",
       "notFoundTitle": "Cita no encontrada",
       "notFoundBody": "Es posible que esta cita se haya eliminado o ya se haya gestionado. Si necesitás ayuda, comunicate con el negocio.",
       "unavailableTitle": "Portal no disponible",
       "unavailableBody": "La autogestión en línea no está disponible en este momento. Comunicate con el negocio.",
       "disabledTitle": "La autogestión en línea está desactivada",
       "disabledBody": "Este negocio no acepta cambios por el portal. Contactalo directamente.",
-      "errorGeneric": "No pudimos completar la acción. Probá de nuevo o comunicate con el negocio.",
+      "errorGeneric": "No pudimos completar la acción. Prueba de nuevo o comunicate con el negocio.",
       "pendingPaymentTitle": "Tu cita está pendiente de pago",
       "pendingPaymentBody": "Paga el abono con el enlace que te enviamos por WhatsApp para confirmar tu cita.",
       "pendingPaymentBodyAmount": "Paga el abono de {amount} con el enlace que te enviamos por WhatsApp para confirmar tu cita.",
@@ -4715,19 +4717,19 @@
   "Parser": {
     "gate": {
       "upgradeTitle": "Tu plan no incluye Documentos",
-      "upgradeDescription": "Mejorá a Business para cargar facturas XML, PDF o fotos y convertirlas en una tabla exportable.",
+      "upgradeDescription": "Mejora a Business para cargar facturas XML, PDF o fotos y convertirlas en una tabla exportable.",
       "upgradeCta": "Ver planes",
       "disabledTitle": "Documentos no está disponible",
-      "disabledDescription": "El módulo de documentos está desactivado en este entorno. Volvé a intentarlo más tarde o consultá con soporte.",
+      "disabledDescription": "El módulo de documentos está desactivado en este entorno. Vuelve a intentarlo más tarde o consulta con soporte.",
       "adminOnlyTitle": "Se requiere acceso de administrador",
       "adminOnlyDescription": "Solo los administradores de la cuenta pueden realizar esta acción sobre documentos.",
       "backToDocuments": "Volver a Documentos"
     },
     "list": {
       "title": "Documentos",
-      "subtitle": "Cargá facturas electrónicas y convertilas en una tabla lista para exportar.",
+      "subtitle": "Carga facturas electrónicas y conviértelas en una tabla lista para exportar.",
       "upload": "Subir documentos",
-      "uploadHint": "Arrastrá archivos acá o seleccionalos para subirlos en lote.",
+      "uploadHint": "Arrastra archivos aquí o selecciónalos para subirlos en lote.",
       "uploadLimits": "XML 5 MB · ZIP 20 MB · PDF 15 MB · Imágenes 10 MB. Se procesan en segundo plano.",
       "uploadButton": "Seleccionar archivos",
       "uploading": "Subiendo {current} de {total}…",
@@ -4740,7 +4742,7 @@
         "tooLarge": "El archivo supera el tamaño máximo permitido.",
         "empty": "El archivo está vacío.",
         "capReached": "Se alcanzó el cupo mensual de documentos.",
-        "generic": "No se pudo subir el archivo. Probá de nuevo."
+        "generic": "No se pudo subir el archivo. Prueba de nuevo."
       },
       "filters": {
         "status": "Estado",
@@ -4754,9 +4756,9 @@
         "all": "Todos"
       },
       "emptyTitle": "Todavía no hay documentos",
-      "emptyDescription": "Subí un XML, PDF o foto de factura para empezar.",
+      "emptyDescription": "Sube un XML, PDF o foto de factura para empezar.",
       "emptyFilteredTitle": "No hay documentos con esos filtros",
-      "emptyFilteredDescription": "Probá cambiar los filtros o limpiarlos.",
+      "emptyFilteredDescription": "Prueba cambiar los filtros o limpiarlos.",
       "loading": "Cargando documentos…",
       "loadError": "No pudimos cargar los documentos.",
       "columns": {
@@ -4824,7 +4826,7 @@
       "viewRaw": "Ver contenido original",
       "rawLoading": "Cargando contenido…",
       "rawError": "No se pudo cargar el contenido original.",
-      "noPreview": "Vista previa no disponible para este formato; descargá el original.",
+      "noPreview": "Vista previa no disponible para este formato; descarga el original.",
       "review": "Revisión",
       "metadata": "Metadatos",
       "kind": "Formato",
@@ -4906,7 +4908,7 @@
       "retrySuccess": "Documento reenviado a la cola",
       "retryError": "No se pudo reintentar el documento.",
       "reviewNote": "Nota de revisión",
-      "reviewNotePlaceholder": "Opcional: dejá una nota para el equipo.",
+      "reviewNotePlaceholder": "Opcional: deja una nota para el equipo.",
       "issuesTitle": "Avisos de validación",
       "noIssues": "Sin avisos de validación.",
       "readOnly": "Solo lectura: tu rol no puede editar ni aprobar este documento.",
@@ -4964,7 +4966,7 @@
     },
     "export": {
       "dialogTitle": "Exportar documentos",
-      "dialogDescription": "Generá un Excel o CSV con los documentos elegibles. Solo se incluyen documentos procesados, aprobados o exportados.",
+      "dialogDescription": "Genera un Excel o CSV con los documentos elegibles. Solo se incluyen documentos procesados, aprobados o exportados.",
       "format": "Formato",
       "xlsx": "Excel (XLSX)",
       "xlsxHint": "Cuatro hojas: Documentos, Líneas, Impuestos y Avisos.",
@@ -4996,10 +4998,10 @@
   "Dian": {
     "gate": {
       "upgradeTitle": "Tu plan no incluye Facturación DIAN",
-      "upgradeDescription": "Mejorá tu plan para emitir facturas electrónicas ante la DIAN con borradores, confirmación y seguimiento de estados.",
+      "upgradeDescription": "Mejora tu plan para emitir facturas electrónicas ante la DIAN con borradores, confirmación y seguimiento de estados.",
       "upgradeCta": "Ver planes",
       "disabledTitle": "Facturación DIAN no está disponible",
-      "disabledDescription": "El módulo de facturación electrónica está desactivado en este entorno. Probá más tarde o contactá a soporte.",
+      "disabledDescription": "El módulo de facturación electrónica está desactivado en este entorno. Prueba más tarde o contacta a soporte.",
       "adminOnlyTitle": "Se requiere acceso de administrador",
       "adminOnlyDescription": "Solo los administradores de la cuenta pueden configurar la facturación DIAN.",
       "backToInvoices": "Volver a Facturación"
@@ -5011,8 +5013,8 @@
       "suspended": "Suspendida"
     },
     "configStatusHint": {
-      "draft": "Completá los datos fiscales, la numeración y tus credenciales para validar la configuración.",
-      "validated": "Los datos locales están completos. Probá la conexión con el proveedor.",
+      "draft": "Completa los datos fiscales, la numeración y tus credenciales para validar la configuración.",
+      "validated": "Los datos locales están completos. Prueba la conexión con el proveedor.",
       "ready": "La configuración está lista para emitir en producción.",
       "suspended": "La emisión está bloqueada mientras la configuración esté suspendida."
     },
@@ -5064,7 +5066,7 @@
     },
     "settings": {
       "title": "Configuración DIAN",
-      "subtitle": "Configurá los datos del emisor, la numeración, el proveedor y las credenciales para emitir facturas electrónicas.",
+      "subtitle": "Configura los datos del emisor, la numeración, el proveedor y las credenciales para emitir facturas electrónicas.",
       "loading": "Cargando configuración DIAN…",
       "loadError": "No pudimos cargar la configuración DIAN.",
       "retry": "Reintentar",
@@ -5076,7 +5078,7 @@
       "secretPlaceholder": "Nuevo valor (dejalo vacío para conservar el guardado)",
       "secretStored": "Guardado (••••••••)",
       "secretNotSet": "Sin configurar",
-      "credentialsHint": "Los secretos nunca se muestran precargados. Dejá un campo vacío para conservar el valor guardado.",
+      "credentialsHint": "Los secretos nunca se muestran precargados. Deja un campo vacío para conservar el valor guardado.",
       "sections": {
         "fiscal": "Datos fiscales",
         "numbering": "Numeración",
@@ -5129,7 +5131,7 @@
         "certificateSubject": "Titular del certificado"
       },
       "certificate": {
-        "hint": "Subí tu certificado .p12 o .pfx (máximo 256 KB). Se guarda cifrado y nunca se muestra.",
+        "hint": "Sube tu certificado .p12 o .pfx (máximo 256 KB). Se guarda cifrado y nunca se muestra.",
         "hasCertificate": "Certificado cargado",
         "noCertificate": "Sin certificado cargado",
         "upload": "Subir certificado",
@@ -5140,7 +5142,7 @@
       "test": {
         "ok": "Conexión verificada con el proveedor.",
         "failed": "No se pudo verificar la conexión",
-        "unavailableHint": "Guardá y validá la configuración con el token del proveedor para habilitar la prueba de conexión."
+        "unavailableHint": "Guarda y valida la configuración con el token del proveedor para habilitar la prueba de conexión."
       },
       "buttons": {
         "testConnection": "Probar conexión",
@@ -5152,18 +5154,18 @@
       },
       "ready": {
         "title": "Marcar configuración como lista",
-        "description": "Con la configuración lista se habilitará la emisión en producción. Confirmá que completaste el set de pruebas ante la DIAN.",
+        "description": "Con la configuración lista se habilitará la emisión en producción. Confirma que completaste el set de pruebas ante la DIAN.",
         "testSetLabel": "Confirmo que completé el set de pruebas",
         "confirm": "Marcar como lista",
         "successToast": "Configuración marcada como lista.",
         "error": "No pudimos marcar la configuración como lista.",
         "blockedEnv": "Solo se puede marcar como lista en ambiente de producción.",
-        "blockedVerification": "Primero probá y verificá la conexión con el proveedor.",
+        "blockedVerification": "Primero prueba y verifica la conexión con el proveedor.",
         "blockedStatus": "La configuración debe estar validada para marcarse como lista."
       },
       "suspend": {
         "title": "Suspender configuración",
-        "description": "La emisión quedará bloqueada hasta que se vuelva a configurar y verificar. Podés indicar el motivo.",
+        "description": "La emisión quedará bloqueada hasta que se vuelva a configurar y verificar. Puedes indicar el motivo.",
         "reasonLabel": "Motivo (opcional)",
         "reasonPlaceholder": "Ej. certificado vencido, mantenimiento…",
         "confirm": "Suspender",
@@ -5204,11 +5206,11 @@
     },
     "invoices": {
       "title": "Facturación DIAN",
-      "subtitle": "Creá borradores, confirmá la emisión y seguí el estado de tus facturas electrónicas.",
+      "subtitle": "Crea borradores, confirma la emisión y sigue el estado de tus facturas electrónicas.",
       "loading": "Cargando facturas…",
       "loadError": "No pudimos cargar las facturas.",
       "retryLoad": "Reintentar",
-      "readOnly": "Tenés acceso de solo lectura. Podés consultar facturas pero no crear ni editarlas.",
+      "readOnly": "Tienes acceso de solo lectura. Puedes consultar facturas pero no crear ni editarlas.",
       "newInvoice": "Nueva factura",
       "settingsLink": "Ajustes DIAN",
       "polling": "Actualizando estados…",
@@ -5218,9 +5220,9 @@
       "next": "Siguiente",
       "pageInfo": "Mostrando {from}–{to}",
       "emptyTitle": "Todavía no hay facturas",
-      "emptyDescription": "Creá tu primera factura electrónica en borrador para empezar.",
+      "emptyDescription": "Crea tu primera factura electrónica en borrador para empezar.",
       "emptyFilteredTitle": "No hay facturas con esos filtros",
-      "emptyFilteredDescription": "Probá cambiar los filtros o limpiarlos.",
+      "emptyFilteredDescription": "Prueba cambiar los filtros o limpiarlos.",
       "filters": {
         "search": "Buscar",
         "searchPlaceholder": "Prefijo, CUFE o notas",
@@ -5244,7 +5246,7 @@
       },
       "create": {
         "title": "Nueva factura",
-        "description": "Elegí el contacto, completá los ítems y guardá el borrador. La emisión requiere confirmación explícita.",
+        "description": "Elige el contacto, completa los ítems y guarda el borrador. La emisión requiere confirmación explícita.",
         "contact": "Contacto",
         "contactHint": "El perfil fiscal del contacto debe estar completo para emitir.",
         "contactSearchPlaceholder": "Buscar contacto por nombre o teléfono",
@@ -5253,7 +5255,7 @@
         "contactLoading": "Buscando contactos…",
         "contactNone": "No encontramos contactos.",
         "contactError": "No pudimos cargar los contactos.",
-        "contactRequired": "Seleccioná un contacto para guardar el borrador.",
+        "contactRequired": "Selecciona un contacto para guardar el borrador.",
         "issueDate": "Fecha de emisión",
         "dealId": "Oportunidad (opcional)",
         "conversationId": "Conversación (opcional)",
@@ -5270,7 +5272,7 @@
         "title": "Ítems",
         "add": "Agregar ítem",
         "remove": "Eliminar ítem",
-        "empty": "Agregá al menos un ítem.",
+        "empty": "Agrega al menos un ítem.",
         "lineNumber": "Ítem {number}",
         "description": "Descripción",
         "itemCode": "Código",
@@ -5299,7 +5301,7 @@
         "total": "Total"
       },
       "preview": {
-        "error": "Revisá los datos",
+        "error": "Revisa los datos",
         "errorGeneric": "Los ítems o retenciones tienen valores inválidos.",
         "serverNote": "Vista previa local. El servidor recalcula y valida los totales al guardar."
       },
@@ -5309,7 +5311,7 @@
         "loadError": "No pudimos cargar la factura.",
         "retryLoad": "Reintentar",
         "notFound": "Factura no encontrada.",
-        "readOnly": "Tenés acceso de solo lectura a esta factura.",
+        "readOnly": "Tienes acceso de solo lectura a esta factura.",
         "editTitle": "Editar borrador",
         "itemsTitle": "Ítems",
         "totalsTitle": "Totales",
@@ -5349,7 +5351,7 @@
         "rejectionTitle": "Factura rechazada",
         "failedTitle": "La emisión falló",
         "submissionUncertainTitle": "Envío incierto",
-        "submissionUncertainDescription": "El proveedor no respondió a tiempo. No reintentes a ciegas: reconciliá el estado para evitar una doble emisión.",
+        "submissionUncertainDescription": "El proveedor no respondió a tiempo. No reintentes a ciegas: reconcilia el estado para evitar una doble emisión.",
         "submissionUncertainAdminOnly": "Solo un administrador puede reconciliar este envío.",
         "reconcile": "Reconciliar",
         "reconciling": "Reconciliando…",
@@ -5367,7 +5369,7 @@
       },
       "confirm": {
         "title": "Confirmar y emitir",
-        "description": "Revisá el resumen. Esta acción encola la emisión ante la DIAN y no se puede deshacer.",
+        "description": "Revisa el resumen. Esta acción encola la emisión ante la DIAN y no se puede deshacer.",
         "issuer": "Emisor",
         "issuerUnavailable": "Datos del emisor en configuración DIAN",
         "buyer": "Adquiriente",
@@ -5474,7 +5476,7 @@
       "invalid_total": "Los totales de la factura no son válidos.",
       "invalid_totals": "Los totales de la factura no son consistentes.",
       "retry_not_allowed": "Esta factura no puede reintentarse.",
-      "submission_uncertain_requires_reconcile": "El envío es incierto; reconciliá con el proveedor antes de reintentar.",
+      "submission_uncertain_requires_reconcile": "El envío es incierto; reconcilia con el proveedor antes de reintentar.",
       "provider_not_supported": "El proveedor seleccionado no está soportado.",
       "not_configured": "El proveedor no está configurado.",
       "provider_not_configured": "El proveedor no está configurado.",
@@ -5501,7 +5503,7 @@
       "conversation_not_found": "Conversación no encontrada.",
       "payment_link_not_found": "Link de pago no encontrado.",
       "invalid_account": "La cuenta no es válida.",
-      "credit_note_reason_required": "Ingresá el motivo de la nota crédito.",
+      "credit_note_reason_required": "Ingresa el motivo de la nota crédito.",
       "not_ready": "Los documentos de la factura todavía no están listos.",
       "email_not_configured": "El envío por correo no está configurado.",
       "whatsapp_not_configured": "WhatsApp no está configurado.",
@@ -5513,18 +5515,18 @@
     },
     "delivery": {
       "title": "Enviar documento",
-      "description": "Enviá el documento electrónico al cliente.",
+      "description": "Envía el documento electrónico al cliente.",
       "triggerWhatsapp": "Enviar por WhatsApp",
       "triggerEmail": "Enviar por email",
       "channelWhatsapp": "WhatsApp",
       "channelEmail": "Correo electrónico",
       "whatsappHint": "Se adjunta el PDF como documento en la conversación seleccionada. Solo disponible dentro de la ventana de 24 horas de WhatsApp.",
       "conversationLabel": "Conversación",
-      "conversationPlaceholder": "Seleccioná una conversación",
+      "conversationPlaceholder": "Selecciona una conversación",
       "conversationLoading": "Cargando conversaciones…",
       "conversationEmpty": "El contacto no tiene conversaciones de WhatsApp.",
       "conversationError": "No pudimos cargar las conversaciones.",
-      "conversationRequired": "Elegí una conversación para continuar.",
+      "conversationRequired": "Elige una conversación para continuar.",
       "emailLabel": "Correo de destino",
       "emailPlaceholder": "cliente@ejemplo.com",
       "emailHint": "Se enviarán el XML y el PDF como adjuntos.",
@@ -5543,12 +5545,12 @@
       "description": "Se crea un borrador de nota crédito que referencia la factura original. La emisión requiere confirmación explícita.",
       "reasonLabel": "Motivo",
       "reasonPlaceholder": "Motivo de la nota crédito",
-      "reasonRequired": "Ingresá el motivo de la nota crédito.",
+      "reasonRequired": "Ingresa el motivo de la nota crédito.",
       "originalTotal": "Total original",
       "creditTotal": "Total nota crédito",
       "exceedsOriginal": "El total de la nota crédito no puede superar el de la factura original.",
       "itemsTitle": "Ítems a acreditar",
-      "itemsHint": "Podés ajustar cantidades o importes para una nota crédito parcial.",
+      "itemsHint": "Puedes ajustar cantidades o importes para una nota crédito parcial.",
       "submit": "Crear borrador",
       "submitting": "Creando…",
       "cancel": "Cancelar",

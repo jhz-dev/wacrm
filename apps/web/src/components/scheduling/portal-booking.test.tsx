@@ -142,7 +142,7 @@ describe("PortalBookingView — estados y acciones", () => {
         selectedSlot: SLOTS[0],
       }),
     );
-    expect(html).toContain("Elegí un nuevo horario");
+    expect(html).toContain("Elige un nuevo horario");
     expect(html).toContain("2026-12-20 09:00");
     expect(html).toContain("Confirmar reagendamiento");
     expect(html).toContain("Tu cita pasará a 2026-12-20 09:00 con Ana Gómez.");

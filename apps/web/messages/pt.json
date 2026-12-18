@@ -2487,6 +2487,7 @@
     },
     "aiConfig": {
       "title": "Configuração do agente",
+      "loading": "Carregando…",
       "description": "Use a IA do Chatteo (incluída) ou, no modo avançado, sua própria chave da OpenAI, Anthropic ou de uma API compatível com OpenAI. Essa configuração é usada nas respostas redigidas por IA na caixa de entrada, no bot de resposta automática e na Área de testes.",
       "adminOnlyConfig": "Somente administradores e proprietários podem alterar a configuração de IA.",
       "loadFailed": "Falha ao carregar a configuração de IA",
@@ -2737,6 +2738,7 @@
     "description": "Seu agente de IA com a IA do Chatteo incluída (ou sua própria chave no modo avançado). Configure-o e experimente na Área de testes antes que ele responda aos clientes na caixa de entrada.",
     "tabPlayground": "Área de testes",
     "tabSetup": "Configuração",
+    "tabKnowledge": "Base de conhecimento",
     "tabUsage": "Uso",
     "playground": {
       "title": "Área de testes",
