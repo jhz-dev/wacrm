@@ -34,7 +34,7 @@ describe("ConversationQuotaBanner", () => {
   it("renders the Spanish copy with CTA", () => {
     const html = render("es");
     expect(html).toContain("Límite mensual de conversaciones alcanzado");
-    expect(html).toContain("Podés seguir recibiendo mensajes");
+    expect(html).toContain("Puedes seguir recibiendo mensajes");
     expect(html).toContain("Mejorar plan");
     expect(html).toContain('href="/settings/billing"');
   });

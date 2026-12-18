@@ -2487,6 +2487,7 @@
     },
     "aiConfig": {
       "title": "에이전트 설정",
+      "loading": "불러오는 중…",
       "description": "Chatteo AI(포함)를 사용하거나 고급 모드에서 OpenAI, Anthropic 또는 OpenAI 호환 API 키를 직접 연결하세요. 받은편지함 AI 초안, 자동 응답 봇, Playground에 사용됩니다.",
       "adminOnlyConfig": "관리자와 소유자만 AI 설정을 변경할 수 있습니다.",
       "loadFailed": "AI 설정을 불러오지 못했습니다",
@@ -2737,6 +2738,7 @@
     "description": "Chatteo의 포함된 AI로 동작하는 AI 에이전트입니다(고급 모드에서 자체 키 사용 가능). 설정을 마친 뒤 받은 편지함에서 고객에게 답하기 전에 플레이그라운드에서 테스트해 보세요.",
     "tabPlayground": "플레이그라운드",
     "tabSetup": "설정",
+    "tabKnowledge": "지식 베이스",
     "tabUsage": "사용량",
     "playground": {
       "title": "플레이그라운드",

@@ -2487,6 +2487,7 @@
     },
     "aiConfig": {
       "title": "Agent setup",
+      "loading": "Loading…",
       "description": "Use Chatteo AI (included) or, in advanced mode, bring your own OpenAI, Anthropic, or OpenAI-compatible API key. This powers AI-drafted replies in the inbox, the auto-reply bot, and the Playground.",
       "adminOnlyConfig": "Only admins and owners can change the AI configuration.",
       "loadFailed": "Failed to load AI configuration",
@@ -2737,6 +2738,7 @@
     "description": "Your AI agent powered by Chatteo's included AI (or your own key in advanced mode). Set it up, then test it in the playground before it replies to customers in the inbox.",
     "tabPlayground": "Playground",
     "tabSetup": "Setup",
+    "tabKnowledge": "Knowledge base",
     "tabUsage": "Usage",
     "playground": {
       "title": "Playground",

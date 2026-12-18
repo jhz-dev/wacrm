@@ -121,19 +121,19 @@ interface StepMeta {
 }
 
 const STEP_META: Record<AutomationStepType, StepMeta> = {
-  send_message: { label: "send_message", icon: MessageSquare, border: "border-l-primary" },
-  send_buttons: { label: "send_buttons", icon: MousePointerClick, border: "border-l-primary" },
-  send_list: { label: "send_list", icon: List, border: "border-l-primary" },
-  send_template: { label: "send_template", icon: FileText, border: "border-l-primary" },
-  add_tag: { label: "add_tag", icon: Tag, border: "border-l-primary" },
-  remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-l-primary" },
-  assign_conversation: { label: "assign_conversation", icon: UserCheck, border: "border-l-primary" },
-  update_contact_field: { label: "update_contact_field", icon: PencilLine, border: "border-l-primary" },
-  create_deal: { label: "create_deal", icon: Briefcase, border: "border-l-primary" },
-  wait: { label: "wait", icon: Hourglass, border: "border-l-border" },
-  condition: { label: "condition", icon: GitBranch, border: "border-l-amber-500" },
-  send_webhook: { label: "send_webhook", icon: Webhook, border: "border-l-primary" },
-  close_conversation: { label: "close_conversation", icon: CircleSlash, border: "border-l-primary" },
+  send_message: { label: "send_message", icon: MessageSquare, border: "border-primary/25" },
+  send_buttons: { label: "send_buttons", icon: MousePointerClick, border: "border-primary/25" },
+  send_list: { label: "send_list", icon: List, border: "border-primary/25" },
+  send_template: { label: "send_template", icon: FileText, border: "border-primary/25" },
+  add_tag: { label: "add_tag", icon: Tag, border: "border-primary/25" },
+  remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-primary/25" },
+  assign_conversation: { label: "assign_conversation", icon: UserCheck, border: "border-primary/25" },
+  update_contact_field: { label: "update_contact_field", icon: PencilLine, border: "border-primary/25" },
+  create_deal: { label: "create_deal", icon: Briefcase, border: "border-primary/25" },
+  wait: { label: "wait", icon: Hourglass, border: "border-border" },
+  condition: { label: "condition", icon: GitBranch, border: "border-status-warning/50" },
+  send_webhook: { label: "send_webhook", icon: Webhook, border: "border-primary/25" },
+  close_conversation: { label: "close_conversation", icon: CircleSlash, border: "border-primary/25" },
 }
 
 const ADDABLE_STEPS: AutomationStepType[] = [
@@ -829,17 +829,17 @@ function TriggerCard({
     // Card width: full on mobile, fixed 320px on sm+. The canvas wrapper
     // (max-w-2xl + px-4) keeps this tidy on tablet/desktop.
     <div className="z-10 w-full max-w-[320px] sm:w-80">
-      <div className="rounded-lg border border-border border-l-4 border-l-blue-500 bg-card shadow-lg">
+      <div className="rounded-lg border border-primary/25 bg-card shadow-lg">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex w-full items-center gap-3 px-4 py-3 text-left"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-blue-500/10 text-blue-400">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
             <Zap className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] uppercase tracking-wide text-blue-300">{t("trigger")}</div>
+            <div className="text-[11px] uppercase tracking-wide text-primary">{t("trigger")}</div>
             <div className="truncate text-sm font-medium text-foreground">
               {t(`triggers.${type}.label`)}
             </div>
@@ -1139,7 +1139,7 @@ function StepRenderer({
       <div className={cn("z-10 flex min-w-0 flex-col", width)}>
         <div
           className={cn(
-            "rounded-lg border border-border border-l-4 bg-card shadow-lg",
+            "rounded-lg border bg-card shadow-lg",
             meta.border,
           )}
         >
