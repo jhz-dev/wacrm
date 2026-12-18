@@ -147,7 +147,7 @@ curl http://localhost:3000/api/automations/cron \
   -H "x-cron-secret: $AUTOMATION_CRON_SECRET"
 ```
 
-The `x-cron-secret` header must match the value of `AUTOMATION_CRON_SECRET` in `.env.local`. This is a **QA value only** — not a production secret.
+The `x-cron-secret` header must match a configured cron secret in `.env.local`: `AUTOMATIONS_CRON_SECRET` if set, otherwise `AUTOMATION_CRON_SECRET` (the other cron endpoints follow the same dedicated-secret-with-fallback pattern). This is a **QA value only** — not a production secret. The QA tooling writes its `QA E2E BLOCK` to `apps/web/.env.local` (Next's env file) and creates credentials/artifacts under the gitignored `demos/` directory; remove that block and those artifacts when done.
 
 ## 8. Seed demo data
 

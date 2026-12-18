@@ -73,9 +73,9 @@ const https = http.createServer((req, res) => {
       method: req.method,
       path: url.pathname,
       query: url.search || undefined,
-      authPrefix: auth.slice(0, 10),
+      // No loguear tokens (ni prefijos) ni contenido de mensajes.
+      hasAuth: Boolean(auth),
       bodyType: parsed?.type ?? parsed?.status ?? undefined,
-      bodyText: parsed?.text?.body?.slice(0, 80),
     });
 
     const messagesMatch = url.pathname.match(/^\/v21\.0\/([^/]+)\/messages$/);

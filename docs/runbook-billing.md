@@ -405,7 +405,7 @@ necesarias): `subscriptions.status in ('active','past_due')`,
 ### Paso 5 — verificar
 
 ```bash
-curl -sS -H "x-cron-secret: $AUTOMATION_CRON_SECRET" http://localhost:3000/api/billing/cron
+curl -sS -H "x-cron-secret: ${BILLING_CRON_SECRET:-$AUTOMATION_CRON_SECRET}" http://localhost:3000/api/billing/cron
 ```
 
 Y releé el estado con las consultas del caso (a).
@@ -422,7 +422,7 @@ curl -sS -H "x-cron-secret: $AUTOMATION_CRON_SECRET" \
   http://localhost:3000/api/billing/cron
 ```
 
-(`AUTOMATION_CRON_SECRET` está en `.env.local` / en las variables del deploy.
+(`BILLING_CRON_SECRET` o el fallback `AUTOMATION_CRON_SECRET` está en `.env.local` / en las variables del deploy.
 En producción cambiá la URL por el dominio público.)
 
 Respuesta real:

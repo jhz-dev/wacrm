@@ -31,6 +31,7 @@ export async function proxy(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? '',
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? '',
     {
+      cookieOptions: { secure: process.env.NODE_ENV === 'production' },
       cookies: {
         getAll() {
           return request.cookies.getAll();

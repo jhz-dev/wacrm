@@ -14,15 +14,17 @@
 //   4. Las cookies de localhost:3000 se guardan en un archivo para
 //      reutilizarlas con curl (-H "Cookie: …").
 //
-// Uso:
-//   node scripts/qa/signup-and-cookies.mjs \
-//     --email e2e-pro@partrio.test --password '<pass>' \
+// Uso (preferido: la contraseña va por entorno, nunca en argv/logs):
+//   E2E_PASSWORD='<pass>' node scripts/qa/signup-and-cookies.mjs \
+//     --email e2e-pro@partrio.test --password-env E2E_PASSWORD \
 //     --name 'E2E Pro' --plan pro \
 //     --cookie-out demos/w2/.cookies/e2e-pro.cookie \
 //     [--video-dir demos/w2] [--base http://localhost:3000]
+// `--password '<pass>'` sigue aceptándose por compatibilidad, pero expone
+// el valor en la lista de procesos y en logs; usar `--password-env`.
 // Imprime en la última línea: RESULT {json}
 // ============================================================
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 
 const args = Object.fromEntries(
@@ -37,7 +39,9 @@ const args = Object.fromEntries(
 
 const base = args.base || "http://localhost:3000";
 const email = args.email;
-const password = args.password;
+const passwordEnv =
+  typeof args["password-env"] === "string" ? args["password-env"] : "E2E_PASSWORD";
+const password = args.password || process.env[passwordEnv];
 const fullName = args.name || "E2E QA";
 const plan = args.plan || "pro";
 const cookieOut = args["cookie-out"];
@@ -45,11 +49,14 @@ const videoDir = args["video-dir"];
 const INBUCKET = "http://127.0.0.1:54324";
 
 if (!email || !password || !cookieOut) {
-  console.error("faltan --email/--password/--cookie-out");
+  console.error(
+    "faltan --email, contraseña (--password-env o --password) y --cookie-out",
+  );
   process.exit(2);
 }
 mkdirSync(new URL("./", new URL(`file://${process.cwd()}/${cookieOut}`)).pathname, {
   recursive: true,
+  mode: 0o700,
 });
 
 const browser = await chromium.launch({
@@ -127,8 +134,8 @@ const relevant = cookies.filter((c) =>
   ["localhost", "127.0.0.1"].some((d) => c.domain === d || c.domain.endsWith(`.${d}`)),
 );
 const cookieHeader = relevant.map((c) => `${c.name}=${c.value}`).join("; ");
-const { writeFileSync } = await import("node:fs");
-writeFileSync(cookieOut, cookieHeader);
+writeFileSync(cookieOut, cookieHeader, { mode: 0o600 });
+chmodSync(cookieOut, 0o600);
 check(`cookies exportadas a ${cookieOut} (${relevant.length} cookies)`, relevant.length > 0);
 
 let videoPath = null;

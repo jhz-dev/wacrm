@@ -208,6 +208,12 @@ describe('POST /api/ai/knowledge/reindex-all — auth', () => {
     const res = await postRecent()
     expect(res.status).toBe(200)
   })
+
+  it('prefers AI_REINDEX_CRON_SECRET over AUTOMATION_CRON_SECRET', async () => {
+    vi.stubEnv('AI_REINDEX_CRON_SECRET', 'reindex-only')
+    expect((await postRecent({ secret: 'reindex-only' })).status).toBe(200)
+    expect((await postRecent()).status).toBe(401)
+  })
 })
 
 describe('POST /api/ai/knowledge/reindex-all — stale selection and tenant safety', () => {

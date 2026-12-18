@@ -462,8 +462,9 @@ export async function sendMessageToConversation(
           throw err;
         }
         lastError = err;
+        // Never log the phone/number variants — they are contact PII.
         console.warn(
-          `[send-message] variant "${variant}" rejected by Meta, trying next…`
+          '[send-message] recipient variant rejected by Meta, trying next…'
         );
       }
     }
@@ -478,7 +479,7 @@ export async function sendMessageToConversation(
 
   if (hasValidPhone && workingPhone !== sanitizedPhone) {
     console.log(
-      `[send-message] Auto-corrected contact phone: ${sanitizedPhone} → ${workingPhone}`
+      `[send-message] Auto-corrected contact phone format (contact ${contact.id})`
     );
     await db
       .from('contacts')

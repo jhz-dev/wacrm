@@ -9,8 +9,9 @@
 //   4. /settings/billing → "N días de prueba restantes".
 //
 // Salida: demos/w2/billing-flow.webm
-// Uso: node scripts/qa/record-billing-flow.mjs [base]
-// Lee la cuenta desde demos/w2/.state/e2e.env (run-e2e-steps.sh phase1).
+// Uso: QA_PASSWORD='…' node scripts/qa/record-billing-flow.mjs [base]
+// Lee el email/ids desde demos/w2/.state/e2e.env (run-e2e-steps.sh phase1).
+// La contraseña NO se guarda en disco: sale de QA_PASSWORD/E2E_PASSWORD.
 // ============================================================
 import { readFileSync, copyFileSync, mkdirSync } from "node:fs";
 import { chromium } from "playwright";
@@ -26,9 +27,12 @@ const state = Object.fromEntries(
     .filter((l) => l.includes("="))
     .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 );
-const { EMAIL: email, PASSWORD: password } = state;
+const { EMAIL: email } = state;
+const password = process.env.QA_PASSWORD || process.env.E2E_PASSWORD;
 if (!email || !password) {
-  console.error("sin EMAIL/PASSWORD en demos/w2/.state/e2e.env — correr phase1 primero");
+  console.error(
+    "falta EMAIL en demos/w2/.state/e2e.env o QA_PASSWORD/E2E_PASSWORD en el entorno",
+  );
   process.exit(2);
 }
 

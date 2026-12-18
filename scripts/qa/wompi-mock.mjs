@@ -57,7 +57,7 @@ function checkAuth(req, res) {
   log({
     method: req.method,
     url: req.url,
-    authPrefix: token.slice(0, 12),
+    // No loguear tokens (ni prefijos).
     authorized: ok,
   });
   if (!ok) {
@@ -127,7 +127,12 @@ createServer((req, res) => {
         extra: null,
       };
       sources.set(String(id), source);
-      log({ event: "payment_source.created", id, status: SOURCE_STATUS, body: payload });
+      log({
+        event: "payment_source.created",
+        id,
+        status: SOURCE_STATUS,
+        type: source.type,
+      });
       return json(res, 201, { data: source });
     }
 
@@ -156,7 +161,13 @@ createServer((req, res) => {
         finalized_at: TXN_STATUS === "APPROVED" ? new Date().toISOString() : null,
       };
       txns.set(id, txn);
-      log({ event: "transaction.created", id, status: TXN_STATUS, body: payload });
+      log({
+        event: "transaction.created",
+        id,
+        status: TXN_STATUS,
+        amount_in_cents: txn.amount_in_cents,
+        currency: txn.currency,
+      });
       return json(res, 201, { data: txn });
     }
 
@@ -186,7 +197,12 @@ createServer((req, res) => {
         sku: payload?.sku || null,
       };
       links.set(id, link);
-      log({ event: "payment_link.created", id, body: payload });
+      log({
+        event: "payment_link.created",
+        id,
+        amount_in_cents: link.amount_in_cents,
+        currency: link.currency,
+      });
       return json(res, 201, { data: link });
     }
 

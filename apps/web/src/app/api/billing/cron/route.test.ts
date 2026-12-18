@@ -69,6 +69,7 @@ function get(secret: string | null) {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+  delete process.env.BILLING_CRON_SECRET;
   process.env.AUTOMATION_CRON_SECRET = "cron-secret-test";
   h.gatewayThrows = null;
   h.runCalls = [];
@@ -107,6 +108,12 @@ describe("GET /api/billing/cron", () => {
     expect(res.status).toBe(200);
     expect(h.runCalls).toHaveLength(1);
     expect(h.runCalls[0].gateway).toBeNull();
+  });
+
+  it("prefiere BILLING_CRON_SECRET sobre el fallback compartido", async () => {
+    process.env.BILLING_CRON_SECRET = "billing-only-secret";
+    expect((await get("billing-only-secret")).status).toBe(200);
+    expect((await get("cron-secret-test")).status).toBe(401);
   });
 });
 

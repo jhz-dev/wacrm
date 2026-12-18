@@ -24,8 +24,10 @@ import {
   checkoutInvoiceNumber,
   nextInvoiceNumber,
   runCheckout,
+  toCheckoutError,
 } from "./checkout";
 import type { PaymentGateway } from "./gateway";
+import { WompiApiError } from "@/lib/wompi/client";
 import { MAX_CHARGE_ATTEMPTS } from "./types";
 
 // Fakes compartidos (D2b FIX 4): los usa también cross-tenant.test.ts.
@@ -81,6 +83,28 @@ const BASE = {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("toCheckoutError", () => {
+  it("logs only the gateway status/code, never the raw payload (PII)", () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = toCheckoutError(
+      new WompiApiError(422, {
+        error: {
+          code: "INVALID_CUSTOMER",
+          customer_email: "victim@example.com",
+          messages: ["bad email"],
+        },
+      }),
+    );
+
+    expect(err).toBeInstanceOf(CheckoutError);
+    expect(err.status).toBe(502);
+    const logged = JSON.stringify(errSpy.mock.calls);
+    expect(logged).toContain("INVALID_CUSTOMER");
+    expect(logged).not.toContain("victim@example.com");
+    expect(logged).not.toContain("bad email");
+  });
 });
 
 describe("runCheckout — camino feliz", () => {

@@ -517,16 +517,18 @@ cargo recurrente lo inicia el comercio con `POST /transactions` +
 
 ```
 GET /api/billing/cron
-Header: x-cron-secret: <AUTOMATION_CRON_SECRET>
+Header: x-cron-secret: <BILLING_CRON_SECRET>
 maxDuration: 60s
 ```
 
-El secreto se compara con `AUTOMATION_CRON_SECRET` vía `timingSafeEqual`
-(mismo patrón que `/api/automations/cron` y `/api/flows/cron`).
+El secreto se compara con `BILLING_CRON_SECRET` vía `timingSafeEqual`; si
+la variable dedicada no está definida, cae a `AUTOMATION_CRON_SECRET`
+(mismo patrón que `/api/scheduling/cron`, `/api/parser/cron` y
+`/api/dian/cron`).
 
 | Respuesta | Cuándo |
 | --- | --- |
-| `503 {"error":"cron not configured"}` | `AUTOMATION_CRON_SECRET` no está definido |
+| `503 {"error":"cron not configured"}` | `BILLING_CRON_SECRET` y `AUTOMATION_CRON_SECRET` no están definidos |
 | `401 {"error":"Unauthorized"}` | header ausente o distinto |
 | `200` + reporte | corrida OK (aunque no haya nada que hacer) |
 | `500` | fallo de la corrida o de la pasarela |
@@ -536,7 +538,7 @@ Correrlo a mano es **seguro**: la corrida es idempotente (ver abajo).
 ### Reporte
 
 ```bash
-curl -sS -H "x-cron-secret: $AUTOMATION_CRON_SECRET" http://localhost:3000/api/billing/cron
+curl -sS -H "x-cron-secret: ${BILLING_CRON_SECRET:-$AUTOMATION_CRON_SECRET}" http://localhost:3000/api/billing/cron
 ```
 
 Salida real (stack local sin claves Wompi y sin nada vencido):
@@ -777,7 +779,7 @@ pnpm dev
 ```
 
 ```bash
-curl -sS -H "x-cron-secret: $AUTOMATION_CRON_SECRET" http://localhost:3000/api/billing/cron
+curl -sS -H "x-cron-secret: ${BILLING_CRON_SECRET:-$AUTOMATION_CRON_SECRET}" http://localhost:3000/api/billing/cron
 ```
 
 Para forzar las transiciones del cron sin esperar fechas, mové los períodos a

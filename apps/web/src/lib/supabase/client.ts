@@ -11,7 +11,13 @@ export function createClient() {
 
   browserClient = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      // Supabase SSR cookies stay JS-readable (httpOnly: false) so the
+      // browser can refresh the session, but they must never travel over
+      // plain HTTP in production. Local dev runs on http://localhost.
+      cookieOptions: { secure: process.env.NODE_ENV === 'production' },
+    }
   )
 
   return browserClient

@@ -127,8 +127,12 @@ const owner = psqlq(
 );
 const encToken = execFileSync(
   "node",
-  ["scripts/qa/encrypt-token.mjs", `EAAMockWizardToken${ts}`],
-  { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  ["scripts/qa/encrypt-token.mjs"],
+  {
+    encoding: "utf8",
+    input: `EAAMockWizardToken${ts}\n`,
+    stdio: ["pipe", "pipe", "ignore"],
+  },
 ).trim();
 psqlq(
   "INSERT INTO whatsapp_config (id, user_id, account_id, phone_number_id, waba_id, access_token, status, connected_at) VALUES (gen_random_uuid(), :'owner', :'acc_id', :'phone_id', :'waba_id', :'enc_token', 'connected', now());",

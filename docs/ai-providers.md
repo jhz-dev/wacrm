@@ -165,8 +165,9 @@ platform).
 
 `POST /api/ai/knowledge/reindex-all` re-embeds stale documents across
 all accounts. Auth is the cron pattern:
-`x-cron-secret: <AUTOMATION_CRON_SECRET>` (503 if unset, 401 on
-mismatch, timing-safe compare). It uses the service role, resolves
+`x-cron-secret: <AI_REINDEX_CRON_SECRET>` (falls back to
+`AUTOMATION_CRON_SECRET`; 503 if neither is set, 401 on mismatch,
+timing-safe compare). It uses the service role, resolves
 embeddings config per account (cached), skips accounts with corrupt or
 missing config without failing the batch (reported in
 `skipped_accounts`, never exposing keys), and is bounded/resumable:
@@ -228,7 +229,7 @@ Required when platform AI is enabled:
 - Optional: `AI_PLATFORM_ZDR=true`, `AI_PLATFORM_PROVIDER_ONLY=`,
   `AI_PLATFORM_ATTRIBUTION_URL`, `AI_PLATFORM_ATTRIBUTION_TITLE`,
   `AI_BREAKER_*`, `AI_USD_COP_RATE`, `AI_PRICING_JSON`, `STT_ZDR`
-- Global reindex: `AUTOMATION_CRON_SECRET`
+- Global reindex: `AI_REINDEX_CRON_SECRET` (fallback `AUTOMATION_CRON_SECRET`)
 - `NAN_API_KEY` is legacy/dev only; never set it for production
   commercial use.
 
