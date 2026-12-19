@@ -2904,6 +2904,35 @@ BEGIN
     END IF;
   END;
 
+  -- 117: conversation order context cache + template_prefill usage mode.
+  BEGIN
+    IF (
+      SELECT COUNT(*) FROM information_schema.columns
+      WHERE table_schema = 'public' AND (
+        (table_name = 'conversations' AND column_name IN (
+          'ai_order_context',
+          'ai_order_context_message_id',
+          'ai_order_context_at',
+          'ai_order_context_version'
+        ))
+        OR (table_name = 'lead_qualifications' AND column_name = 'context')
+      )
+    ) <> 5 THEN
+      RAISE EXCEPTION 'conversation order context columns are missing — migration 117 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'ai_usage_log_mode_check'
+        AND conrelid = 'public.ai_usage_log'::regclass
+        AND pg_get_constraintdef(oid) LIKE '%template_prefill%'
+        AND pg_get_constraintdef(oid) LIKE '%auto_reply%'
+        AND pg_get_constraintdef(oid) LIKE '%draft%'
+    ) THEN
+      RAISE EXCEPTION 'ai_usage_log_mode_check does not allow template_prefill — migration 117 did not apply';
+    END IF;
+  END;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
