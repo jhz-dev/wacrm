@@ -29,6 +29,7 @@ export const MODULE_IDS = [
   "scheduling",
   "dian",
   "parser",
+  "broadcasts",
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
@@ -61,6 +62,9 @@ export interface Plan {
   maxAgents: number | null;
   /** NULL = sin límite. */
   maxConversationsMo: number | null;
+  /** Campañas de difusión lanzadas por mes UTC. NULL = ilimitado
+   *  (Business). Free/Starter = 0 porque no tienen el módulo. */
+  maxBroadcastsMo: number | null;
   /** Conversaciones distintas con IA por mes. NULL = ilimitado (Business). */
   aiConversationsMo: number | null;
   /** Respuestas salientes del bot por mes. NULL en Starter/Pro (el tope se
@@ -101,6 +105,7 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai"],
     maxAgents: 1,
     maxConversationsMo: 50,
+    maxBroadcastsMo: 0,
     aiConversationsMo: 5,
     aiMessagesMo: null,
     aiMaxPerConversation: 10,
@@ -120,6 +125,7 @@ export const PLANS: Plan[] = [
     modules: ["crm_ai", "collections"],
     maxAgents: 2,
     maxConversationsMo: 200,
+    maxBroadcastsMo: 0,
     aiConversationsMo: 30,
     aiMessagesMo: null,
     aiMaxPerConversation: 10,
@@ -136,9 +142,10 @@ export const PLANS: Plan[] = [
     name: "Pro",
     priceCopMonthly: 150_000,
     priceCopYearly: 1_650_000,
-    modules: ["crm_ai", "collections", "scheduling"],
+    modules: ["crm_ai", "collections", "scheduling", "broadcasts"],
     maxAgents: 5,
     maxConversationsMo: 500,
+    maxBroadcastsMo: 20,
     aiConversationsMo: 100,
     aiMessagesMo: null,
     aiMaxPerConversation: 10,
@@ -155,9 +162,17 @@ export const PLANS: Plan[] = [
     name: "Business",
     priceCopMonthly: 249_000,
     priceCopYearly: 2_739_000,
-    modules: ["crm_ai", "collections", "scheduling", "dian", "parser"],
+    modules: [
+      "crm_ai",
+      "collections",
+      "scheduling",
+      "dian",
+      "parser",
+      "broadcasts",
+    ],
     maxAgents: null,
     maxConversationsMo: null,
+    maxBroadcastsMo: null,
     aiConversationsMo: null,
     aiMessagesMo: 10_000,
     aiMaxPerConversation: 10,

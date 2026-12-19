@@ -21,6 +21,7 @@ import {
 import { fetchAllInChunks, fetchAllPages } from '@/lib/supabase/paged-query';
 import { BroadcastRecipient, Contact, MessageTemplate } from '@/types';
 import { getT } from '@/lib/i18n/translate';
+import { broadcastTriggerErrorCode } from '@/lib/broadcast-quota-shared';
 
 export type {
   AudienceConfig,
@@ -351,6 +352,13 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         .single();
 
       if (broadcastError || !broadcast) {
+        const triggerCode = broadcastTriggerErrorCode(broadcastError?.message);
+        if (triggerCode === 'broadcast_quota_exceeded') {
+          throw new Error(t('broadcastLimitReached'));
+        }
+        if (triggerCode === 'broadcasts_not_available') {
+          throw new Error(t('moduleNotAvailable'));
+        }
         throw new Error(
           t('createBroadcastFailed', {
             error: broadcastError?.message ?? t('unknownErrorLower'),
@@ -492,6 +500,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
+                broadcast_id: broadcast.id,
                 recipients: apiRecipients,
                 template_name: payload.template.name,
                 template_language: payload.template.language ?? 'en_US',

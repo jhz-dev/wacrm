@@ -217,6 +217,37 @@ describe('createBroadcast atomicity (#370)', () => {
     expect(calls.rpc).toHaveLength(1);
     expect(calls.usedDirectInsert).toBe(0);
   });
+
+  it('maps the broadcasts quota trigger error to a 403 broadcast_limit_reached', async () => {
+    const { db } = makeDb({
+      data: null,
+      error: { message: 'broadcast_quota_exceeded', code: 'P0001' },
+    });
+
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        templateName: 'promo',
+        recipients: [{ to: '+14155550123' }],
+      })
+    ).rejects.toMatchObject({
+      code: 'broadcast_limit_reached',
+      status: 403,
+    });
+  });
+
+  it('maps the broadcasts module trigger error to a 403 forbidden', async () => {
+    const { db } = makeDb({
+      data: null,
+      error: { message: 'broadcasts_not_available', code: '42501' },
+    });
+
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        templateName: 'promo',
+        recipients: [{ to: '+14155550123' }],
+      })
+    ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+  });
 });
 
 // ============================================================

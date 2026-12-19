@@ -35,6 +35,7 @@ export interface SubscriptionPayload {
     modules: ModuleId[];
     maxAgents: number | null;
     maxConversationsMo: number | null;
+    maxBroadcastsMo?: number | null;
     isFree: boolean;
     allowByok: boolean;
     allowAiPacks: boolean;
@@ -53,6 +54,7 @@ export interface PlanPayload {
   modules: ModuleId[];
   max_agents: number | null;
   max_conversations_mo: number | null;
+  max_broadcasts_mo?: number | null;
   ai_conversations_mo?: number | null;
   ai_messages_mo?: number | null;
   ai_max_per_conversation?: number | null;
@@ -91,6 +93,8 @@ export interface UsagePayload {
      *  efectivos de Business híbrido (107). NULL = legacy ilimitado. */
     max_agents: number | null;
     max_conversations_mo: number | null;
+    /** Límite mensual de difusiones; NULL = ilimitado/legacy. */
+    max_broadcasts_mo?: number | null;
   };
 }
 

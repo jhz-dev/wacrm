@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { hasModule } from '@/lib/billing/subscription'
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
@@ -77,6 +78,13 @@ export async function POST(request: Request) {
     // to happen here.
     const { supabase, accountId, userId } = await requireRole('agent')
 
+    if (!(await hasModule(accountId, 'broadcasts'))) {
+      return NextResponse.json(
+        { error: t('broadcast.moduleNotAvailable') },
+        { status: 403 },
+      )
+    }
+
     // Per-user broadcast budget. Note: this limits how often a user
     // can *start* a campaign, not how many messages go out inside
     // one — the fan-out loop below runs without additional gating.
@@ -87,12 +95,47 @@ export async function POST(request: Request) {
 
     const body = await request.json()
     const {
+      broadcast_id,
       recipients: newRecipients,
       phone_numbers,
       template_name,
       template_language,
       template_params,
     } = body
+
+    // Batch sends must belong to an existing account-scoped broadcast
+    // row so callers can't bypass the monthly campaign quota by posting
+    // arbitrary recipient batches directly.
+    const broadcastId = typeof broadcast_id === 'string' ? broadcast_id : ''
+    if (!broadcastId) {
+      return NextResponse.json(
+        { error: t('broadcast.invalidBroadcast') },
+        { status: 400 },
+      )
+    }
+    const { data: parentBroadcast, error: parentError } = await supabase
+      .from('broadcasts')
+      .select('id, status')
+      .eq('id', broadcastId)
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (parentError) {
+      console.error('[whatsapp/broadcast] parent lookup failed:', parentError.code ?? 'error')
+      return NextResponse.json(
+        { error: t('common.unknownError') },
+        { status: 500 },
+      )
+    }
+    if (
+      !parentBroadcast ||
+      (parentBroadcast.status !== 'sending' &&
+        parentBroadcast.status !== 'scheduled')
+    ) {
+      return NextResponse.json(
+        { error: t('broadcast.invalidBroadcast') },
+        { status: 403 },
+      )
+    }
 
     // Normalize to a list of {phone, params} regardless of shape.
     let recipients: NewRecipient[]

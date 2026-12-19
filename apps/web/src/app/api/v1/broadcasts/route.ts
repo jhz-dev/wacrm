@@ -25,6 +25,7 @@
 import { after } from 'next/server';
 
 import { requireApiKey } from '@/lib/auth/api-context';
+import { hasModule } from '@/lib/billing/subscription';
 
 // The `after()` fan-out below sends to every recipient sequentially and
 // runs within this route's max duration (the same constraint the
@@ -46,6 +47,17 @@ import {
 export async function POST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
+
+    // Plan gate (fail-closed): the service-role client bypasses RLS, so
+    // the module entitlement must be checked explicitly here. The DB
+    // trigger still enforces module + monthly quota for every insert.
+    if (!(await hasModule(ctx.accountId, 'broadcasts'))) {
+      return fail(
+        'forbidden',
+        'This account plan does not include broadcasts',
+        403
+      );
+    }
 
     const body = (await request.json().catch(() => null)) as Record<
       string,

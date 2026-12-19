@@ -28,6 +28,7 @@ import {
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import type { MessageTemplate } from '@/types';
 import { findOrCreateContact } from '@/lib/api/v1/contacts';
+import { broadcastTriggerErrorCode } from '@/lib/broadcast-quota-shared';
 
 /** Thrown by createBroadcast on a caller-visible failure; route maps it. */
 export class BroadcastError extends Error {
@@ -221,8 +222,27 @@ export async function createBroadcast(
       p_template_params: deduped.map((r) => r.params),
     }
   );
-  if (createErr || !createdRows || createdRows.length === 0) {
+  if (createErr) {
+    const triggerCode = broadcastTriggerErrorCode(createErr.message);
+    if (triggerCode === 'broadcast_quota_exceeded') {
+      throw new BroadcastError(
+        'broadcast_limit_reached',
+        'Monthly broadcast limit reached for this plan',
+        403
+      );
+    }
+    if (triggerCode === 'broadcasts_not_available') {
+      throw new BroadcastError(
+        'forbidden',
+        'This account plan does not include broadcasts',
+        403
+      );
+    }
     console.error('[broadcast-core] create broadcast error:', createErr);
+    throw new BroadcastError('internal', 'Failed to create broadcast', 500);
+  }
+  if (!createdRows || createdRows.length === 0) {
+    console.error('[broadcast-core] create broadcast returned no rows');
     throw new BroadcastError('internal', 'Failed to create broadcast', 500);
   }
 

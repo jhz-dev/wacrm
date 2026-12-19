@@ -17,7 +17,8 @@
 import { NextResponse } from 'next/server';
 import { after } from 'next/server';
 
-import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { hasModule } from '@/lib/billing/subscription';
 import {
   BroadcastError,
   deliverBroadcast,
@@ -55,6 +56,13 @@ export async function POST(
     // write, and viewers are read-only. Resuming is no different — it
     // puts real messages on real phones.
     const { supabase, accountId, userId } = await requireRole('agent');
+
+    if (!(await hasModule(accountId, 'broadcasts'))) {
+      return NextResponse.json(
+        { error: t('broadcast.moduleNotAvailable') },
+        { status: 403 }
+      );
+    }
 
     const limit = checkRateLimit(
       `broadcast-resume:${userId}`,
