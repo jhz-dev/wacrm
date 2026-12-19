@@ -291,6 +291,25 @@ describe('GET /api/ai/usage', () => {
     })
   })
 
+  it('aggregates template_prefill usage separately from auto-reply and drafts', async () => {
+    h.rows = [
+      row('2026-05-18T10:00:00Z', 10),
+      { ...row('2026-05-18T10:01:00Z', 15), mode: 'template_prefill' },
+      { ...row('2026-05-18T10:02:00Z', 20), mode: 'auto_reply' },
+    ]
+    const res = await get('days=1')
+    expect(res.body.totals.calls).toBe(3)
+    expect(res.body.totals.total_tokens).toBe(45)
+    const modes = (res.body as unknown as {
+      by_mode: Record<string, { calls: number; tokens: number }>
+    }).by_mode
+    expect(modes).toEqual({
+      auto_reply: { calls: 1, tokens: 20 },
+      draft: { calls: 1, tokens: 10 },
+      template_prefill: { calls: 1, tokens: 15 },
+    })
+  })
+
   it('returns zero cost/fallback totals for legacy rows only', async () => {
     h.rows = [row('2026-05-18T10:00:00Z')]
     const res = await get('days=1')

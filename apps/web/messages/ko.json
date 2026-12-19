@@ -751,7 +751,9 @@
       "send": "템플릿 보내기",
       "headerVarLabel": "헤더 {var}",
       "bodyVarLabel": "본문 {var}",
-      "urlButtonVarLabel": "URL 버튼 \"{text}\" — {var} 값"
+      "urlButtonVarLabel": "URL 버튼 \"{text}\" — {var} 값",
+      "suggestedByAi": "AI 추천",
+      "suggesting": "채팅 맥락을 확인하는 중…"
     },
     "newConversation": {
       "title": "새 메시지",
@@ -2767,7 +2769,7 @@
     },
     "usage": {
       "title": "토큰 사용량",
-      "description": "초안 작성과 자동 응답 봇이 사용한 토큰입니다. 개수만 기록되며 메시지 내용은 저장되지 않습니다.",
+      "description": "초안, 템플릿 사전 채우기, 자동 응답 봇이 사용한 토큰입니다. 개수만 집계하며 메시지 내용은 저장하지 않습니다.",
       "window": "최근 {days}일",
       "loadFailed": "사용량을 불러오지 못했습니다",
       "empty": "최근 {days}일 동안 AI 사용량이 없습니다.",
@@ -2804,7 +2806,8 @@
       "packRemaining": "{quantity}개 중 {remaining}개 남음",
       "packsExpire": "{date} 만료",
       "buyPackCta": "AI 패키지 구매",
-      "quotaExhaustedCta": "요금제의 AI 대화를 모두 사용했습니다. 이번 달 계속 응답하려면 패키지를 추가하세요."
+      "quotaExhaustedCta": "요금제의 AI 대화를 모두 사용했습니다. 이번 달 계속 응답하려면 패키지를 추가하세요.",
+      "templatePrefill": "템플릿 사전 채우기"
     }
   },
   "Interactive": {

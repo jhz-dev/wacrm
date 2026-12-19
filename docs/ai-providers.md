@@ -115,7 +115,7 @@ settings) and accepting legal exceptions such as CSAM screening. See
 ## Cost attribution and estimates (migration 095)
 
 `ai_usage_log` stores one row per chat call (auto-reply, draft,
-qualification) with:
+qualification, template prefill) with:
 
 - `source` (`platform` | `byok`, null on legacy rows)
 - `provider_used` (real vendor: `openrouter`, `mistral`, `openai`, …)
@@ -140,6 +140,67 @@ Estimation lives in `apps/web/src/lib/ai/pricing.ts`:
 `fallback_calls` in totals and per model together with `provider_used`.
 The Agentes → Uso card renders estimated COP + USD cost, fallback calls
 and per-model cost; legacy rows without cost columns contribute zero.
+
+## Conversation order context and template prefill (migration 117)
+
+`117_conversation_order_context.sql` (expand-only/idempotent) adds:
+
+- `conversations.ai_order_context` + `ai_order_context_message_id` /
+  `ai_order_context_at` / `ai_order_context_version`: a shared
+  watermarked cache of the latest validated order context for the
+  thread. The watermark is the latest readable message id; prefill
+  reuses the cache only when it matches the latest message, otherwise
+  it extracts on demand once.
+- `lead_qualifications.context` (JSONB): per-qualification snapshot of
+  the grounded order context (`summary`, `amountMinor`,
+  `expectedOrderDate`, `evidence` message ids).
+- `ai_usage_log.mode` CHECK widened to
+  `('auto_reply', 'draft', 'template_prefill')`. `template_prefill`
+  rows track token/cost spend from on-demand inbox prefill and do not
+  increment AI message/conversation quota. The usage card shows them
+  separately.
+
+Extraction (`apps/web/src/lib/ai/conversation-context.ts`):
+
+- The qualification LLM call now also receives a bounded transcript of
+  the recent conversation (customer + agent/bot turns, capped to 20
+  messages of up to 800 chars, with message ids and timestamps) and
+  asks for an optional `pedido` object. Scoring semantics are unchanged.
+  On-demand template prefill uses the same extractor prompt.
+- Chat content is untrusted data. Every non-null field must be backed
+  by an exact quote found in a raw message; the server validates it
+  deterministically before use:
+  - summary: control-stripped, whitespace-collapsed, capped at 300
+    chars; quote must exist in a message;
+  - amount: positive finite number (minor units capped), quote must
+    contain the same monetary value under COP/US grouping parsing,
+    dates/times and bare 1-2 digit quantities are ignored, and an
+    explicit currency marker must match the account default currency
+    when known;
+  - date: ISO `YYYY-MM-DD`, grounded by an explicit date in the quote or
+    a deterministic relative expression (`hoy`, `mañana`, `pasado
+    mañana`, `en N días`, weekday) resolved from the evidence message
+    day; rejected if before the evidence message or more than 366 days
+    out.
+- Any ungrounded/invalid field is dropped; with no grounded field the
+  context is `null` (blank prefill, deal value stays 0/date stays null).
+
+Deal guardrails (`qualification.ts`):
+
+- New `Lead WhatsApp` deals use the grounded amount/date (fallback
+  0/null) and include the grounded summary in notes.
+- Existing `Lead WhatsApp` deals fill `value` only when it is 0 and
+  `expected_close_date` only when it is NULL, each with a separate
+  conditional write (`.eq('value', 0)` / `.is('expected_close_date',
+  null)`) so a concurrent human edit is never overwritten. Human-set
+  values/dates are never changed.
+- A manual open deal is untouched (only qualification fields/history
+  update, as before).
+- **Gotcha:** `deals.expected_close_date` is consumed by collections
+  reminders and payment-link due-date ranking. The grounded order/delivery
+  date is only auto-filled on an empty AI `Lead WhatsApp` deal; humans
+  can edit it from the deal dialog, and it should not be treated as a
+  payment date without reviewing the deal.
 
 ## Knowledge base, migration 095 and global reindex
 

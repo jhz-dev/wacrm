@@ -751,7 +751,9 @@
       "send": "Enviar modelo",
       "headerVarLabel": "Cabeçalho {var}",
       "bodyVarLabel": "Corpo {var}",
-      "urlButtonVarLabel": "Botão de URL \"{text}\" — valor para {var}"
+      "urlButtonVarLabel": "Botão de URL \"{text}\" — valor para {var}",
+      "suggestedByAi": "Sugerido por IA",
+      "suggesting": "Buscando dados no chat…"
     },
     "newConversation": {
       "title": "Nova mensagem",
@@ -2767,7 +2769,7 @@
     },
     "usage": {
       "title": "Uso de tokens",
-      "description": "Tokens usados por rascunhos e pelo bot de resposta automática. Apenas contagens — nenhum conteúdo de mensagem é armazenado aqui.",
+      "description": "Tokens usados por rascunhos, preenchimento de modelos e o bot de resposta automática. Apenas contagens; nenhum conteúdo de mensagem é armazenado aqui.",
       "window": "Últimos {days} dias",
       "loadFailed": "Falha ao carregar o uso",
       "empty": "Nenhum uso de IA nos últimos {days} dias ainda.",
@@ -2804,7 +2806,8 @@
       "packRemaining": "{remaining} de {quantity} restantes",
       "packsExpire": "Expiram em {date}",
       "buyPackCta": "Comprar pacote de IA",
-      "quotaExhaustedCta": "Você esgotou as conversas de IA do seu plano. Adicione um pacote para continuar respondendo neste mês."
+      "quotaExhaustedCta": "Você esgotou as conversas de IA do seu plano. Adicione um pacote para continuar respondendo neste mês.",
+      "templatePrefill": "Preenchimento de modelos"
     }
   },
   "Interactive": {
