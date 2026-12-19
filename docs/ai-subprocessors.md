@@ -60,6 +60,18 @@ and <https://docs.mistral.ai/inference/pricing?region=eu>):
   treats `api.eu.mistral.ai` as a Mistral host (`MISTRAL_API_KEY` /
   `AI_PLATFORM_FALLBACK_API_KEY`).
 
+## Chat-derived AI inputs
+
+AI lead qualification and inbox template prefill send a bounded snippet
+of the recent WhatsApp conversation (customer and business turns, with
+message ids/timestamps) to the configured AI provider (platform
+provider or the account's BYOK provider). The extracted order context
+is validated server-side against exact message quotes, cached on the
+conversation, and used only for internal deal enrichment and editable
+template suggestions; it adds no new subprocessor. Operators deploying
+with the legacy NAN provider should remember NAN is not approved for
+commercial multi-tenant production (see the table above).
+
 ## Platform / operational subprocessors (non-AI)
 
 | Provider | Purpose | Verified DPA / source location (2026-12-15) | Status |

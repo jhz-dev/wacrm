@@ -18,7 +18,7 @@ const DEFAULT_WINDOW_DAYS = 30
 
 interface UsageRow {
   created_at: string
-  mode: 'auto_reply' | 'draft'
+  mode: 'auto_reply' | 'draft' | 'template_prefill'
   provider: string
   model: string
   prompt_tokens: number
@@ -116,6 +116,7 @@ export async function GET(request: Request) {
     const byMode = {
       auto_reply: { calls: 0, tokens: 0 },
       draft: { calls: 0, tokens: 0 },
+      template_prefill: { calls: 0, tokens: 0 },
     }
     const modelMap = new Map<
       string,
@@ -150,9 +151,11 @@ export async function GET(request: Request) {
       costCop += rowCostCop
       fallbackCalls += rowFallback
 
-      // `mode` is DB-CHECK-constrained to these two values.
-      byMode[r.mode].calls += 1
-      byMode[r.mode].tokens += r.total_tokens
+      // `mode` is DB-CHECK-constrained to these values (migration 117).
+      if (byMode[r.mode]) {
+        byMode[r.mode].calls += 1
+        byMode[r.mode].tokens += r.total_tokens
+      }
 
       const providerUsed = r.provider_used ?? null
       const mk = `${r.provider}:${r.model}:${providerUsed ?? ''}`

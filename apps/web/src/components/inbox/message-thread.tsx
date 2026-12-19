@@ -1392,6 +1392,7 @@ export function MessageThread({
         open={templateModalOpen}
         onOpenChange={setTemplateModalOpen}
         onSelect={handleSendTemplate}
+        conversationId={conversation.id}
       />
 
       {/* Full-size viewer for the thread's images/videos. Renders nothing

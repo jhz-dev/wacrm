@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useLocale, useTranslations } from 'next-intl';
-import { BarChart3, Bot, Gauge, PencilLine } from 'lucide-react';
+import { BarChart3, Bot, Gauge, PencilLine, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import { Button } from '@/components/ui/button';
@@ -105,6 +105,7 @@ interface UsageResponse {
   by_mode: {
     auto_reply: { calls: number; tokens: number };
     draft: { calls: number; tokens: number };
+    template_prefill?: { calls: number; tokens: number };
   };
   by_model: UsageByModelRow[];
   daily: { date: string; tokens: number; calls: number }[];
@@ -283,7 +284,7 @@ export function AiUsageCard() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               <Stat label={t('totalTokens')} value={formatCompactNumber(data.totals.total_tokens)} />
               <Stat label={t('llmCalls')} value={String(data.totals.calls)} />
               <Stat
@@ -295,6 +296,13 @@ export function AiUsageCard() {
                 label={t('drafts')}
                 value={formatCompactNumber(data.by_mode.draft.tokens)}
                 icon={PencilLine}
+              />
+              <Stat
+                label={t('templatePrefill')}
+                value={formatCompactNumber(
+                  data.by_mode.template_prefill?.tokens ?? 0,
+                )}
+                icon={Sparkles}
               />
             </div>
 

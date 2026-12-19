@@ -751,7 +751,9 @@
       "send": "Send template",
       "headerVarLabel": "Header {var}",
       "bodyVarLabel": "Body {var}",
-      "urlButtonVarLabel": "URL button \"{text}\" — value for {var}"
+      "urlButtonVarLabel": "URL button \"{text}\" — value for {var}",
+      "suggestedByAi": "Suggested by AI",
+      "suggesting": "Looking up chat context…"
     },
     "newConversation": {
       "title": "New message",
@@ -2767,7 +2769,7 @@
     },
     "usage": {
       "title": "Token usage",
-      "description": "Tokens used by drafts and the auto-reply bot. Counts only — no message content is stored here.",
+      "description": "Tokens used by drafts, template prefill and the auto-reply bot. Counts only — no message content is stored here.",
       "window": "Last {days} days",
       "loadFailed": "Failed to load usage",
       "empty": "No AI usage in the last {days} days yet.",
@@ -2804,7 +2806,8 @@
       "packRemaining": "{remaining} of {quantity} remaining",
       "packsExpire": "Expire on {date}",
       "buyPackCta": "Buy AI pack",
-      "quotaExhaustedCta": "You used up your plan's AI conversations. Add a pack to keep replying this month."
+      "quotaExhaustedCta": "You used up your plan's AI conversations. Add a pack to keep replying this month.",
+      "templatePrefill": "Template prefill"
     }
   },
   "Interactive": {

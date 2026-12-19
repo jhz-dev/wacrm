@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { MessageTemplate } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,10 @@ import {
   ChevronRight,
   LayoutTemplate,
   Loader2,
+  Sparkles,
 } from "lucide-react";
-import {
-  extractTemplateVariables,
-  extractVariableIndices,
-} from "@/lib/whatsapp/template-validators";
+import { extractTemplateVariables } from "@/lib/whatsapp/template-validators";
+import { collectVariableSlots } from "@/lib/whatsapp/template-slots";
 import { useTranslations } from "next-intl";
 
 export interface TemplateSendValues {
@@ -37,6 +36,8 @@ interface TemplatePickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelect: (template: MessageTemplate, values: TemplateSendValues) => void;
+  /** Enables context-based suggestions (e.g. order_ready name/order). */
+  conversationId?: string;
 }
 
 function renderBodyPreview(body: string, params: string[]): string {
@@ -47,43 +48,11 @@ function renderBodyPreview(body: string, params: string[]): string {
   });
 }
 
-interface UrlButtonSlot {
-  index: number;
-  text: string;
-  url: string;
-}
-
-/**
- * Templates may need values for: body variables, a text-header
- * variable, and per-URL-button suffixes. Collect them all so the
- * send-message path doesn't 400 on missing parameters.
- */
-function collectVariableSlots(template: MessageTemplate): {
-  bodyVars: string[];
-  headerVar: string | null;
-  urlButtonSlots: UrlButtonSlot[];
-} {
-  // Positional ({{1}}) or named ({{customer_name}}) — see
-  // extractTemplateVariables. Missing a named variable here means the
-  // send goes out with no parameters and Meta rejects it (#132000).
-  const bodyVars = extractTemplateVariables(template.body_text);
-  const headerVar =
-    template.header_type === "text" && template.header_content
-      ? (extractTemplateVariables(template.header_content)[0] ?? null)
-      : null;
-  const urlButtonSlots: UrlButtonSlot[] = [];
-  (template.buttons ?? []).forEach((b, i) => {
-    if (b.type === "URL" && extractVariableIndices(b.url).length > 0) {
-      urlButtonSlots.push({ index: i, text: b.text, url: b.url });
-    }
-  });
-  return { bodyVars, headerVar, urlButtonSlots };
-}
-
 export function TemplatePicker({
   open,
   onOpenChange,
   onSelect,
+  conversationId,
 }: TemplatePickerProps) {
   const t = useTranslations("Inbox.templatePicker");
 
@@ -93,6 +62,12 @@ export function TemplatePicker({
   const [params, setParams] = useState<string[]>([]);
   const [headerText, setHeaderText] = useState<string>("");
   const [buttonParams, setButtonParams] = useState<Record<number, string>>({});
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestedBody, setSuggestedBody] = useState<boolean[]>([]);
+  const [suggestedHeader, setSuggestedHeader] = useState(false);
+  const suggestSeq = useRef(0);
+  const editedBodyRef = useRef<Set<number>>(new Set());
+  const editedHeaderRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -139,10 +114,16 @@ export function TemplatePicker({
   }, [open]);
 
   function resetSelection() {
+    suggestSeq.current += 1;
     setSelected(null);
     setParams([]);
     setHeaderText("");
     setButtonParams({});
+    setSuggesting(false);
+    setSuggestedBody([]);
+    setSuggestedHeader(false);
+    editedBodyRef.current = new Set();
+    editedHeaderRef.current = false;
   }
 
   function handleOpenChange(next: boolean) {
@@ -165,6 +146,58 @@ export function TemplatePicker({
     setParams(new Array(slots.bodyVars.length).fill(""));
     setHeaderText("");
     setButtonParams({});
+    setSuggestedBody(new Array(slots.bodyVars.length).fill(false));
+    setSuggestedHeader(false);
+    editedBodyRef.current = new Set();
+    editedHeaderRef.current = false;
+
+    const reqId = ++suggestSeq.current;
+    if (!conversationId) {
+      setSuggesting(false);
+      return;
+    }
+    setSuggesting(true);
+    fetch("/api/whatsapp/templates/suggest-values", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: conversationId,
+        template_id: template.id,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (reqId !== suggestSeq.current || !data?.values) return;
+        const body = Array.isArray(data.values.body) ? data.values.body : [];
+        const header =
+          typeof data.values.headerText === "string" ? data.values.headerText : "";
+        if (body.some((v: unknown) => typeof v === "string" && v.trim().length > 0)) {
+          const applicable = body.map(
+            (v: unknown, i: number) =>
+              !editedBodyRef.current.has(i) &&
+              typeof v === "string" &&
+              v.trim().length > 0,
+          );
+          setParams((prev) =>
+            prev.map((current, i) =>
+              applicable[i] && !(current && current.trim().length > 0)
+                ? (body[i] as string)
+                : current,
+            ),
+          );
+          setSuggestedBody((prev) =>
+            prev.map((flag, i) => (applicable[i] ? true : flag)),
+          );
+        }
+        if (header.trim().length > 0 && !editedHeaderRef.current) {
+          setHeaderText((prev) => (prev.trim().length > 0 ? prev : header));
+          setSuggestedHeader(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (reqId === suggestSeq.current) setSuggesting(false);
+      });
   }
 
   function confirm() {
@@ -256,6 +289,12 @@ export function TemplatePicker({
           </div>
         ) : (
           <div className="space-y-3">
+            {suggesting && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                {t("suggesting")}
+              </p>
+            )}
             <div className="rounded-md border border-border bg-background/50 p-3">
               <p className="mb-1 text-xs text-muted-foreground">{t("preview")}</p>
               <p className="whitespace-pre-wrap text-sm text-popover-foreground">
@@ -269,12 +308,22 @@ export function TemplatePicker({
             </div>
             {slots?.headerVar && (
               <div className="space-y-1">
-                <Label className="text-xs text-popover-foreground">
+                <Label className="flex items-center gap-1.5 text-xs text-popover-foreground">
                   {t("headerVarLabel", { var: `{{${slots.headerVar}}}` })}
+                  {suggestedHeader && headerText.trim() ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      {t("suggestedByAi")}
+                    </span>
+                  ) : null}
                 </Label>
                 <Input
                   value={headerText}
-                  onChange={(e) => setHeaderText(e.target.value)}
+                  onChange={(e) => {
+                    editedHeaderRef.current = true;
+                    setHeaderText(e.target.value);
+                    setSuggestedHeader(false);
+                  }}
                   placeholder={t("headerValuePlaceholder")}
                   className="border-border bg-muted text-foreground placeholder:text-muted-foreground"
                 />
@@ -282,13 +331,25 @@ export function TemplatePicker({
             )}
             {slots?.bodyVars.map((v, i) => (
               <div key={v} className="space-y-1">
-                <Label className="text-xs text-popover-foreground">{t("bodyVarLabel", { var: `{{${v}}}` })}</Label>
+                <Label className="flex items-center gap-1.5 text-xs text-popover-foreground">
+                  {t("bodyVarLabel", { var: `{{${v}}}` })}
+                  {suggestedBody[i] && params[i]?.trim() ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      {t("suggestedByAi")}
+                    </span>
+                  ) : null}
+                </Label>
                 <Input
                   value={params[i] ?? ""}
                   onChange={(e) => {
+                    editedBodyRef.current.add(i);
                     const next = [...params];
                     next[i] = e.target.value;
                     setParams(next);
+                    setSuggestedBody((prev) =>
+                      prev.map((flag, idx) => (idx === i ? false : flag)),
+                    );
                   }}
                   placeholder={t("bodyValuePlaceholder", { val: `{{${v}}}` })}
                   className="border-border bg-muted text-foreground placeholder:text-muted-foreground"

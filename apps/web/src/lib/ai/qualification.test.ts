@@ -46,7 +46,13 @@ interface FakeState {
   tags: Record<string, unknown>[]
   contactTags: Record<string, unknown>[]
   dealInserts: Record<string, unknown>[]
-  dealUpdates: { id: unknown; payload: Record<string, unknown> }[]
+  dealUpdates: {
+    id: unknown
+    payload: Record<string, unknown>
+    matched?: boolean
+    eqFilters?: Record<string, unknown>[]
+    isNullCols?: string[]
+  }[]
   pipelineInserts: Record<string, unknown>[]
   stageInserts: Record<string, unknown>[]
   qualificationInserts: Record<string, unknown>[]
@@ -55,6 +61,8 @@ interface FakeState {
   contactTagUpserts: Record<string, unknown>[]
   contactTagUpsertOpts: unknown[]
   contactTagDeletes: { contact_id: unknown; tag_id: unknown }[]
+  messages: Record<string, unknown>[]
+  conversationUpdates: { id: unknown; payload: Record<string, unknown> }[]
   /** COUNT de mensajes customer que devuelve countCustomerTurns. */
   customerMessageCount: number | null
   failAll: boolean
@@ -96,6 +104,8 @@ function makeDb() {
     contactTagUpserts: [],
     contactTagUpsertOpts: [],
     contactTagDeletes: [],
+    messages: [],
+    conversationUpdates: [],
     customerMessageCount: null,
     failAll: false,
     dealInsertConflict: false,
@@ -216,19 +226,79 @@ function makeDb() {
             },
           }
         }
-        case 'messages':
-          // countCustomerTurns: .select('id',{count,head}).eq().eq()
+        case 'messages': {
+          let isCountHead = false
+          const filters: { col: string; val: unknown }[] = []
+          let inFilter: { col: string; values: unknown[] } | null = null
+          let orderAsc: boolean | null = null
+          let limitN: number | null = null
+          const chain: Record<string, unknown> = {}
+          chain.select = (
+            _cols: unknown,
+            opts?: { count?: string; head?: boolean },
+          ) => {
+            isCountHead = opts?.head === true
+            return chain
+          }
+          chain.eq = (col: string, val: unknown) => {
+            filters.push({ col, val })
+            return chain
+          }
+          chain.in = (col: string, values: unknown[]) => {
+            inFilter = { col, values }
+            return chain
+          }
+          chain.order = (
+            _col: string,
+            opts?: { ascending?: boolean },
+          ) => {
+            orderAsc = opts?.ascending !== false
+            return chain
+          }
+          chain.limit = (n: number) => {
+            limitN = n
+            return chain
+          }
+          chain.then = (resolve: (v: unknown) => unknown) => {
+            if (isCountHead) {
+              return resolve({
+                data: null,
+                count: state.customerMessageCount,
+                error: null,
+              })
+            }
+            const matched = state.messages.filter(
+              (m) =>
+                filters.every((f) => m[f.col] === f.val) &&
+                (!inFilter ||
+                  inFilter.values.includes(m[inFilter.col])),
+            )
+            matched.sort((a, b) => {
+              const av = String(a.created_at ?? '')
+              const bv = String(b.created_at ?? '')
+              const cmp = av < bv ? -1 : av > bv ? 1 : 0
+              return orderAsc === false ? -cmp : cmp
+            })
+            const rows = limitN !== null ? matched.slice(0, limitN) : matched
+            return resolve({ data: rows, error: null })
+          }
+          return chain
+        }
+        case 'conversations':
           return {
-            select: () => ({
-              eq: () => ({
-                eq: () =>
-                  Promise.resolve({
-                    data: null,
-                    count: state.customerMessageCount,
-                    error: null,
-                  }),
-              }),
-            }),
+            update: (payload: Record<string, unknown>) => {
+              let id: unknown = null
+              const chain: Record<string, unknown> = {}
+              chain.eq = (col: string, val: unknown) => {
+                if (col === 'id') id = val
+                return chain
+              }
+              chain.then = (resolve: (v: unknown) => unknown) => {
+                state.conversationUpdates.push({ id, payload })
+                return resolve({ error: null })
+              }
+              return chain
+            },
           }
         case 'deals': {
           // SELECT fiel: acumula filtros/orden y los evalúa contra las filas.
@@ -306,14 +376,41 @@ function makeDb() {
                 }),
               }
             },
-            update: (payload: Record<string, unknown>) => ({
-              eq: (_col: string, id: unknown) => {
-                state.dealUpdates.push({ id, payload })
-                const row = state.deals.find((d) => d.id === id)
-                if (row) Object.assign(row, payload)
-                return Promise.resolve({ error: null })
-              },
-            }),
+            update: (payload: Record<string, unknown>) => {
+              const eqFilters: Record<string, unknown>[] = []
+              const isNullCols: string[] = []
+              const chain: Record<string, unknown> = {}
+              chain.eq = (col: string, val: unknown) => {
+                eqFilters.push({ [col]: val })
+                return chain
+              }
+              chain.is = (col: string, val: unknown) => {
+                if (val === null) isNullCols.push(col)
+                return chain
+              }
+              chain.then = (resolve: (v: unknown) => unknown) => {
+                const idEntry = eqFilters.find((f) => 'id' in f)
+                const id = idEntry?.id
+                const rows = state.deals.filter(
+                  (d) =>
+                    eqFilters.every((f) => {
+                      const [k, v] = Object.entries(f)[0]
+                      return d[k] === v
+                    }) &&
+                    isNullCols.every((col) => (d[col] ?? null) === null),
+                )
+                state.dealUpdates.push({
+                  id,
+                  payload,
+                  matched: rows.length > 0,
+                  eqFilters,
+                  isNullCols,
+                })
+                for (const row of rows) Object.assign(row, payload)
+                return resolve({ error: null })
+              }
+              return chain
+            },
           }
         }
         case 'lead_qualifications': {
@@ -1295,5 +1392,299 @@ describe('Phase 6 — historial y campos estructurados', () => {
       lead_temperature: 'lead_caliente',
     })
     expect(state.qualificationInserts.map((q) => q.score)).toEqual([80, 90])
+  })
+})
+
+
+describe('conversation order context — grounded qualification enrichment', () => {
+  const ORDER_CONTEXT = {
+    version: 1,
+    summary: '3 tortas de queso',
+    amountMinor: 41_200_000,
+    expectedOrderDate: '2026-12-20',
+    evidence: {
+      summaryMessageIds: ['m1'],
+      amountMessageIds: ['m2'],
+      dateMessageIds: ['m2'],
+    },
+  }
+
+  const MESSAGES = [
+    {
+      id: 'm1',
+      sender_type: 'customer',
+      content_text: 'Hola, quiero 3 tortas de queso',
+      created_at: '2026-12-18T15:00:00Z',
+    },
+    {
+      id: 'm2',
+      sender_type: 'agent',
+      content_text: 'Claro, son 3 tortas por $412.000. Entrega el 20 de diciembre',
+      created_at: '2026-12-18T15:05:00Z',
+    },
+  ]
+
+  it('parseQualificationJson attaches validated pedido context only when grounded', () => {
+    const fallback = scoreFromKeywords('hola')
+    const raw = JSON.stringify({
+      score: 70,
+      razones: ['pedido concreto'],
+      sugerencia: 'crear_deal',
+      tags: ['lead_caliente'],
+      pedido: {
+        resumen_cita: '3 tortas de queso',
+        valor_total: 412000,
+        valor_cita: '$412.000',
+        fecha_entrega: '2026-12-20',
+        fecha_cita: '20 de diciembre',
+      },
+    })
+    const parsed = parseQualificationJson(raw, fallback, {
+      messages: MESSAGES,
+      now: new Date('2026-12-18T18:00:00Z'),
+      currency: 'COP',
+    })
+    expect(parsed?.orderContext).toEqual(ORDER_CONTEXT)
+
+    const fabricated = parseQualificationJson(
+      raw,
+      fallback,
+      {
+        messages: [
+          { ...MESSAGES[0], content_text: 'Hola, quiero una torta' },
+          { ...MESSAGES[1], content_text: 'Claro, te confirmo' },
+        ],
+        now: new Date('2026-12-18T18:00:00Z'),
+        currency: 'COP',
+      },
+    )
+    expect(fabricated?.orderContext).toBeUndefined()
+  })
+
+  it('creates a new Lead WhatsApp deal with grounded value, date, summary notes and history context', async () => {
+    const { db, state } = makeDb()
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 50,
+        razones: ['pidió precio'],
+        sugerencia: 'crear_deal',
+        tags: ['lead_tibio'],
+        orderContext: ORDER_CONTEXT as never,
+      },
+    })
+    expect(state.dealInserts).toHaveLength(1)
+    expect(state.dealInserts[0]).toMatchObject({
+      value: 412000,
+      expected_close_date: '2026-12-20',
+    })
+    expect(String(state.dealInserts[0].notes)).toContain('Pedido: 3 tortas de queso')
+    expect(state.qualificationInserts[0]).toMatchObject({
+      context: ORDER_CONTEXT,
+    })
+  })
+
+  it('fills an empty Lead WhatsApp value/date through conditional updates', async () => {
+    const { db, state } = makeDb()
+    state.deals = [
+      {
+        id: 'lead-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: LEAD_DEAL_TITLE,
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 'stage-1',
+        value: 0,
+        expected_close_date: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 45,
+        razones: ['pidió precio'],
+        sugerencia: 'actualizar_deal',
+        tags: ['lead_tibio'],
+        orderContext: ORDER_CONTEXT as never,
+      },
+    })
+    expect(state.dealUpdates).toHaveLength(3)
+    const [base, valueFill, dateFill] = state.dealUpdates
+    expect(base.payload.value).toBeUndefined()
+    expect(base.payload.expected_close_date).toBeUndefined()
+    expect(base.payload.notes).toContain('Pedido: 3 tortas de queso')
+
+    expect(valueFill.matched).toBe(true)
+    expect(valueFill.payload.value).toBe(412000)
+    expect(valueFill.eqFilters).toContainEqual({ value: 0 })
+
+    expect(dateFill.matched).toBe(true)
+    expect(dateFill.payload.expected_close_date).toBe('2026-12-20')
+    expect(dateFill.isNullCols).toContain('expected_close_date')
+
+    expect(state.deals[0].value).toBe(412000)
+    expect(state.deals[0].expected_close_date).toBe('2026-12-20')
+  })
+
+  it('never overwrites a human-entered Lead WhatsApp value or date', async () => {
+    const { db, state } = makeDb()
+    state.deals = [
+      {
+        id: 'lead-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: LEAD_DEAL_TITLE,
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 'stage-1',
+        value: 999000,
+        expected_close_date: '2026-12-31',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 45,
+        razones: ['pidió precio'],
+        sugerencia: 'actualizar_deal',
+        tags: ['lead_tibio'],
+        orderContext: ORDER_CONTEXT as never,
+      },
+    })
+    expect(state.dealUpdates).toHaveLength(1)
+    expect(state.dealUpdates[0].payload.value).toBeUndefined()
+    expect(state.dealUpdates[0].payload.expected_close_date).toBeUndefined()
+    expect(state.deals[0].value).toBe(999000)
+    expect(state.deals[0].expected_close_date).toBe('2026-12-31')
+  })
+
+  it('leaves a manual open deal value/date/notes/title/stage untouched while recording context', async () => {
+    const { db, state } = makeDb()
+    state.deals = [
+      {
+        id: 'manual-1',
+        account_id: 'acct-1',
+        contact_id: 'contact-1',
+        title: 'Consultoría mensual',
+        notes: 'nota humana',
+        status: 'open',
+        pipeline_id: 'pipe-1',
+        stage_id: 'stage-1',
+        value: 500000,
+        expected_close_date: '2026-12-30',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    await createOrUpdateLeadDeal(db, {
+      ...BASE,
+      result: {
+        score: 85,
+        razones: ['pidió precio'],
+        sugerencia: 'crear_deal',
+        tags: ['lead_caliente'],
+        orderContext: ORDER_CONTEXT as never,
+      },
+    })
+    expect(state.dealInserts).toHaveLength(0)
+    expect(state.dealUpdates).toHaveLength(1)
+    const payload = state.dealUpdates[0].payload
+    expect(payload.value).toBeUndefined()
+    expect(payload.expected_close_date).toBeUndefined()
+    expect(payload.notes).toBeUndefined()
+    expect(payload.title).toBeUndefined()
+    expect(payload.stage_id).toBeUndefined()
+    expect(state.deals[0]).toMatchObject({
+      value: 500000,
+      expected_close_date: '2026-12-30',
+      notes: 'nota humana',
+      title: 'Consultoría mensual',
+      stage_id: 'stage-1',
+    })
+    expect(state.qualificationInserts[0]).toMatchObject({
+      deal_id: 'manual-1',
+      context: ORDER_CONTEXT,
+    })
+  })
+
+  it('qualifyLead sends the raw transcript, caches the context and enriches the deal', async () => {
+    const createdAt = new Date().toISOString()
+    const createdAtEarlier = new Date(Date.now() - 1000).toISOString()
+    const today = createdAt.slice(0, 10)
+    h.generateReply.mockResolvedValue({
+      text: JSON.stringify({
+        score: 70,
+        razones: ['pedido concreto'],
+        sugerencia: 'crear_deal',
+        tags: ['lead_caliente'],
+        pedido: {
+          resumen_cita: '3 tortas de queso',
+          valor_total: 412000,
+          valor_cita: '$412.000',
+          fecha_entrega: today,
+          fecha_cita: 'para hoy',
+        },
+      }),
+      usage: null,
+      modelUsed: 'gpt-test',
+    })
+    const { db, state } = makeDb()
+    state.messages = [
+      {
+        id: 'm1',
+        conversation_id: 'conv-1',
+        sender_type: 'customer',
+        content_type: 'text',
+        content_text: 'Hola, quiero 3 tortas de queso',
+        created_at: createdAtEarlier,
+      },
+      {
+        id: 'm2',
+        conversation_id: 'conv-1',
+        sender_type: 'agent',
+        content_type: 'text',
+        content_text: 'Claro, son 3 tortas por $412.000. Listas para hoy',
+        created_at: createdAt,
+      },
+    ]
+    const result = await qualifyLead({
+      db,
+      ...BASE,
+      text: 'Hola, quiero 3 tortas de queso',
+      config: aiConfig(),
+      customerTurnCount: 3,
+    })
+    expect(result.orderContext).toMatchObject({
+      summary: '3 tortas de queso',
+      amountMinor: 41_200_000,
+      expectedOrderDate: today,
+    })
+    const promptContent = String(
+      h.generateReply.mock.calls[0][0].messages[0].content,
+    )
+    expect(promptContent).toContain('[m1]')
+    expect(promptContent).toContain('[m2]')
+    expect(promptContent).toContain('Cliente:')
+    expect(promptContent).toContain('Agente:')
+    expect(state.dealInserts[0]).toMatchObject({
+      value: 412000,
+      expected_close_date: today,
+    })
+    expect(state.qualificationInserts[0].context).toMatchObject({
+      summary: '3 tortas de queso',
+      amountMinor: 41_200_000,
+      expectedOrderDate: today,
+    })
+    expect(state.conversationUpdates).toHaveLength(1)
+    expect(state.conversationUpdates[0].payload).toMatchObject({
+      ai_order_context_message_id: 'm2',
+      ai_order_context_version: 1,
+    })
+    expect(
+      (state.conversationUpdates[0].payload.ai_order_context as Record<string, unknown>)
+        .summary,
+    ).toBe('3 tortas de queso')
   })
 })

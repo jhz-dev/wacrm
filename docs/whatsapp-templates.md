@@ -96,6 +96,41 @@ whatsapp -> payments -> vertical -> business -> templates
   account template), so the Settings → Templates **Suggested** tab shows
   personalized suggestions above the general catalog.
 
+## Inbox template variable prefill (migration 117)
+
+When an agent picks an approved template in the inbox (`TemplatePicker`
+inside `MessageThread`), the picker calls
+`POST /api/whatsapp/templates/suggest-values` with
+`{ conversation_id, template_id }` (agent+, same per-user/account rate
+limits as AI drafts):
+
+- Conversation and `APPROVED` template are looked up with the caller's
+  RLS-scoped client (cross-tenant or missing rows → 404); the admin
+  client is only used to write the conversation context cache.
+- Mapping is deterministic, not free-form: for the `order_ready`
+  template `{{1}}` is the contact name and `{{2}}` is the validated
+  conversation order summary. Named `customer_name`/`order_summary`
+  variables get the same values. Other templates/variables stay blank
+  — the route never invents a value.
+- The order summary comes from the shared watermarked cache
+  (`conversations.ai_order_context*`). If the cache is stale or empty,
+  the route runs the grounded extractor once via the configured AI
+  provider and caches the result (including a negative result). Missing
+  AI config or ungrounded output returns blank values with a `reason`
+  (`ai_unavailable`, `no_order_context`) and never a 500.
+- Extracted chat context is untrusted data: summary/amount/date must
+  match exact quotes in raw messages (see `docs/ai-providers.md`).
+- On-demand extraction logs `ai_usage_log.mode = 'template_prefill'`
+  for cost visibility (migration 117) and does not consume AI
+  conversation/message quota.
+- UI: suggestions prefill only empty fields, are marked “Sugerido por
+  IA”, remain fully editable, and sending still requires the agent to
+  press the send button — templates are never auto-sent. If prefill
+  fails, fields remain blank as before.
+
+`NewConversationDialog` and contact-detail sends do not pass a
+conversation id, so they keep the blank manual flow in v1.
+
 ## Meta API creation limits and review
 
 These are Meta's documented Cloud API / Business Management API limits
