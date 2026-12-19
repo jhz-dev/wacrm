@@ -51,6 +51,7 @@ interface PlanRow {
   modules: string[];
   max_agents: number | null;
   max_conversations_mo: number | null;
+  max_broadcasts_mo: number | null;
   ai_conversations_mo: number | null;
   ai_messages_mo: number | null;
   ai_max_per_conversation: number | null;
@@ -73,6 +74,7 @@ function toPlan(row: PlanRow): Plan {
     modules: row.modules.filter(isModuleId),
     maxAgents: row.max_agents,
     maxConversationsMo: row.max_conversations_mo,
+    maxBroadcastsMo: row.max_broadcasts_mo ?? null,
     aiConversationsMo: row.ai_conversations_mo ?? null,
     aiMessagesMo: row.ai_messages_mo ?? null,
     aiMaxPerConversation: row.ai_max_per_conversation ?? null,
@@ -115,7 +117,7 @@ export async function getCurrentSubscription(
     const { data: planRow } = await db
       .from("plans")
       .select(
-        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, is_free, allow_byok, allow_ai_packs, trial_days, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly",
+        "id, name, price_cop_monthly, price_cop_yearly, modules, max_agents, max_conversations_mo, max_broadcasts_mo, ai_conversations_mo, ai_messages_mo, ai_max_per_conversation, is_free, allow_byok, allow_ai_packs, trial_days, included_seats, extra_seat_price_cop_monthly, extra_seat_price_cop_yearly",
       )
       .eq("id", sub.plan_id)
       .maybeSingle();

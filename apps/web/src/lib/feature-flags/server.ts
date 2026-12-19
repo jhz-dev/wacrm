@@ -86,6 +86,7 @@ const FEATURE_LABEL_KEYS: Record<string, string> = {
   scheduling: "scheduling",
   dian: "dian",
   parser: "parser",
+  broadcasts: "broadcasts",
   "payments.wompi_byoa": "paymentsWompiByoa",
   "payments.bank_transfer": "paymentsBankTransfer",
   "payments.receipt_review": "paymentsReceiptReview",

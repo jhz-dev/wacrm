@@ -45,6 +45,7 @@ function sub(
       modules: ["crm_ai"],
       maxAgents: null,
       maxConversationsMo: null,
+      maxBroadcastsMo: null,
       aiConversationsMo: 100,
       aiMessagesMo: null,
       aiMaxPerConversation: 10,

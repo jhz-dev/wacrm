@@ -58,7 +58,7 @@ type Res = {
   body: {
     period?: string;
     counters?: { metric: string; used: number }[];
-    limits?: { max_agents: number | null; max_conversations_mo: number | null };
+    limits?: { max_agents: number | null; max_conversations_mo: number | null; max_broadcasts_mo?: number | null };
     plan_id?: string | null;
     billing_interval?: string | null;
     error?: string;
@@ -131,6 +131,7 @@ describe("GET /api/billing/usage", () => {
     expect(res.body.limits).toEqual({
       max_agents: 2,
       max_conversations_mo: 1000,
+      max_broadcasts_mo: null,
     });
   });
 
@@ -218,6 +219,7 @@ describe("GET /api/billing/usage", () => {
     expect(res.body.limits).toEqual({
       max_agents: null,
       max_conversations_mo: null,
+      max_broadcasts_mo: null,
     });
   });
 

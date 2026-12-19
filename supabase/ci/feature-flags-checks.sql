@@ -1,4 +1,4 @@
--- Functional checks for migration 112 (feature flags + entitlements).
+-- Functional checks for migration 112 (feature flags + entitlements) and 116 (broadcasts module).
 -- Runs inside a transaction and rolls back: no fixture persists.
 -- Invoke with psql, for example:
 --   docker exec -i "$(docker ps --filter name=supabase_db_ --format '{{.Names}}' | head -n1)" \
@@ -41,9 +41,9 @@ BEGIN
   PERFORM set_config('ci.ff_business', v_business::text, true);
   PERFORM set_config('ci.ff_expired', v_expired::text, true);
 
-  -- Seed asserts: 8 features (5 modules + 3 payment capabilities).
-  IF (SELECT COUNT(*) FROM public.features) <> 8 THEN
-    RAISE EXCEPTION 'expected 8 seeded features, got %', (SELECT COUNT(*) FROM public.features);
+  -- Seed asserts: 9 features (6 modules + 3 payment capabilities).
+  IF (SELECT COUNT(*) FROM public.features) <> 9 THEN
+    RAISE EXCEPTION 'expected 9 seeded features, got %', (SELECT COUNT(*) FROM public.features);
   END IF;
 
   -- Seed flags must match current production defaults.
@@ -87,8 +87,8 @@ BEGIN
     RAISE EXCEPTION 'plan_features seed matrix is incomplete or wrong';
   END IF;
 
-  IF (SELECT COUNT(*) FROM public.plan_features) <> 32 THEN
-    RAISE EXCEPTION 'expected 32 plan_features rows (4 plans x 8 features), got %',
+  IF (SELECT COUNT(*) FROM public.plan_features) <> 36 THEN
+    RAISE EXCEPTION 'expected 36 plan_features rows (4 plans x 9 features), got %',
       (SELECT COUNT(*) FROM public.plan_features);
   END IF;
 
@@ -148,6 +148,7 @@ BEGIN
      OR public.account_has_feature(v_free, 'scheduling')
      OR public.account_has_feature(v_free, 'dian')
      OR public.account_has_feature(v_free, 'parser')
+     OR public.account_has_feature(v_free, 'broadcasts')
      OR public.account_has_feature(v_free, 'payments.wompi_byoa')
      OR public.account_has_feature(v_free, 'payments.bank_transfer')
      OR public.account_has_feature(v_free, 'payments.receipt_review') THEN
@@ -159,6 +160,7 @@ BEGIN
      OR public.account_has_feature(v_starter, 'scheduling')
      OR public.account_has_feature(v_starter, 'dian')
      OR public.account_has_feature(v_starter, 'parser')
+     OR public.account_has_feature(v_starter, 'broadcasts')
      OR NOT public.account_has_feature(v_starter, 'payments.wompi_byoa')
      OR NOT public.account_has_feature(v_starter, 'payments.bank_transfer')
      OR NOT public.account_has_feature(v_starter, 'payments.receipt_review') THEN
@@ -170,6 +172,7 @@ BEGIN
      OR NOT public.account_has_feature(v_pro, 'scheduling')
      OR public.account_has_feature(v_pro, 'dian')
      OR public.account_has_feature(v_pro, 'parser')
+     OR NOT public.account_has_feature(v_pro, 'broadcasts')
      OR NOT public.account_has_feature(v_pro, 'payments.wompi_byoa')
      OR NOT public.account_has_feature(v_pro, 'payments.bank_transfer')
      OR NOT public.account_has_feature(v_pro, 'payments.receipt_review') THEN
@@ -181,6 +184,7 @@ BEGIN
      OR NOT public.account_has_feature(v_business, 'scheduling')
      OR NOT public.account_has_feature(v_business, 'dian')
      OR NOT public.account_has_feature(v_business, 'parser')
+     OR NOT public.account_has_feature(v_business, 'broadcasts')
      OR NOT public.account_has_feature(v_business, 'payments.wompi_byoa')
      OR NOT public.account_has_feature(v_business, 'payments.bank_transfer')
      OR NOT public.account_has_feature(v_business, 'payments.receipt_review') THEN
@@ -199,7 +203,9 @@ BEGIN
      OR NOT public.account_has_module(v_pro, 'scheduling')
      OR public.account_has_module(v_pro, 'parser')
      OR NOT public.account_has_module(v_business, 'parser')
-     OR NOT public.account_has_module(v_business, 'dian') THEN
+     OR NOT public.account_has_module(v_business, 'dian')
+     OR NOT public.account_has_module(v_pro, 'broadcasts')
+     OR public.account_has_module(v_starter, 'broadcasts') THEN
     RAISE EXCEPTION 'account_has_module delegation is wrong';
   END IF;
 

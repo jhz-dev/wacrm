@@ -1179,7 +1179,10 @@
       },
       "errorLoad": "Error al cargar las difusiones",
       "broadcastInProgress": "Difusión en curso",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "quotaUsed": "{used} de {limit} difusiones este mes",
+      "quotaUnlimited": "Difusiones ilimitadas",
+      "quotaExhausted": "Alcanzaste el límite de difusiones de este mes. Mejora tu plan para enviar más."
     },
     "status": {
       "draft": "Borrador",
@@ -1374,7 +1377,8 @@
         "estimatedReach": "Alcance estimado",
         "language": "Idioma",
         "confirmTitle": "Confirmar difusión",
-        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer."
+        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer.",
+        "quotaExhausted": "Alcanzaste el límite de difusiones de este mes. Puedes guardar el borrador o mejorar tu plan."
       }
     },
     "sending": {
@@ -1389,7 +1393,14 @@
       "fetchRecipientsFailed": "No se pudieron obtener los destinatarios de la difusión",
       "apiRequestFailed": "Falló la solicitud a la API de difusión",
       "noPhoneOnContact": "El contacto no tiene número de teléfono",
-      "unknownError": "Error desconocido"
+      "unknownError": "Error desconocido",
+      "broadcastLimitReached": "Alcanzaste el límite mensual de difusiones de tu plan.",
+      "moduleNotAvailable": "Tu plan no incluye Difusiones."
+    },
+    "gate": {
+      "upgradeTitle": "Difusiones está disponible en los planes Pro y Business",
+      "upgradeDescription": "Mejora tu plan para enviar mensajes masivos con plantillas aprobadas.",
+      "upgradeCta": "Ver planes"
     }
   },
   "Automations": {
@@ -3397,7 +3408,10 @@
       "recipientsRequired": "Proporciona `recipients` (preferido) o `phone_numbers`; debe ser una lista no vacía",
       "templateNameRequired": "El nombre de la plantilla es obligatorio",
       "templateMalformed": "El registro local de la plantilla está dañado: usa \"Sincronizar desde Meta\" en Configuración para repararlo antes de enviar la difusión.",
-      "invalidPhoneFormat": "Formato de número de teléfono no válido"
+      "invalidPhoneFormat": "Formato de número de teléfono no válido",
+      "moduleNotAvailable": "Tu plan no incluye el módulo de Difusiones.",
+      "invalidBroadcast": "La difusión no existe o no está lista para enviar.",
+      "quotaFailed": "No se pudo consultar la cuota de difusiones."
     },
     "whatsappConfig": {
       "fetchFailed": "Error al obtener la configuración",
@@ -3671,14 +3685,16 @@
       "parser": "Parser de documentos",
       "paymentsWompiByoa": "Pagos Wompi BYOA",
       "paymentsBankTransfer": "Transferencia bancaria",
-      "paymentsReceiptReview": "Revisión de comprobantes"
+      "paymentsReceiptReview": "Revisión de comprobantes",
+      "broadcasts": "Difusiones"
     },
     "modules": {
       "crm_ai": "IA conversacional",
       "collections": "Cobranza",
       "scheduling": "Agendamiento",
       "dian": "Facturación DIAN",
-      "parser": "Parser de documentos"
+      "parser": "Parser de documentos",
+      "broadcasts": "Difusiones"
     },
     "statusNames": {
       "trialing": "En prueba",
@@ -3697,7 +3713,8 @@
       "ai_messages": "Mensajes de IA",
       "payment_links": "Links de pago",
       "invoices_dian": "Facturas DIAN",
-      "appointments": "Citas"
+      "appointments": "Citas",
+      "broadcasts": "Difusiones"
     },
     "settings": {
       "pageTitle": "Plan y facturación",
@@ -3788,7 +3805,8 @@
       "usageBillingInterval": "Ciclo de facturación: {interval}",
       "yearlyEquivalent": "equivale a {monthly}/mes · ahorras {savings} al año",
       "businessSeatBlock": "Incluye {included} usuarios · usuario adicional {monthly}/mes o {yearly}/año (ahorras {savings} al año)",
-      "taxNote": "Precios en COP · IVA no aplica (servicio excluido de IVA)"
+      "taxNote": "Precios en COP · IVA no aplica (servicio excluido de IVA)",
+      "broadcastQuotaReached": "Alcanzaste el límite de difusiones del plan."
     },
     "checkoutErrors": {
       "planNotFound": "El plan elegido no existe o no está disponible.",

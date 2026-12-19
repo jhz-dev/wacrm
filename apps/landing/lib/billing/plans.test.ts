@@ -38,11 +38,12 @@ describe("catálogo espejo de 106 (landing)", () => {
     expect(PLANS.map((p) => p.modules)).toEqual([
       ["crm_ai"],
       ["crm_ai", "collections"],
-      ["crm_ai", "collections", "scheduling"],
-      ["crm_ai", "collections", "scheduling", "dian", "parser"],
+      ["crm_ai", "collections", "scheduling", "broadcasts"],
+      ["crm_ai", "collections", "scheduling", "dian", "parser", "broadcasts"],
     ]);
     expect(PLANS.map((p) => p.maxAgents)).toEqual([1, 2, 5, null]);
     expect(PLANS.map((p) => p.maxConversationsMo)).toEqual([50, 200, 500, null]);
+    expect(PLANS.map((p) => p.maxBroadcastsMo)).toEqual([0, 0, 20, null]);
   });
 
   it("límites IA y flags de política (Free/Starter/Pro/Business híbrido)", () => {
@@ -81,6 +82,7 @@ describe("catálogo espejo de 106 (landing)", () => {
       "scheduling",
       "dian",
       "parser",
+      "broadcasts",
     ] as const);
     expect(isPlanId("free")).toBe(true);
     expect(isPlanId("starter")).toBe(true);

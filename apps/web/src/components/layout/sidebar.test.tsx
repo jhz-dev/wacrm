@@ -169,3 +169,19 @@ describe("Header — título de /pagos", () => {
     expect(esMessages.Header.payments).toBe(esMessages.Sidebar.payments);
   });
 });
+
+describe("Sidebar — link Difusiones con gating por módulo broadcasts", () => {
+  it("oculta Difusiones sin grant del módulo broadcasts", () => {
+    h.grants = { scheduling: true, parser: true, broadcasts: false };
+    const html = render(<Sidebar />);
+    expect(html).not.toContain('href="/broadcasts"');
+    expect(html).not.toContain(esMessages.Sidebar.broadcasts);
+  });
+
+  it("muestra Difusiones cuando el módulo broadcasts está contratado", () => {
+    h.grants = { scheduling: true, parser: true, broadcasts: true };
+    const html = render(<Sidebar />);
+    expect(html).toContain('href="/broadcasts"');
+    expect(html).toContain(esMessages.Sidebar.broadcasts);
+  });
+});

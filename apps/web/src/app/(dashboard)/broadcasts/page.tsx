@@ -17,6 +17,10 @@ import { Radio, Plus, Loader2 } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
+import {
+  isBroadcastQuotaExhausted,
+  type BroadcastQuotaPayload,
+} from '@/lib/broadcast-quota-shared';
 import { useTranslations } from 'next-intl';
 
 /**
@@ -64,8 +68,10 @@ export default function BroadcastsPage() {
   const tGate = useTranslations('GatedButton');
   const canCreate = useCan('send-messages');
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
+  const [quota, setQuota] = useState<BroadcastQuotaPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const quotaExhausted = isBroadcastQuotaExhausted(quota);
 
   // Used to kick off polling only while something is actively sending.
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -89,6 +95,21 @@ export default function BroadcastsPage() {
 
   useEffect(() => {
     fetchBroadcasts();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/whatsapp/broadcast/quota')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data === 'object') {
+          setQuota(data as BroadcastQuotaPayload);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const anySending = useMemo(
@@ -181,15 +202,30 @@ export default function BroadcastsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('subtitle')}
           </p>
+          {quota ? (
+            <p
+              className={
+                quotaExhausted
+                  ? 'mt-1 text-xs font-medium text-destructive'
+                  : 'mt-1 text-xs text-muted-foreground'
+              }
+            >
+              {quota.limit === null
+                ? t('quotaUnlimited')
+                : t('quotaUsed', { used: quota.used, limit: quota.limit })}
+              {quotaExhausted ? ` · ${t('quotaExhausted')}` : ''}
+            </p>
+          ) : null}
         </div>
         <GatedButton
           canAct={canCreate}
+          disabled={quotaExhausted}
           gateReason={tGate('reasons.createBroadcasts')}
           onClick={() => router.push('/broadcasts/new')}
           className="bg-primary text-primary-foreground hover:bg-primary/90"
@@ -208,6 +244,7 @@ export default function BroadcastsPage() {
           </p>
           <GatedButton
             canAct={canCreate}
+            disabled={quotaExhausted}
             gateReason={tGate('reasons.createBroadcasts')}
             onClick={() => router.push('/broadcasts/new')}
             className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"

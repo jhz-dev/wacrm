@@ -88,7 +88,8 @@
         "monthlyPrice": "Preço mensal",
         "annualPrice": "Preço anual",
         "annualSavings": "Economia anual",
-        "extraSeat": "Assento adicional"
+        "extraSeat": "Assento adicional",
+        "broadcasts": "Disparos/mês"
       },
       "faq": {
         "title": "Perguntas frequentes",
@@ -150,14 +151,17 @@
         "step2": "A IA responde com suas informações",
         "step3": "Link de pagamento ou transferência/Bre-B",
         "step4": "Você revisa o comprovante e confirma o pagamento"
-      }
+      },
+      "broadcastsValue": "{max} disparos/mês",
+      "broadcastsUnlimited": "Disparos ilimitados"
     },
     "modules": {
       "crm_ai": "CRM com IA conversacional",
       "collections": "Cobrança pelo WhatsApp",
       "scheduling": "Agendamento de compromissos",
       "dian": "Faturamento eletrônico DIAN",
-      "parser": "Leitura automática de documentos"
+      "parser": "Leitura automática de documentos",
+      "broadcasts": "Disparos em massa"
     },
     "footer": {
       "tagline": "O CRM de WhatsApp feito para negócios colombianos.",

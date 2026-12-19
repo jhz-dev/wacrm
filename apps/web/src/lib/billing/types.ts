@@ -50,6 +50,7 @@ export const BILLING_METRICS = [
   "payment_links",
   "invoices_dian",
   "appointments",
+  "broadcasts",
 ] as const;
 export type BillingMetric = (typeof BILLING_METRICS)[number];
 

@@ -120,7 +120,12 @@ const navItems: NavItem[] = [
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
-  { href: "/broadcasts", labelKey: "broadcasts", icon: Radio },
+  {
+    href: "/broadcasts",
+    labelKey: "broadcasts",
+    icon: Radio,
+    module: "broadcasts",
+  },
   { href: "/automations", labelKey: "automations", icon: Zap },
   { href: "/flows", labelKey: "flows", icon: Workflow, beta: true },
   { href: "/agents", labelKey: "aiAgents", icon: Bot },
@@ -148,6 +153,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const parserGranted = useModuleGrant("parser");
   const dianGranted = useModuleGrant("dian");
   const collectionsGranted = useModuleGrant("collections");
+  const broadcastsGranted = useModuleGrant("broadcasts");
   const receiptReviewFeature = useFeature("payments.receipt_review");
   const receiptReviewFlag = useFeatureFlag("payments_receipt_review_enabled");
   const moduleGrants: Partial<Record<ModuleId, boolean>> = {
@@ -155,6 +161,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
     parser: parserGranted,
     dian: dianGranted,
     collections: collectionsGranted,
+    broadcasts: broadcastsGranted,
   };
   const visibleNavItems = navItems.filter((item) => {
     if (item.module && moduleGrants[item.module] !== true) return false;

@@ -62,9 +62,15 @@ Seeded features:
 | `scheduling` | module | — | — | ✓ | ✓ |
 | `dian` | module | — | — | — | ✓ |
 | `parser` | module | — | — | — | ✓ |
+| `broadcasts` | module | — | — | ✓ | ✓ |
 | `payments.wompi_byoa` | capability | — | ✓ | ✓ | ✓ |
 | `payments.bank_transfer` | capability | — | ✓ | ✓ | ✓ |
 | `payments.receipt_review` | capability | — | ✓ | ✓ | ✓ |
+
+> Migration `116_broadcasts_module.sql` adds the `broadcasts` module (Pro and
+> Business only) and seeds `plan_features` for all four plans. Free/Starter
+> keep `max_broadcasts_mo = 0`; Pro has a monthly quota of 20 launched
+> campaigns (UTC month); Business is unlimited.
 
 ## Flag evaluation
 

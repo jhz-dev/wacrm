@@ -113,6 +113,7 @@ describe('PricingComparison (tabla comparativa)', () => {
       modules.scheduling,
       modules.dian,
       modules.parser,
+      modules.broadcasts,
     ]) {
       expect(html).toContain(mod);
     }
@@ -122,8 +123,8 @@ describe('PricingComparison (tabla comparativa)', () => {
     // Los X usan el ámbar sólido (>=3:1), no /60.
     expect(html).not.toContain('text-[#92400E]/60');
     expect(html).toContain('text-[#92400E]');
-    // 11 checks (1+2+3+5 módulos) y 9 X (4+3+2+0) en el catálogo espejo.
-    expect(html.split(`>${pricing.comparisonIncluded}<`)).toHaveLength(12);
-    expect(html.split(`>${pricing.comparisonNotIncluded}<`)).toHaveLength(10);
+    // 13 checks (1+2+4+6 módulos) y 11 X (5+4+2+0) en el catálogo espejo.
+    expect(html.split(`>${pricing.comparisonIncluded}<`)).toHaveLength(14);
+    expect(html.split(`>${pricing.comparisonNotIncluded}<`)).toHaveLength(12);
   });
 });

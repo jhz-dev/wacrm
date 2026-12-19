@@ -128,6 +128,17 @@ export function aiConversationsMessage(tier: PricingTier): PricingMessage {
       };
 }
 
+/** Límite de difusiones/mes; null cuando el plan no incluye el módulo. */
+export function broadcastsMessage(tier: PricingTier): PricingMessage | null {
+  if (!tier.modules.includes('broadcasts')) return null;
+  return tier.maxBroadcastsMo == null
+    ? { key: 'pricing.broadcastsUnlimited' }
+    : {
+        key: 'pricing.broadcastsValue',
+        values: { max: tier.maxBroadcastsMo },
+      };
+}
+
 export function aiRepliesMessage(tier: PricingTier): PricingMessage | null {
   if (tier.id === 'business') {
     return {
@@ -163,6 +174,8 @@ export function tierLimitMessages(tier: PricingTier): PricingMessage[] {
     messages.push(seatsMessage(tier));
   }
   messages.push(whatsappConversationsMessage(tier));
+  const broadcasts = broadcastsMessage(tier);
+  if (broadcasts) messages.push(broadcasts);
   messages.push(aiConversationsMessage(tier));
   const replies = aiRepliesMessage(tier);
   if (replies) messages.push(replies);
@@ -231,6 +244,7 @@ export function comparisonPricingRowMessage(
 export const COMPARISON_LIMIT_ROWS = [
   'seats',
   'whatsappConversations',
+  'broadcasts',
   'aiConversations',
   'aiReplies',
   'trial',
@@ -247,6 +261,8 @@ export function comparisonRowMessage(
       return seatsMessage(tier);
     case 'whatsappConversations':
       return whatsappConversationsMessage(tier);
+    case 'broadcasts':
+      return broadcastsMessage(tier);
     case 'aiConversations':
       return aiConversationsMessage(tier);
     case 'aiReplies':

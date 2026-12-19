@@ -1963,6 +1963,7 @@ BEGIN
         AND modules = ARRAY['crm_ai']
         AND max_agents = 1
         AND max_conversations_mo = 50
+        AND max_broadcasts_mo = 0
         AND is_active = true
         AND sort_order = 0
         AND is_free = true
@@ -1987,6 +1988,7 @@ BEGIN
         AND modules = ARRAY['crm_ai','collections']
         AND max_agents = 2
         AND max_conversations_mo = 200
+        AND max_broadcasts_mo = 0
         AND is_free = false
         AND allow_byok = false
         AND allow_ai_packs = true
@@ -2006,9 +2008,10 @@ BEGIN
       WHERE id = 'pro'
         AND price_cop_monthly = 150000
         AND price_cop_yearly = 1650000
-        AND modules = ARRAY['crm_ai','collections','scheduling']
+        AND modules = ARRAY['crm_ai','collections','scheduling','broadcasts']
         AND max_agents = 5
         AND max_conversations_mo = 500
+        AND max_broadcasts_mo = 20
         AND is_free = false
         AND allow_byok = false
         AND allow_ai_packs = true
@@ -2028,9 +2031,10 @@ BEGIN
       WHERE id = 'business'
         AND price_cop_monthly = 249000
         AND price_cop_yearly = 2739000
-        AND modules = ARRAY['crm_ai','collections','scheduling','dian','parser']
+        AND modules = ARRAY['crm_ai','collections','scheduling','dian','parser','broadcasts']
         AND max_agents IS NULL
         AND max_conversations_mo IS NULL
+        AND max_broadcasts_mo IS NULL
         AND is_free = false
         AND allow_byok = true
         AND allow_ai_packs = false
@@ -2529,6 +2533,7 @@ BEGIN
         ('scheduling', 'module'),
         ('dian', 'module'),
         ('parser', 'module'),
+        ('broadcasts', 'module'),
         ('payments.wompi_byoa', 'capability'),
         ('payments.bank_transfer', 'capability'),
         ('payments.receipt_review', 'capability')
@@ -2846,6 +2851,57 @@ BEGIN
         RAISE EXCEPTION 'service_role lacks % on template_catalog — migration 115 grants are wrong', v_tc_priv;
       END IF;
     END LOOP;
+  END;
+
+  -- 116: broadcasts module + monthly quota trigger/functions.
+  BEGIN
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'plans'
+        AND column_name = 'max_broadcasts_mo'
+    ) THEN
+      RAISE EXCEPTION 'plans.max_broadcasts_mo is missing — migration 116 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_enum e JOIN pg_type ty ON ty.oid = e.enumtypid
+      WHERE ty.typname = 'billing_metric' AND e.enumlabel = 'broadcasts'
+    ) THEN
+      RAISE EXCEPTION 'billing_metric enum is missing broadcasts — migration 116 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.features
+      WHERE key = 'broadcasts' AND kind = 'module'
+    ) THEN
+      RAISE EXCEPTION 'broadcasts feature row is missing — migration 116 did not apply';
+    END IF;
+
+    IF (SELECT max_broadcasts_mo FROM public.plans WHERE id = 'pro') IS DISTINCT FROM 20
+       OR (SELECT max_broadcasts_mo FROM public.plans WHERE id = 'business') IS NOT NULL
+       OR (
+         SELECT COUNT(*) FROM public.plans
+         WHERE id IN ('free', 'starter') AND max_broadcasts_mo = 0
+       ) <> 2 THEN
+      RAISE EXCEPTION 'plans.max_broadcasts_mo seed is wrong — migration 116 did not apply';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname = 'broadcasts_enforce_module_quota'
+        AND tgrelid = 'public.broadcasts'::regclass
+    ) THEN
+      RAISE EXCEPTION 'broadcasts_enforce_module_quota trigger is missing — migration 116 did not apply';
+    END IF;
+
+    IF has_function_privilege('anon', 'public.claim_broadcast_quota(uuid)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.claim_broadcast_quota(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.claim_broadcast_quota(uuid)', 'EXECUTE')
+       OR has_function_privilege('anon', 'public.broadcast_quota_status(uuid)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.broadcast_quota_status(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.broadcast_quota_status(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'broadcast quota RPC grants are wrong — migration 116 is wrong';
+    END IF;
   END;
 
   RAISE NOTICE 'schema verification passed';

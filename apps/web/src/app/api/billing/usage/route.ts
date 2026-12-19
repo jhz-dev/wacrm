@@ -61,6 +61,7 @@ export async function GET() {
           sub ? { seats: sub.seats, plan: sub.plan } : null,
         ),
         max_conversations_mo: sub?.plan?.maxConversationsMo ?? null,
+        max_broadcasts_mo: sub?.plan?.maxBroadcastsMo ?? null,
       },
     });
   } catch (err) {

@@ -29,6 +29,8 @@ interface Step4Props {
   onBack: () => void;
   isProcessing: boolean;
   progress: number;
+  /** True when the account reached its monthly broadcasts limit. */
+  sendDisabled?: boolean;
 }
 
 export function Step4ScheduleSend({
@@ -41,6 +43,7 @@ export function Step4ScheduleSend({
   onBack,
   isProcessing,
   progress,
+  sendDisabled = false,
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
   const locale = useLocale();
@@ -133,6 +136,15 @@ export function Step4ScheduleSend({
         </div>
       </div>
 
+      {sendDisabled && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+        >
+          {t('scheduleSend.quotaExhausted')}
+        </div>
+      )}
+
       {/* Processing overlay */}
       {isProcessing && (
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
@@ -180,7 +192,7 @@ export function Step4ScheduleSend({
           <DialogTrigger
             render={
               <Button
-                disabled={!name.trim() || isProcessing}
+                disabled={!name.trim() || isProcessing || sendDisabled}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               />
             }
