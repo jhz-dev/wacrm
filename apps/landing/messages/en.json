@@ -88,7 +88,8 @@
         "monthlyPrice": "Monthly price",
         "annualPrice": "Annual price",
         "annualSavings": "Annual savings",
-        "extraSeat": "Additional seat"
+        "extraSeat": "Additional seat",
+        "broadcasts": "Broadcasts/month"
       },
       "faq": {
         "title": "Frequently asked questions",
@@ -150,14 +151,17 @@
         "step2": "AI replies with your information",
         "step3": "Payment link or bank transfer/Bre-B",
         "step4": "You review the receipt and confirm payment"
-      }
+      },
+      "broadcastsValue": "{max} broadcasts/month",
+      "broadcastsUnlimited": "Unlimited broadcasts"
     },
     "modules": {
       "crm_ai": "CRM with conversational AI",
       "collections": "Collections over WhatsApp",
       "scheduling": "Appointment scheduling",
       "dian": "DIAN electronic invoicing",
-      "parser": "Automatic document parsing"
+      "parser": "Automatic document parsing",
+      "broadcasts": "Mass broadcasts"
     },
     "footer": {
       "tagline": "The WhatsApp CRM built for Colombian businesses.",

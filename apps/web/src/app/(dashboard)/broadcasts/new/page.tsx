@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -12,6 +12,10 @@ import { Step3Personalize } from '@/components/broadcasts/step3-personalize';
 import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
 import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
 import type { AudienceConfig } from '@/lib/broadcast-audience';
+import {
+  isBroadcastQuotaExhausted,
+  type BroadcastQuotaPayload,
+} from '@/lib/broadcast-quota-shared';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -36,6 +40,23 @@ export default function NewBroadcastPage() {
   >({});
   const [headerMediaUrl, setHeaderMediaUrl] = useState('');
   const [name, setName] = useState('');
+  const [quota, setQuota] = useState<BroadcastQuotaPayload | null>(null);
+  const quotaExhausted = isBroadcastQuotaExhausted(quota);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/whatsapp/broadcast/quota')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data === 'object') {
+          setQuota(data as BroadcastQuotaPayload);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleSend() {
     if (!template) return;
@@ -221,6 +242,7 @@ export default function NewBroadcastPage() {
               onBack={() => setCurrentStep(2)}
               isProcessing={isProcessing}
               progress={progress}
+              sendDisabled={quotaExhausted}
             />
           )}
         </div>

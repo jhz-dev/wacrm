@@ -20,6 +20,7 @@ import {
   type DashboardOverview,
   type OverviewRange,
 } from '@/lib/dashboard/overview'
+import { useModuleGrant } from '@/hooks/use-module-grant'
 import { Skeleton } from './skeleton'
 import { useFormatDuration } from './use-format-duration'
 import { WhatsAppHealthChip } from './whatsapp-health-chip'
@@ -62,6 +63,10 @@ export function OverviewHeader({
   const t = useTranslations('Dashboard.overview.header')
   const router = useRouter()
   const formatDuration = useFormatDuration()
+  const broadcastsGranted = useModuleGrant('broadcasts')
+  const newItems = NEW_ITEMS.filter(
+    (item) => item.key !== 'newBroadcast' || broadcastsGranted,
+  )
   const firstName = name?.trim().split(/\s+/)[0] || null
 
   const part = useSyncExternalStore(subscribeToClock, clientDayPart, () =>
@@ -119,7 +124,7 @@ export function OverviewHeader({
             <ChevronDown className="opacity-70" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            {NEW_ITEMS.map(({ key, href, icon: Icon }) => (
+            {newItems.map(({ key, href, icon: Icon }) => (
               <DropdownMenuItem key={key} onClick={() => router.push(href)}>
                 <Icon aria-hidden />
                 {t(key)}

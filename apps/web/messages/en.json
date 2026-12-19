@@ -1179,7 +1179,10 @@
       },
       "errorLoad": "Failed to load broadcasts",
       "broadcastInProgress": "Broadcast in progress",
-      "retry": "Retry"
+      "retry": "Retry",
+      "quotaUsed": "{used} of {limit} broadcasts this month",
+      "quotaUnlimited": "Unlimited broadcasts",
+      "quotaExhausted": "You reached this month's broadcast limit. Upgrade your plan to send more."
     },
     "status": {
       "draft": "Draft",
@@ -1374,7 +1377,8 @@
         "estimatedReach": "Estimated Reach",
         "language": "Language",
         "confirmTitle": "Confirm Broadcast",
-        "confirmDesc": "You are about to send this broadcast to <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template. This action cannot be undone."
+        "confirmDesc": "You are about to send this broadcast to <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template. This action cannot be undone.",
+        "quotaExhausted": "You reached this month's broadcast limit. You can save the draft or upgrade your plan."
       }
     },
     "sending": {
@@ -1389,7 +1393,14 @@
       "fetchRecipientsFailed": "Failed to fetch broadcast recipients",
       "apiRequestFailed": "Broadcast API request failed",
       "noPhoneOnContact": "No phone number on contact",
-      "unknownError": "Unknown error"
+      "unknownError": "Unknown error",
+      "broadcastLimitReached": "You reached your plan's monthly broadcast limit.",
+      "moduleNotAvailable": "Your plan does not include Broadcasts."
+    },
+    "gate": {
+      "upgradeTitle": "Broadcasts are available on the Pro and Business plans",
+      "upgradeDescription": "Upgrade your plan to send mass messages with approved templates.",
+      "upgradeCta": "View plans"
     }
   },
   "Automations": {
@@ -3397,7 +3408,10 @@
       "recipientsRequired": "Provide either `recipients` (preferred) or `phone_numbers` — must be a non-empty array",
       "templateNameRequired": "template_name is required",
       "templateMalformed": "Template row is malformed locally — run \"Sync from Meta\" in Settings to repair it before broadcasting.",
-      "invalidPhoneFormat": "Invalid phone number format"
+      "invalidPhoneFormat": "Invalid phone number format",
+      "moduleNotAvailable": "Your plan does not include the Broadcasts module.",
+      "invalidBroadcast": "The broadcast does not exist or is not ready to send.",
+      "quotaFailed": "Could not check the broadcast quota."
     },
     "whatsappConfig": {
       "fetchFailed": "Failed to fetch configuration",
@@ -3671,14 +3685,16 @@
       "parser": "Document parser",
       "paymentsWompiByoa": "Wompi BYOA payments",
       "paymentsBankTransfer": "Bank transfer",
-      "paymentsReceiptReview": "Receipt review"
+      "paymentsReceiptReview": "Receipt review",
+      "broadcasts": "Broadcasts"
     },
     "modules": {
       "crm_ai": "Conversational AI",
       "collections": "Collections",
       "scheduling": "Scheduling",
       "dian": "DIAN e-invoicing",
-      "parser": "Document parser"
+      "parser": "Document parser",
+      "broadcasts": "Broadcasts"
     },
     "statusNames": {
       "trialing": "On trial",
@@ -3697,7 +3713,8 @@
       "ai_messages": "AI messages",
       "payment_links": "Payment links",
       "invoices_dian": "DIAN invoices",
-      "appointments": "Appointments"
+      "appointments": "Appointments",
+      "broadcasts": "Broadcasts"
     },
     "settings": {
       "pageTitle": "Plan & billing",
@@ -3788,7 +3805,8 @@
       "usageBillingInterval": "Billing cycle: {interval}",
       "yearlyEquivalent": "equivalent to {monthly}/mo · you save {savings} a year",
       "businessSeatBlock": "Includes {included} users · additional user {monthly}/mo or {yearly}/year (you save {savings} a year)",
-      "taxNote": "Prices in COP · VAT does not apply (service excluded from VAT)"
+      "taxNote": "Prices in COP · VAT does not apply (service excluded from VAT)",
+      "broadcastQuotaReached": "You reached your plan's broadcast limit."
     },
     "checkoutErrors": {
       "planNotFound": "The chosen plan doesn't exist or is unavailable.",

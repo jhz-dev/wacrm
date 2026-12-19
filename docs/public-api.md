@@ -265,9 +265,14 @@ is a `302` redirect to a signed Supabase Storage URL that expires after
 ### `POST /api/v1/broadcasts`
 
 Launch a template broadcast to a list of recipients. Scope:
-`broadcasts:send`. The broadcast + its recipient rows are persisted
-immediately and the sends fan out in the background, so the call
-returns fast — poll `GET /api/v1/broadcasts/{id}` for progress.
+`broadcasts:send`. The account's plan must include the `broadcasts`
+module (Pro/Business; `403 forbidden` otherwise) and the monthly
+campaign quota applies (`403 broadcast_limit_reached` when exhausted;
+Pro = 20 launched campaigns per UTC month, Business unlimited). A
+database trigger enforces the same gate for all broadcast inserts. The
+broadcast + its recipient rows are persisted immediately and the sends
+fan out in the background, so the call returns fast — poll
+`GET /api/v1/broadcasts/{id}` for progress.
 
 ```bash
 curl -X POST https://your-crm.example.com/api/v1/broadcasts \

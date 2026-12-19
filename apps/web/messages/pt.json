@@ -1179,7 +1179,10 @@
       },
       "errorLoad": "Falha ao carregar os disparos",
       "broadcastInProgress": "Disparo em andamento",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "quotaUsed": "{used} de {limit} disparos este mês",
+      "quotaUnlimited": "Disparos ilimitados",
+      "quotaExhausted": "Você atingiu o limite de disparos deste mês. Faça upgrade do seu plano para enviar mais."
     },
     "status": {
       "draft": "Rascunho",
@@ -1374,7 +1377,8 @@
         "estimatedReach": "Alcance estimado",
         "language": "Idioma",
         "confirmTitle": "Confirmar disparo",
-        "confirmDesc": "Você está prestes a enviar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b>. Esta ação não pode ser desfeita."
+        "confirmDesc": "Você está prestes a enviar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b>. Esta ação não pode ser desfeita.",
+        "quotaExhausted": "Você atingiu o limite de disparos deste mês. Pode salvar o rascunho ou fazer upgrade do plano."
       }
     },
     "sending": {
@@ -1389,7 +1393,14 @@
       "fetchRecipientsFailed": "Falha ao buscar os destinatários do disparo",
       "apiRequestFailed": "Falha na requisição à API de disparo",
       "noPhoneOnContact": "O contato não tem número de telefone",
-      "unknownError": "Erro desconhecido"
+      "unknownError": "Erro desconhecido",
+      "broadcastLimitReached": "Você atingiu o limite mensal de disparos do seu plano.",
+      "moduleNotAvailable": "Seu plano não inclui Disparos."
+    },
+    "gate": {
+      "upgradeTitle": "Disparos disponível nos planos Pro e Business",
+      "upgradeDescription": "Faça upgrade do seu plano para enviar mensagens em massa com modelos aprovados.",
+      "upgradeCta": "Ver planos"
     }
   },
   "Automations": {
@@ -3397,7 +3408,10 @@
       "recipientsRequired": "Informe `recipients` (preferencial) ou `phone_numbers` — deve ser uma lista não vazia",
       "templateNameRequired": "O nome do modelo é obrigatório",
       "templateMalformed": "O registro local do modelo está corrompido — use \"Sincronizar da Meta\" em Configurações para corrigi-lo antes de disparar.",
-      "invalidPhoneFormat": "Formato de número de telefone inválido"
+      "invalidPhoneFormat": "Formato de número de telefone inválido",
+      "moduleNotAvailable": "Seu plano não inclui o módulo de Disparos.",
+      "invalidBroadcast": "O disparo não existe ou não está pronto para envio.",
+      "quotaFailed": "Não foi possível consultar a cota de disparos."
     },
     "whatsappConfig": {
       "fetchFailed": "Falha ao buscar a configuração",
@@ -3671,14 +3685,16 @@
       "parser": "Parser de documentos",
       "paymentsWompiByoa": "Pagamentos Wompi BYOA",
       "paymentsBankTransfer": "Transferência bancária",
-      "paymentsReceiptReview": "Revisão de comprovantes"
+      "paymentsReceiptReview": "Revisão de comprovantes",
+      "broadcasts": "Disparos"
     },
     "modules": {
       "crm_ai": "IA conversacional",
       "collections": "Cobrança",
       "scheduling": "Agendamento",
       "dian": "Faturamento DIAN",
-      "parser": "Parser de documentos"
+      "parser": "Parser de documentos",
+      "broadcasts": "Disparos"
     },
     "statusNames": {
       "trialing": "Em teste",
@@ -3697,7 +3713,8 @@
       "ai_messages": "Mensagens de IA",
       "payment_links": "Links de pagamento",
       "invoices_dian": "Faturas DIAN",
-      "appointments": "Agendamentos"
+      "appointments": "Agendamentos",
+      "broadcasts": "Disparos"
     },
     "settings": {
       "pageTitle": "Plano e faturamento",
@@ -3788,7 +3805,8 @@
       "usageBillingInterval": "Ciclo de cobrança: {interval}",
       "yearlyEquivalent": "equivale a {monthly}/mês · você economiza {savings} por ano",
       "businessSeatBlock": "Inclui {included} usuários · usuário adicional {monthly}/mês ou {yearly}/ano (você economiza {savings} por ano)",
-      "taxNote": "Preços em COP · IVA não se aplica (serviço excluído de IVA)"
+      "taxNote": "Preços em COP · IVA não se aplica (serviço excluído de IVA)",
+      "broadcastQuotaReached": "Você atingiu o limite de disparos do plano."
     },
     "checkoutErrors": {
       "planNotFound": "O plano escolhido não existe ou não está disponível.",

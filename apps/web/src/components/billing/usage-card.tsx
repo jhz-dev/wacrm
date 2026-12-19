@@ -35,6 +35,10 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
   const convLimit = usage.limits.max_conversations_mo;
   const convUsed = usedBy.get("conversations") ?? 0;
   const convExhausted = convLimit != null && convUsed >= convLimit;
+  const broadcastsLimit = usage.limits.max_broadcasts_mo ?? null;
+  const broadcastsUsed = usedBy.get("broadcasts") ?? 0;
+  const broadcastsExhausted =
+    broadcastsLimit != null && broadcastsUsed >= broadcastsLimit;
 
   return (
     <Card>
@@ -60,8 +64,17 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
         {BILLING_METRICS.map((metric) => {
           const used = usedBy.get(metric) ?? 0;
           const isConversations = metric === "conversations";
-          const limit = isConversations ? convLimit : null;
-          const exhausted = isConversations && convExhausted;
+          const isBroadcasts = metric === "broadcasts";
+          const limit = isConversations
+            ? convLimit
+            : isBroadcasts
+              ? broadcastsLimit
+              : null;
+          const exhausted = isConversations
+            ? convExhausted
+            : isBroadcasts
+              ? broadcastsExhausted
+              : false;
           const pct =
             limit != null && limit > 0
               ? Math.min(100, Math.round((used / limit) * 100))
@@ -108,7 +121,9 @@ export function BillingUsageCard({ usage }: { usage: UsagePayload }) {
               {exhausted ? (
                 <div className="flex flex-col gap-1">
                   <p role="status" className="text-xs text-destructive">
-                    {t("settings.conversationQuotaReached")}
+                    {isBroadcasts
+                      ? t("settings.broadcastQuotaReached")
+                      : t("settings.conversationQuotaReached")}
                   </p>
                   <Link
                     href={`${CONVERSATION_QUOTA_UPGRADE_PATH}#plans`}

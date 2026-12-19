@@ -88,7 +88,8 @@
         "monthlyPrice": "월 요금",
         "annualPrice": "연간 요금",
         "annualSavings": "연간 절약",
-        "extraSeat": "추가 좌석"
+        "extraSeat": "추가 좌석",
+        "broadcasts": "월 브로드캐스트"
       },
       "faq": {
         "title": "자주 묻는 질문",
@@ -150,14 +151,17 @@
         "step2": "AI가 비즈니스 정보로 응답",
         "step3": "결제 링크 또는 송금/Bre-B",
         "step4": "입금 증빙 검토 후 결제 확정"
-      }
+      },
+      "broadcastsValue": "월 {max}회 브로드캐스트",
+      "broadcastsUnlimited": "무제한 브로드캐스트"
     },
     "modules": {
       "crm_ai": "대화형 AI CRM",
       "collections": "WhatsApp 채권 추심",
       "scheduling": "예약 관리",
       "dian": "DIAN 전자 세금계산서",
-      "parser": "문서 자동 판독"
+      "parser": "문서 자동 판독",
+      "broadcasts": "대량 브로드캐스트"
     },
     "footer": {
       "tagline": "콜롬비아 비즈니스를 위한 WhatsApp CRM.",
